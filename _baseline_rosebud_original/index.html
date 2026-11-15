@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dark Rooms</title>
+    <link rel="stylesheet" href="./rosebud/game-defaults.css" />
+    <script src="./rosebud/game-defaults.js" defer></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=VT323&family=EB+Garamond:wght@400;600&family=Press+Start+2P&display=swap" rel="stylesheet" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://esm.sh/three@0.184.0",
+          "three/": "https://esm.sh/three@0.184.0/"
+        }
+      }
+    </script>
+    <style>
+      html, body, #game-container { width: 100%; height: 100%; margin: 0; padding: 0; background: #0a0a24; overflow: hidden; }
+      body { touch-action: none; font-family: 'EB Garamond', serif; color: #d6e0ff; }
+      .bar { border-color: #5a6ab0 !important; }
+      #flask { color: #9fd8ff !important; }
+      button { color: #d6e0ff !important; border-color: #6a7ad0 !important; background: rgba(14,14,50,.85) !important; }
+      button:hover { background: rgba(60,40,140,.9) !important; }
+      .screen { background: radial-gradient(ellipse at center, rgba(20,16,80,.35), rgba(5,5,25,.88)) !important; }
+      #won h1, #banner { color: #b8c8ff !important; }
+      canvas { display: block; }
+      #ui { position: fixed; inset: 0; pointer-events: none; }
+      .hidden { display: none !important; }
+      #hud-top { position: absolute; left: 32px; top: 28px; width: 360px; }
+      .bar { height: 9px; background: rgba(0,0,0,.6); border: 1px solid #6b5a3a; margin-bottom: 6px; position: relative; }
+      .bar > div { height: 100%; width: 100%; transition: width .12s; }
+      #hp-fill { background: linear-gradient(#b3262a, #6e1214); }
+      #st-fill { background: linear-gradient(#4f8a3c, #2b5221); }
+      #flask { font-size: 18px; color: #e7b64a; text-shadow: 0 0 6px #000; }
+      #boss-hud { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); width: 62%; }
+      #boss-name { font-family: 'Pirata One', cursive; font-size: 20px; margin-bottom: 4px; text-shadow: 0 0 8px #000; }
+      #boss-bar { height: 11px; }
+      #boss-fill { background: linear-gradient(#a8211f, #5c0d0d); }
+      #poise-fill { background: #e7b64a; height: 3px !important; position: absolute; bottom: -5px; left: 0; }
+      #controls { position: absolute; right: 24px; top: 24px; font-size: 15px; text-align: right; opacity: .75; text-shadow: 0 0 6px #000; line-height: 1.4; }
+      #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 220px rgba(160,0,0,0); transition: box-shadow .1s; }
+      .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; background: radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.85)); }
+      .screen h1 { font-family: 'Pirata One', cursive; font-size: 72px; margin: 0 0 8px; letter-spacing: 4px; text-shadow: 0 0 30px #000; }
+      .screen p { font-size: 20px; max-width: 640px; text-align: center; opacity: .85; }
+      button { font-family: 'Pirata One', cursive; font-size: 22px; padding: 12px 42px; background: rgba(20,12,10,.8); color: #e7d3a0; border: 1px solid #a8894c; cursor: pointer; margin-top: 18px; letter-spacing: 2px; }
+      button:hover { background: rgba(80,20,15,.9); }
+      #died h1 { color: #a3191b; font-size: 96px; }
+      #won h1 { color: #e7b64a; font-size: 84px; }
+      #class-grid { display: grid; grid-template-columns: repeat(3, 260px); gap: 10px; margin-top: 8px; max-height: 66vh; overflow-y: auto; }
+      .class-card { margin: 0; padding: 10px 12px; text-align: left; font-family: 'EB Garamond', serif; font-size: 14px; letter-spacing: 0; line-height: 1.25; }
+      .class-card .cname { font-family: 'Pirata One', cursive; font-size: 20px; color: #b8c8ff; margin-bottom: 3px; }
+      .class-card .cdesc { opacity: .85; min-height: 36px; }
+      .class-card .cstats { font-family: monospace; font-size: 13px; color: #9fd8ff; margin: 5px 0; }
+      .class-card .ctrait { font-style: italic; color: #c9b0ff; font-size: 13px; }
+      .class-card.chosen { border-color: #e0e8ff !important; box-shadow: 0 0 18px rgba(140,160,255,.7); }
+      /* ---------- Retro pixel overrides ---------- */
+      body, button, .screen h1, .screen p, #boss-name, #banner, #controls, #flask { font-family: 'Press Start 2P', monospace !important; }
+      button { font-size: 14px !important; padding: 12px 22px !important; letter-spacing: 1px; border: none !important; background: #1a1650 !important; color: #e8eeff !important;
+        box-shadow: 0 -4px 0 0 #0a0a24, 0 4px 0 0 #0a0a24, -4px 0 0 0 #0a0a24, 4px 0 0 0 #0a0a24, inset -4px -4px 0 0 #0d0b35, inset 4px 4px 0 0 #4a52b8 !important; }
+      button:hover { background: #3a2a9a !important; color: #fff !important; }
+      button:active { transform: translateY(2px); }
+      .screen { background: rgba(5,5,25,.55) !important; }
+      .screen h1 { font-size: 40px !important; letter-spacing: 2px; text-shadow: 4px 4px 0 #000 !important; }
+      .screen p { font-size: 12px !important; line-height: 1.8; }
+      #died h1 { font-size: 52px !important; color: #d0282a !important; }
+      #won h1 { font-size: 42px !important; color: #b8c8ff !important; }
+      #banner { font-size: 22px !important; text-shadow: 3px 3px 0 #000 !important; }
+      #boss-name { font-size: 12px !important; text-shadow: 2px 2px 0 #000 !important; margin-bottom: 8px !important; }
+      #controls { font-size: 9px !important; line-height: 2 !important; text-shadow: 2px 2px 0 #000 !important; }
+      #flask { font-size: 11px !important; text-shadow: 2px 2px 0 #000 !important; margin-top: 4px; }
+      .bar { border: none !important; background: #0a0a24 !important; box-shadow: 0 0 0 3px #0a0a24, 0 0 0 5px #4a52b8; margin-bottom: 14px !important; height: 10px !important; }
+      .bar > div { transition: width .12s steps(4); }
+      #hp-fill { background: #c8303a !important; box-shadow: inset 0 3px 0 #f06070; }
+      #st-fill { background: #3fa860 !important; box-shadow: inset 0 3px 0 #80e098; }
+      #st-fill.exhausted { background: #a06a2a !important; box-shadow: inset 0 3px 0 #e0a860; animation: ultPulse .4s ease-in-out infinite alternate; }
+      #boss-fill { background: #8a2ad0 !important; box-shadow: inset 0 3px 0 #c080ff; }
+      #boss-bar { height: 14px !important; }
+      #hud-top { top: 34px !important; left: 36px !important; }
+      #ult { font-family: 'Press Start 2P', monospace; font-size: 9px; margin-top: 12px; width: 300px; color: #9a9ac8; text-shadow: 2px 2px 0 #000; }
+      #ult .ult-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+      #ult .ult-gem { font-size: 14px; color: #6a6aa0; transition: color .3s, transform .3s; }
+      #ult .ult-label { color: #c8b8ff; letter-spacing: 1px; }
+      #ult .ult-name { color: #7a7aa8; font-size: 8px; margin-left: auto; }
+      #ult .ult-bar { position: relative; height: 12px; background: #0c0a1e; border: 2px solid #4a3a80; box-shadow: 0 0 0 2px #000, inset 0 2px 0 rgba(0,0,0,.6); overflow: hidden; }
+      #ult .ult-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #5a2ad0, #a060ff 60%, #e0b0ff); box-shadow: inset 0 3px 0 rgba(255,255,255,.35), 0 0 10px #a060ff; transition: width .25s ease-out; }
+      #ult .ult-ticks { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 1px), rgba(0,0,0,.55) calc(5% - 1px) 5%); pointer-events: none; }
+      #ult .ult-shine { position: absolute; top: 0; bottom: 0; width: 30%; left: -40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); opacity: 0; }
+      #ult .ult-key { margin-top: 5px; font-size: 8px; color: #8a8ab8; }
+      #ult.ready .ult-bar { border-color: #ffd070; box-shadow: 0 0 0 2px #000, 0 0 14px #ffb840, 0 0 28px rgba(255,160,60,.6); animation: ultGlow .8s ease-in-out infinite alternate; }
+      #ult.ready .ult-fill { background: linear-gradient(90deg, #ff9a30, #ffe08a 50%, #fff6d0); box-shadow: inset 0 3px 0 rgba(255,255,255,.5), 0 0 14px #ffc040; }
+      #ult.ready .ult-shine { opacity: 1; animation: ultShine 1.2s linear infinite; }
+      #ult.ready .ult-gem { color: #ffe08a; transform: scale(1.3); text-shadow: 0 0 10px #ffb840; animation: ultSpin 2s linear infinite; }
+      #ult.ready .ult-name, #ult.ready .ult-label { color: #ffe08a; }
+      #ult.ready .ult-key { color: #fff2c0; font-size: 11px; text-shadow: 2px 2px 0 #000, 0 0 10px #ffb840; animation: ultPulse .6s ease-in-out infinite alternate; }
+      #ult.flash .ult-bar { background: #fff; }
+      @keyframes ultPulse { from { opacity: .55; } to { opacity: 1; } }
+      @keyframes ultGlow { from { filter: brightness(1); } to { filter: brightness(1.35); } }
+      @keyframes ultShine { from { left: -40%; } to { left: 110%; } }
+      @keyframes ultSpin { from { transform: scale(1.3) rotate(0); } to { transform: scale(1.3) rotate(360deg); } }
+      /* ---------- Title / character select ---------- */
+      .select-screen { justify-content: space-between !important; padding: 30px 0 26px; box-sizing: border-box; background: linear-gradient(rgba(5,5,25,.75), transparent 30%, transparent 70%, rgba(5,5,25,.8)) !important; }
+      .select-screen, .select-screen * { font-family: 'Press Start 2P', monospace; }
+      .logo { text-align: center; }
+      .game-title { font-size: clamp(30px, 4.4vw, 52px); color: #fff; letter-spacing: 4px; text-shadow: 4px 4px 0 #3a2a9a, 8px 8px 0 #000; }
+      .subtitle { font-size: 9px; color: #8a96d8; letter-spacing: 3px; margin-top: 16px; text-shadow: 2px 2px 0 #000; }
+      .ornament { display: none; }
+      .sel-label { font-size: 11px; color: #9fd8ff; letter-spacing: 2px; margin-top: 18px; text-shadow: 2px 2px 0 #000; animation: blink 1.2s steps(2) infinite; }
+      .sel-middle { position: relative; display: flex; width: min(1180px, 96vw); justify-content: center; align-items: center; flex: 1; }
+      .arrows { display: flex; justify-content: space-between; align-items: center; width: min(460px, 46vw); }
+      .arrow { font-size: 18px !important; padding: 14px 18px !important; margin: 0 !important; }
+      #sel-loading { font-size: 12px; color: #9fd8ff; animation: blink .6s steps(2) infinite; }
+      .sel-middle { position: static !important; }
+      #sel-desc, .credit { display: none !important; }
+      #sel-panel { position: absolute; left: 28px; bottom: 28px; width: 260px; padding: 12px 14px; text-align: left;
+        background: rgba(10,10,36,.85); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; }
+      .logo { display: flex; flex-direction: column; align-items: center; }
+      /* letter-spacing adds trailing space; pad the left equally so text stays truly centered */
+      .game-title { padding-left: 4px; } .sel-label { padding-left: 2px; } .subtitle { padding-left: 3px; }
+      #sel-name { font-size: clamp(18px, 2.4vw, 28px); line-height: 1.4; color: #fff; text-transform: uppercase; letter-spacing: 0; white-space: nowrap; margin-top: 20px; text-align: center; text-shadow: 3px 3px 0 #3a2a9a; }
+      #sel-count { font-size: 8px; line-height: 1; letter-spacing: 0; color: #6a76b8 !important; margin-top: 10px; text-align: center; }
+      #sel-story { font-family: 'VT323', monospace !important; font-size: 22px !important; line-height: 1.2 !important; letter-spacing: 0; color: #c8d0f0; width: min(600px, 90vw); box-sizing: border-box; text-align: center; margin: 0 auto 16px !important; padding: 0 12px; text-shadow: 1px 1px 0 #000; opacity: 1 !important; min-height: 54px; -webkit-font-smoothing: none; }
+      .sel-meta { display: flex; justify-content: space-between; font-size: 8px; color: #9fd8ff; text-transform: uppercase; margin: 10px 0 12px; }
+      #sel-count { color: #8a96d8; }
+      #sel-desc { font-family: 'VT323', monospace !important; font-size: 19px; line-height: 1.05; color: #c8d0f0; margin-bottom: 10px; }
+      .srow { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+      .sk { width: 70px; font-size: 7px; color: #b8c8ff; text-transform: uppercase; }
+      .sbar { flex: 1; height: 7px; background: #0a0a24; box-shadow: 0 0 0 2px #2a3070; }
+      .sbar > div { height: 100%; background: #8a2ad0; box-shadow: inset 0 2px 0 #c080ff; transition: width .25s steps(5); }
+      .sv { width: 96px; text-align: right; font-size: 7px; color: #8a96d8; }
+      .sv.flasks { flex: 1; width: auto; font-family: sans-serif !important; font-size: 13px; color: #9fd8ff; letter-spacing: 2px; }
+      #sel-trait { margin-top: 12px; padding-top: 10px; border-top: 2px solid #2a3070; font-family: 'VT323', monospace !important; font-size: 18px; line-height: 1.05; color: #c9b0ff; }
+      .sel-bottom { display: flex; flex-direction: column; align-items: center; }
+      #sel-go { font-size: 18px !important; padding: 16px 40px !important; }
+      #loading { margin: 10px 0 0 !important; color: #9fd8ff; }
+      .sel-hint { font-size: 8px; color: #6a76b8; margin-top: 18px; letter-spacing: 1px; text-transform: uppercase; }
+      .credit { position: absolute; left: 22px; bottom: 16px; font-size: 7px; color: #4a52a0; }
+      @media (max-width: 1000px) { #sel-panel { display: none; } }
+      @keyframes blink { 50% { opacity: .3; } }
+      @keyframes flicker { 0%, 100% { opacity: 1; } 47% { opacity: 1; } 48% { opacity: .82; } 49% { opacity: 1; } 72% { opacity: .92; } }
+      #banner { position: absolute; top: 38%; width: 100%; text-align: center; font-family: 'Pirata One', cursive; font-size: 40px; color: #e7b64a; opacity: 0; transition: opacity .6s; text-shadow: 0 0 20px #000; }
+    </style>
+  </head>
+  <body>
+    <div id="game-container"></div>
+    <div id="ui">
+      <div id="vignette"></div>
+      <div id="hud-top" class="hidden">
+        <div class="bar" id="hp-bar"><div id="hp-fill"></div></div>
+        <div class="bar" style="width:75%"><div id="st-fill"></div></div>
+        <div id="flask">⚱ Flasks: <span id="flask-n">3</span></div>
+        <div id="ult"></div>
+      </div>
+      <div id="controls" class="hidden">LMB light · RMB heavy<br>Shift dodge · Space jump · Q lock-on<br>R drink flask · Esc pause</div>
+      <div id="boss-hud" class="hidden">
+        <div id="boss-name">Morgrath, the Fallen Knight</div>
+        <div class="bar" id="boss-bar"><div id="boss-fill"></div><div id="poise-fill" style="width:0%"></div></div>
+      </div>
+      <div id="banner"></div>
+      <div id="title" class="screen select-screen">
+        <div class="logo">
+          <div class="game-title">Dark Rooms</div>
+          <div class="ornament">✦</div>
+          <div class="sel-label">Choose Your Fighter</div>
+          <div id="sel-name">Knight</div>
+          <div id="sel-count">1 / 7</div>
+        </div>
+        <div class="sel-middle">
+          <div class="arrows">
+            <button id="sel-prev" class="arrow">&#9664;</button>
+            <div id="sel-loading" class="hidden">Summoning…</div>
+            <button id="sel-next" class="arrow">&#9654;</button>
+          </div>
+          <div id="sel-panel" class="hidden">
+            <span id="sel-style"></span><div id="sel-desc"></div><div id="sel-stats"></div><div id="sel-trait"></div>
+          </div>
+        </div>
+        <div class="sel-bottom">
+          <p id="sel-story"></p>
+          <button id="sel-go">SELECT</button>
+          <p id="loading">LOADING...</p>
+          <button id="play-btn" class="hidden">ENTER ARENA</button>
+          <div class="sel-hint">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</div>
+        </div>
+        <div class="credit">Dark Rooms · v1.0</div>
+      </div>
+      <div id="pause" class="screen hidden"><h1>Paused</h1><button id="resume-btn">Resume</button></div>
+      <div id="died" class="screen hidden"><h1>YOU DIED</h1><button class="retry">Try Again</button><button class="change-class">Change Class</button></div>
+      <div id="won" class="screen hidden"><h1>ENEMY FELLED</h1><p>Morgrath, the Fallen Knight has fallen.</p><button class="retry">Fight Again</button><button class="change-class">Change Class</button></div>
+    </div>
+    <script src="https://rosebud.ai/sdk/v1/rosebud.js"></script>
+    <script type="module" src="main.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/ProgressLogger.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/OGP.js"></script>
+  </body>
+</html>

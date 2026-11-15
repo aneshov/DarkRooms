@@ -1,0 +1,136 @@
+// Playable classes. Stats: hp, stamina, speed (m/s), armor (damage reduction 0..1).
+// Attacks: cost (stamina), dmg, poise, range (melee reach), clips (animation names, cycled).
+// Optional: projectile {speed, size, color, homing, count}, lunge (forward dash speed).
+// Traits: lifesteal (fraction of damage healed), backstab (damage multiplier from behind), revive (once).
+//
+// Balance targets (so every class beats the boss in a similar time with similar risk):
+// - Effective HP (hp / (1 - armor)) ~115-135 for melee, ~95-105 for ranged (they take fewer hits).
+// - Light ~1.9 dmg per stamina, heavy ~2.3 dmg per stamina; ranged ~15% lower to pay for safety.
+// - Sturdier classes get weaker rolls (shorter i-frames, higher cost); fragile classes get better rolls.
+
+export const CLASSES = {
+    knight: {
+      name: 'Knight',
+      desc: 'A wandering knight in moonlit steel. Balanced offense, defense and a reliable roll.',
+      trait: 'Bulwark: takes 15% less damage.',
+      story: 'Once sworn to a king who no longer breathes, he was cast out for refusing to burn a village. Now he walks the dark rooms alone, seeking an oath worth dying for.',
+      model: 'assets/models/meshy_ai_ps2_knight_rigged_compact_20261114_animated_mixamo_all_animation.glb',
+      animSource: 'assets/models/blue-knight.glb', // borrow the original knight's animations
+      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 1.2, grip: 0.18, autoGrip: true,
+      height: 1.8, hp: 110, stamina: 110, speed: 7.5, armor: 0.15, atkSpeed: 0.95, // EHP 129, steady swings
+      dodge: { speed: 11, time: 0.45, iframes: 0.38, cost: 18 },
+      light: { cost: 14, dmg: 35, poise: 14, range: 2.9, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
+      heavy: { cost: 28, dmg: 82, poise: 42, range: 3.3, clips: ['Sword_Attack'] },
+      // Ultimate (F): three pillars of holy moonfire crash down on the boss while a sacred aegis shields him
+      ult: { type: 'judgment', name: 'Oath of Judgment', cd: 45, desc: 'Three pillars of moonfire smite the foe; a holy aegis halves damage taken.', clip: 'Sword_Attack' },
+      bars: { vigor: 3, might: 3, agility: 3 },
+    },
+    samurai: {
+      name: 'Samurai',
+      desc: 'A masked ronin. Lightning-fast katana chains; heavy is a dashing iaijutsu strike.',
+      trait: 'Iai Dash: heavy attack lunges forward with brief invincibility.',
+      story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
+      model: 'assets/models/ps2_ronin_samurai_rigged.glb',
+      animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
+      weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.22, autoGrip: true, doubleJump: true,
+      height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.35, // EHP 105, fastest blade, deep stamina
+      dodge: { speed: 12, time: 0.42, iframes: 0.42, cost: 15 },
+      light: { cost: 10, dmg: 23, poise: 9, range: 3.0, clips: ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'] },
+      heavy: { cost: 28, dmg: 68, poise: 34, range: 3.4, clips: ['Sword_Dash', 'Sword_Attack'], lunge: 16 },
+      // Ultimate (F): time stops, he blinks around the boss carving seven cuts, then reappears behind him
+      ult: { type: 'cuts', name: 'Thousand Petal Cut', cd: 45, desc: 'Time halts as he blinks around the foe for seven lightning cuts.', clip: 'Sword_Dash' },
+      bars: { vigor: 2, might: 3, agility: 5 },
+    },
+    mage: {
+      name: 'Mage',
+      desc: 'A star-touched sorcerer. Fires arcane bolts from range; heavy hurls a devastating orb.',
+      trait: 'Arcane Reserve: larger stamina pool fuels spells.',
+      story: 'He read the forbidden star-charts and saw the night sky going out, one light at a time. The trail of dying stars leads here, to the throne of the Fallen Knight.',
+      model: 'assets/models/meshy_ai_ps2_mage_rigged_20261114_animated_mixamo_all_animation.glb',
+      animSource: 'assets/models/mage-rig.glb', // borrow the original mage's animations
+      weapon: 'assets/models/meshy_ai_ps2_staff_game_ready_1114115447_texture.glb', weaponH: 1.7, grip: 0.65,
+      height: 1.8, hp: 95, stamina: 120, speed: 7.5, armor: 0, // EHP 95, safe at range
+      dodge: { speed: 11, time: 0.45, iframes: 0.38, cost: 20 },
+      light: { cost: 15, dmg: 17, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 32, size: 0.22, color: 0x7fb8ff, homing: 0.9, count: 1 } },
+      heavy: { cost: 45, dmg: 64, poise: 34, range: 0, clips: ['OverhandThrow', 'Spell_Simple_Shoot'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1 } },
+      // Ultimate (F): pulls dying stars from the sky in a meteor storm around the boss
+      ult: { type: 'starfall', name: 'Starfall', cd: 50, desc: 'Calls a storm of dying stars down upon the foe.', clip: 'Spell_Simple_Enter' },
+      bars: { vigor: 2, might: 3, agility: 3 },
+    },
+    necromancer: {
+      name: 'Necromancer',
+      desc: 'A grave-whisperer with a bone scythe. Hurls bone shards and raises skeleton thralls to fight beside him.',
+      trait: 'Soul Siphon: thrall hits heal you a little.',
+      story: 'Exiled from the cathedral for speaking with the dead, he found the dead had much to say. They whisper of a warden who steals their souls, and they beg him for revenge.',
+      model: 'assets/models/ps2_necromancer_rigged.glb',
+      animSource: 'assets/models/necromancer-rig2.glb', // borrow the original necromancer's animations
+      weapon: 'assets/ps2_scythe_game_ready.glb', weaponH: 1.9, grip: 0.7, autoGrip: true, gripTwist: -Math.PI / 2,
+      height: 1.8, hp: 100, stamina: 110, speed: 7.3, armor: 0, // EHP 100 + thrall healing
+      dodge: { speed: 11, time: 0.45, iframes: 0.38, cost: 20 },
+      // Light: a straight, fast bone shard (barely homes, so you have to aim)
+      light: { cost: 14, dmg: 16, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 30, size: 0.18, color: 0x5fffd0, homing: 0.5, count: 1 } },
+      // Heavy: raise 2 skeleton thralls (max 3 alive, they crumble after a while or when caught in the boss's attacks)
+      heavy: { cost: 42, dmg: 0, poise: 0, range: 0, clips: ['Spell_Simple_Enter', 'Spell_Simple_Shoot'],
+        summon: { model: 'assets/models/class-skeleton.glb', count: 2, max: 3, life: 20, dmg: 10, poise: 5, toughness: 3, rate: 1.0, speed: 6.5, height: 1.25, heal: 1.2 } },
+      // Ultimate (F): the grave opens - a full legion of thralls rises and a soul-drain tears life from the boss
+      ult: { type: 'legion', name: 'Legion of the Grave', cd: 55, desc: 'Raises five thralls at once and siphons the foe\'s soul to heal you.', clip: 'Spell_Simple_Enter' },
+      bars: { vigor: 2, might: 3, agility: 3 },
+    },
+    golem: {
+      name: 'Golem',
+      desc: 'Living rune-stone. Crushing fists and immense toughness, but a slow, heavy roll.',
+      trait: 'Stoneskin: takes 25% less damage.',
+      story: 'Carved a thousand years ago to guard a temple long since fallen, it woke to silence and rubble. The runes on its chest still burn with a single command: destroy the one who broke the seal.',
+      model: 'assets/models/meshy_ai_ps2_dark_golem_rigged_20261114_animated_mixamo_all_animation.glb',
+      animSource: 'assets/models/golem-rig2.glb', refPose: ['Walk', 'Walking'], // borrow the original golem's animations (T-pose skin)
+      ball: 'assets/models/ps2_dark_boulder_ball.glb', // what he turns into for the rolling heavy
+      // Hold Space: roll around as a boulder, faster, with light contact damage
+      ballForm: { holdTime: 0.2, speedMul: 1.35, dmg: 12, poise: 4, cooldown: 0.6 },
+      weapon: null,
+      height: 2.6, hp: 110, stamina: 105, speed: 6.6, armor: 0.25, atkSpeed: 0.85, // EHP 147, slowest but hardest hits
+      dodge: { speed: 9.5, time: 0.48, iframes: 0.32, cost: 24 },
+      light: { cost: 16, dmg: 42, poise: 18, range: 3.0, clips: ['Punch_Jab', 'Punch_Cross'] },
+      // Heavy: curls into a boulder and rolls straight into the boss
+      heavy: { cost: 32, dmg: 95, poise: 55, range: 0, clips: [], roll: { speed: 17, time: 0.8, tuck: 0.25, unroll: 0.35 } },
+      // Ultimate (F): slams the earth three times sending out quakes; runes harden his stone skin
+      ult: { type: 'quake', name: 'Earthshatter', cd: 50, desc: 'Three seismic slams crack the arena; runes harden his skin for 6s.', clip: 'Punch_Cross' },
+      bars: { vigor: 5, might: 3, agility: 1 },
+    },
+    fairy: {
+      name: 'Fairy',
+      desc: 'A tiny moonlit sprite who fights from afar. Flings glittering pixie dust and lobs blooming fae-seeds that burst into healing sparkles.',
+      trait: 'Glimmer: tiny target with the cheapest, longest-invincible roll. Bloom bursts heal her.',
+      story: 'The last light of a forest the Warden burned to ash. Small as she is, she carries the fury of every flower, every firefly and every song he silenced.',
+      model: 'assets/models/ps2_multicolor_fairy_rigged.glb',
+      animSource: 'assets/models/fairy-rig.glb', // borrow the original fairy's animations
+      weapon: 'assets/models/ps2_fairy_staff_game.glb', weaponH: 1.05, grip: 0.38, autoGrip: true, float: { time: 1.2, lift: 2.2 },
+      height: 1.25, hp: 82, stamina: 120, speed: 8.4, armor: 0, // EHP 82, tiny + best roll
+      dodge: { speed: 13, time: 0.4, iframes: 0.46, cost: 13 },
+      // Light: Pixie Dust - a fan of three glittering motes that swirl in on the foe
+      light: { cost: 14, dmg: 6, poise: 2, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 26, size: 0.13, color: 0xffb8f4, homing: 3.2, count: 3, dust: [0xffb8f4, 0xbfe8ff, 0xfff3a0] } },
+      // Heavy: Fae Bloom - lobs a glowing seed that bursts into a blossom of pixie dust, hitting around the foe and healing her
+      heavy: { cost: 42, dmg: 54, poise: 30, range: 0, clips: ['OverhandThrow', 'Spell_Simple_Shoot'], projectile: { speed: 15, size: 0.42, color: 0xff8af0, homing: 2.4, count: 1, dust: [0xff8af0, 0xfff3a0, 0xa8ffe0], bloom: { radius: 3.5, heal: 0.06 } } },
+      // Ultimate (F): sings a lullaby - the foe slumbers while a rain of falling fairy-stars pelts him
+      ult: { type: 'lullaby', name: 'Faerie Lullaby', cd: 50, desc: 'Puts the foe to sleep for 4s, heals 30%, and rains glittering fairy-stars on him. Hits on a sleeper deal +50%.', clip: 'Spell_Simple_Enter' },
+      bars: { vigor: 1, might: 3, agility: 5 },
+    },
+    werewolf: {
+      name: 'Werewolf',
+      desc: 'A cursed beast of tooth and claw. Relentless clawing combos and savage pouncing lunges.',
+      trait: 'Bloodlust: claw hits heal you for 10% of the damage dealt.',
+      story: 'A huntsman bitten on the night the Warden\'s fires swallowed the moon. The curse took his name and his family, but not his memory of who lit the flames. Now the beast hunts the hunter.',
+      model: 'assets/models/meshy_ai_ps2_werewolf_biped_rigged_20261114_animated_mixamo_all_animation.glb',
+      animSource: 'assets/models/werewolf-rig.glb', refPose: ['Walk', 'Walking'], // borrow the original werewolf's animations
+      weapon: null, doubleJump: true,
+      height: 2.2, hp: 105, stamina: 120, speed: 8.2, armor: 0.1, lifesteal: 0.1, atkSpeed: 1.2, // EHP 117 + lifesteal, fast claws
+      dodge: { speed: 11.5, time: 0.43, iframes: 0.38, cost: 17 },
+      // Light: quick flowing claw swipes that glide forward a little
+      light: { cost: 10, dmg: 25, poise: 10, range: 2.8, clips: ['Punch_Jab', 'Punch_Cross'], lunge: 5, lungeTime: 0.2 },
+      // Heavy: a savage leaping pounce that homes in on the boss
+      heavy: { cost: 29, dmg: 76, poise: 40, range: 3.2, clips: ['Sword_Dash', 'Melee_Hook'], lunge: 17, lungeTime: 0.42, hop: 4.5, homing: true },
+      // Ultimate (F): howls at a blood moon and enters a frenzy - harder hits, huge lifesteal, endless stamina
+      ult: { type: 'frenzy', name: 'Blood Moon Frenzy', cd: 50, desc: 'A howl summons the blood moon: 8s of +50% damage, 35% lifesteal and free stamina.', clip: 'Idle_Rail_Call' },
+      bars: { vigor: 3, might: 3, agility: 4 },
+    },
+  };
+  

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dark Rooms Playtest"
+  short_description: "Check Dark Rooms assets and browser gameplay"
+  default_prompt: "Use $darkrooms-playtest to check my Dark Rooms changes and report observed gameplay results and remaining gaps."

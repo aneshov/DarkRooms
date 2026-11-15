@@ -1,0 +1,15 @@
+# Unused drafts; keep the assets loaded by the game under version control.
+/_archive/
+
+# Local reports and Python/macOS generated files.
+/.playtest-artifacts/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Local credentials and machine-specific agent settings.
+.env
+.env.*
+!.env.example
+/.aws/
+/.codex/
