@@ -12,7 +12,7 @@ python3 serve.py 9000     # another port
 
 ## Flow and controls
 1. Fighter select: Knight, Samurai, Mage, Necromancer, Golem, Fairy, Shade, Werewolf.
-2. Boss select: Morgrath, the Fallen Knight; Vesperine, the Hollow Witch; Ymir, the Frost Giant; Caelum, the Eclipsed Duelist; or The Gauntlet (shown as a line-up of all four foes under shafts of their own light, `LINEUP` in `main.js`; all four in order, flasks refilled and half health restored between foes, its own records and the Moonsilver vestment).
+2. Boss select: Morgrath, the Fallen Knight; Vesperine, the Hollow Witch; Ymir, the Frost Giant; Caelum, the Eclipsed Duelist; or The Gauntlet (shown as a slowly turning ring of every foe under shafts of their own light, `ring` / `enterRing` / `leaveRing` in `main.js`; the ring widens and the camera backs off as bosses are added; the foe on show stays at the front when entering, and leaving turns the chosen foe to the front before the camera pushes in; the select camera eases from wherever it is (`camSmooth`); all four in order, flasks refilled and half health restored between foes, its own records and the Moonsilver vestment).
 3. "Enter Arena" starts the fight. Dying or winning shows a results card and offers a retry, "Descend" (next depth, after a win) or "Change Fighter", which reloads the page.
 
 Progression (see `PROGRESSION_ROADMAP.md`): details live behind the small Progress button (bottom right, next to Settings): on fighter select the fighter's mastery and the vestment wardrobe, on boss select the depth list, vows and records. ▲/▼ (W/S) is a shortcut for the vestment / depth. Depths are (opt-in difficulty, unlocked one at a time per boss). Settings (title screen and pause) cover volume, mouse sensitivity, invert Y and save export/import.

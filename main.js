@@ -823,20 +823,18 @@ function applyVestment(root, vest) {
   });
 }
 
-// The Gauntlet's line-up on boss select: all four foes side by side, each under a pillar of its own light
-const LINEUP = [
-  { key: 'warden', x: -7.4, z: -15.5, color: 0xff5a2a },
-  { key: 'witch', x: -2.4, z: -10.5, color: 0x5cff9a },
-  { key: 'duelist', x: 2.2, z: -8.2, color: 0x9a8aff },
-  { key: 'frost', x: 7.6, z: -16.5, color: 0x7ad8ff },
-];
-const LINEUP_CAM = new THREE.Vector3(0, 2.6, 0.5), LINEUP_LOOK = new THREE.Vector3(0, 2.2, -14);
-const lineup = { on: false, k: 0, members: [], pillars: [] };
-function setLineup(on, objs, keep) {
-  lineup.on = on;
-  if (on && !lineup.pillars.length) {
-    // Soft shafts of light: bright at the floor, fading out as they rise
-    const cv = document.createElement('canvas');
+// The Gauntlet on boss select: every foe on a slowly turning ring, each under a shaft of its own light.
+// A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
+// front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
+// in front again, then the camera pushes in.
+const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff };
+const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
+const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
+const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
+let ringPillarGeo = null, ringFadeTex = null;
+function ringPillar(i) {
+  if (!ringPillarGeo) {
+    const cv = document.createElement('canvas'); // bright at the floor, fading as it rises
     cv.width = 4; cv.height = 64;
     const g = cv.getContext('2d');
     const grad = g.createLinearGradient(0, 64, 0, 0);
@@ -845,34 +843,78 @@ function setLineup(on, objs, keep) {
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grad;
     g.fillRect(0, 0, 4, 64);
-    const fadeTex = new THREE.CanvasTexture(cv);
-    const geo = new THREE.CylinderGeometry(0.9, 1.5, 30, 20, 1, true).translate(0, 15, 0);
-    for (const L of LINEUP) {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: L.color, map: fadeTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      m.position.set(L.x, 0, L.z);
-      scene.add(m);
-      lineup.pillars.push(m);
-    }
+    ringFadeTex = new THREE.CanvasTexture(cv);
+    ringPillarGeo = new THREE.CylinderGeometry(0.9, 1.5, 30, 20, 1, true).translate(0, 15, 0);
   }
-  lineup.members = [];
-  for (const L of LINEUP) {
-    const b = objs[L.key];
-    if (!b) continue;
-    if (on) {
-      b.setActive(true);
-      showcasePose(b);
-      b.pos.set(L.x, 0, L.z);
-      b.yaw = Math.atan2(LINEUP_CAM.x - L.x, LINEUP_CAM.z - L.z);
-      b.sync();
-      lineup.members.push(b);
-    } else {
-      // Back to the single-foe stage: everyone home, only the kept one visible
-      b.pos.set(0, 0, -10);
-      showcasePose(b);
-      b.setActive(b === keep);
-    }
+  if (!ring.pillars[i]) {
+    const m = new THREE.Mesh(ringPillarGeo, new THREE.MeshBasicMaterial({ map: ringFadeTex, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    scene.add(m);
+    ring.pillars[i] = m;
   }
+  return ring.pillars[i];
 }
+const slotAngle = i => ring.rot + (i / ring.members.length) * Math.PI * 2;
+function placeRing() {
+  const n = ring.members.length;
+  const cz = FRONT.z - ring.R;
+  ring.members.forEach((b, i) => {
+    const a = slotAngle(i);
+    b.pos.set(Math.sin(a) * ring.R, 0, cz + Math.cos(a) * ring.R);
+    b.yaw = Math.atan2(ringCam.x - b.pos.x, ringCam.z - b.pos.z);
+    b.sync();
+    ring.pillars[i]?.position.set(b.pos.x, 0, b.pos.z);
+  });
+  return n;
+}
+function enterRing(objs, front) {
+  ring.members = BOSSES.map(d => objs[d.key]).filter(Boolean);
+  const n = ring.members.length;
+  ring.R = Math.max(7, n * 1.9);
+  // A low camera from far back, tilted slightly down: the whole ring sits in the band between the title and
+  // the story text, front and back foes at much the same height (the distance grows with the ring)
+  ringCam.set(0, 2.8, FRONT.z + 15 + ring.R * 0.3);
+  ringLook.set(0, -0.6, FRONT.z - ring.R);
+  const fi = Math.max(0, ring.members.indexOf(front));
+  if (!ring.on && !ring.keep) ring.rot = -(fi / n) * Math.PI * 2; // the foe you came from stays in front
+  ring.on = true;
+  ring.target = null;
+  ring.keep = null;
+  ring.members.forEach((b, i) => {
+    if (!b.root.visible) showcasePose(b);
+    b.setActive(true);
+    const m = ringPillar(i);
+    m.material.color.setHex(RING_COLORS[b.def.key] ?? 0xdfe6ff);
+    m.visible = true;
+  });
+  placeRing();
+}
+function leaveRing(next) {
+  const n = ring.members.length, i = ring.members.indexOf(next);
+  ring.on = false;
+  ring.keep = next;
+  // Turn the shortest way until `next` is at the front
+  let t = -(i / n) * Math.PI * 2;
+  t += Math.round((ring.rot - t) / (Math.PI * 2)) * Math.PI * 2;
+  ring.target = t;
+}
+function closeRing(keep) {
+  for (const b of ring.members) {
+    if (b === keep) continue;
+    b.setActive(false);
+    b.pos.copy(FRONT);
+    showcasePose(b);
+  }
+  if (keep) { keep.pos.copy(FRONT); showcasePose(keep); keep.setActive(true); }
+  ring.pillars.forEach(m => { m.visible = false; m.material.opacity = 0; });
+  ring.members = [];
+  ring.on = false;
+  ring.keep = null;
+  ring.target = null;
+  ring.k = 0;
+}
+// The select camera eases toward its target from wherever it is, so no switch can make it jump
+const camSmooth = { pos: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
 
 let lastSelT = 0;
 let bossFocus = false, camZoom = 0;
@@ -896,15 +938,27 @@ renderer.setAnimationLoop(time => {
     THREE.MathUtils.lerp(0.2, bp.x, k),
     THREE.MathUtils.lerp(1.9, bp.y + (sc?.look ?? 2.2 * big), k),
     THREE.MathUtils.lerp(0, bp.z, k));
-  lineup.k = THREE.MathUtils.damp(lineup.k, lineup.on ? 1 : 0, 3, dt);
-  if (lineup.k > 0.001) {
-    const e = lineup.k * lineup.k * (3 - 2 * lineup.k);
-    camera.position.lerp(LINEUP_CAM, e);
-    camLook.lerp(LINEUP_LOOK, e);
-    for (const b of lineup.members) if (b !== boss) b.mixer?.update(dt);
-    lineup.pillars.forEach((m, i) => { m.material.opacity = e * (0.38 + 0.12 * Math.sin(time / 1000 * 1.6 + i * 1.7)); });
+  if (ring.members.length) {
+    // Leaving: hold the zoom out until the chosen foe has turned to the front, then push in
+    const turned = ring.target === null || Math.abs(ring.rot - ring.target) < 0.05;
+    ring.k = THREE.MathUtils.damp(ring.k, ring.on || !turned ? 1 : 0, 2.6, dt);
+    if (ring.on) ring.rot += dt * 0.12;
+    else if (ring.target !== null) ring.rot = THREE.MathUtils.damp(ring.rot, ring.target, 3.2, dt);
+    placeRing();
+    const e = ring.k * ring.k * (3 - 2 * ring.k);
+    camera.position.lerp(ringCam, e);
+    camLook.lerp(ringLook, e);
+    for (const b of ring.members) if (b !== boss) b.mixer?.update(dt);
+    ring.pillars.forEach((m, i) => { m.material.opacity = e * (0.38 + 0.12 * Math.sin(time / 1000 * 1.6 + i * 1.7)); });
+    if (!ring.on && turned && ring.k < 0.02) closeRing(ring.keep);
   }
-  aura.group.visible = lineup.k < 0.5;
+  aura.group.visible = ring.k < 0.5;
+  if (!camSmooth.init) { camSmooth.pos.copy(camera.position); camSmooth.look.copy(camLook); camSmooth.init = true; }
+  const ease = 1 - Math.exp(-7 * dt);
+  camSmooth.pos.lerp(camera.position, ease);
+  camSmooth.look.lerp(camLook, ease);
+  camera.position.copy(camSmooth.pos);
+  camLook.copy(camSmooth.look);
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
   aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
@@ -1149,16 +1203,16 @@ await new Promise(resolve => {
       const objs = Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v])));
       if (token !== bossToken) return;
       for (const m of boss.mats) m.emissiveIntensity = 0;
-      boss = next;
-      setLineup(true, objs);
+      enterRing(objs, boss); // the foe on show stays in front; the camera pulls back from him
       arena.setMood('gauntlet');
       return;
     }
-    if (lineup.on) {
-      const objs = Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v])));
-      setLineup(false, objs, next);
+    if (ring.members.length && ring.members.includes(next)) {
+      for (const m of boss.mats) m.emissiveIntensity = 0;
+      leaveRing(next); // turn him to the front, then push in
       boss = next;
       showcaseFlash = 1;
+      return;
     }
     if (next && next !== boss) {
       for (const m of boss.mats) m.emissiveIntensity = 0;
@@ -1176,13 +1230,10 @@ await new Promise(resolve => {
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
     gauntlet = ENTRIES[idx] === GAUNTLET;
-    if (lineup.on) {
-      // Into the fight: only Morgrath stays out, home at the centre
-      for (const L of LINEUP) { const b = lineup.members.find(m => m.def.key === L.key); if (b && b !== boss) b.setActive(false); }
-      boss.pos.set(0, 0, -10);
-      boss.sync();
-      lineup.on = false;
-      lineup.pillars.forEach(m => { m.visible = false; });
+    if (ring.members.length) {
+      // Into the fight: the Gauntlet opens with Morgrath; a single foe keeps his place at the front
+      if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
+      closeRing(boss);
     }
     $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
     $('loading').textContent = `Summoning the ${cls.name}...`;
