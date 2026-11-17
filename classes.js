@@ -127,7 +127,7 @@ export const CLASSES = {
       // A short dark blade: the knight's sword prop, cut down to dagger length and tinted
       weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0x9ad8cc,
       height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.55, backstab: 1.8, // EHP 88: lives by the roll
-      dodge: { speed: 13, time: 0.4, iframes: 0.27, cost: 14 },
+      dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14 }, // the best i-frames, still a punishable recovery
       light: { cost: 9, dmg: 16, poise: 6, range: 2.7, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
       // Heavy: a darting lunge that slips past the foe's flank
       heavy: { cost: 26, dmg: 50, poise: 24, range: 3.2, clips: ['Sword_Dash'], lunge: 19, lungeTime: 0.3 },
