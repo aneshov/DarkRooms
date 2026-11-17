@@ -744,6 +744,18 @@ function prepareIdle(c) {
   return (idleCache[url] = (async () => {
     const gltf = await cachedLoad(url);
     if (!gltf) return null;
+    // A class with its own idle (extraAnims) previews in that stance
+    const ownIdle = c.extraAnims && Object.entries(c.extraAnims.map).find(([, role]) => [].concat(role)[0] === 'Idle')?.[0];
+    if (ownIdle) {
+      const ex = await cachedLoad(c.extraAnims.src);
+      const clip = ex?.animations.find(a => a.name === ownIdle);
+      if (clip) {
+        try {
+          const r = retargetClips(SkeletonUtils.clone(ex.scene), [clip], SkeletonUtils.clone(gltf.scene), 30)?.[0];
+          if (r) return r;
+        } catch (e) { /* fall through to the borrowed idle */ }
+      }
+    }
     if (c.animSource) {
       const src = await cachedLoad(c.animSource);
       const srcIdle = src?.animations.find(a => a.name === (c.clipSwap?.Idle || 'Idle'));
@@ -811,6 +823,57 @@ function applyVestment(root, vest) {
   });
 }
 
+// The Gauntlet's line-up on boss select: all four foes side by side, each under a pillar of its own light
+const LINEUP = [
+  { key: 'warden', x: -7.4, z: -15.5, color: 0xff5a2a },
+  { key: 'witch', x: -2.4, z: -10.5, color: 0x5cff9a },
+  { key: 'duelist', x: 2.2, z: -8.2, color: 0x9a8aff },
+  { key: 'frost', x: 7.6, z: -16.5, color: 0x7ad8ff },
+];
+const LINEUP_CAM = new THREE.Vector3(0, 2.6, 0.5), LINEUP_LOOK = new THREE.Vector3(0, 2.2, -14);
+const lineup = { on: false, k: 0, members: [], pillars: [] };
+function setLineup(on, objs, keep) {
+  lineup.on = on;
+  if (on && !lineup.pillars.length) {
+    // Soft shafts of light: bright at the floor, fading out as they rise
+    const cv = document.createElement('canvas');
+    cv.width = 4; cv.height = 64;
+    const g = cv.getContext('2d');
+    const grad = g.createLinearGradient(0, 64, 0, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 4, 64);
+    const fadeTex = new THREE.CanvasTexture(cv);
+    const geo = new THREE.CylinderGeometry(0.9, 1.5, 30, 20, 1, true).translate(0, 15, 0);
+    for (const L of LINEUP) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: L.color, map: fadeTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.position.set(L.x, 0, L.z);
+      scene.add(m);
+      lineup.pillars.push(m);
+    }
+  }
+  lineup.members = [];
+  for (const L of LINEUP) {
+    const b = objs[L.key];
+    if (!b) continue;
+    if (on) {
+      b.setActive(true);
+      showcasePose(b);
+      b.pos.set(L.x, 0, L.z);
+      b.yaw = Math.atan2(LINEUP_CAM.x - L.x, LINEUP_CAM.z - L.z);
+      b.sync();
+      lineup.members.push(b);
+    } else {
+      // Back to the single-foe stage: everyone home, only the kept one visible
+      b.pos.set(0, 0, -10);
+      showcasePose(b);
+      b.setActive(b === keep);
+    }
+  }
+}
+
 let lastSelT = 0;
 let bossFocus = false, camZoom = 0;
 let showcaseFlash = 0; // brief glow on the boss that was just switched to
@@ -833,6 +896,15 @@ renderer.setAnimationLoop(time => {
     THREE.MathUtils.lerp(0.2, bp.x, k),
     THREE.MathUtils.lerp(1.9, bp.y + (sc?.look ?? 2.2 * big), k),
     THREE.MathUtils.lerp(0, bp.z, k));
+  lineup.k = THREE.MathUtils.damp(lineup.k, lineup.on ? 1 : 0, 3, dt);
+  if (lineup.k > 0.001) {
+    const e = lineup.k * lineup.k * (3 - 2 * lineup.k);
+    camera.position.lerp(LINEUP_CAM, e);
+    camLook.lerp(LINEUP_LOOK, e);
+    for (const b of lineup.members) if (b !== boss) b.mixer?.update(dt);
+    lineup.pillars.forEach((m, i) => { m.material.opacity = e * (0.38 + 0.12 * Math.sin(time / 1000 * 1.6 + i * 1.7)); });
+  }
+  aura.group.visible = lineup.k < 0.5;
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
   aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
@@ -1064,7 +1136,7 @@ await new Promise(resolve => {
     $('sel-count').textContent = `${idx + 1} / ${ENTRIES.length}`;
     $('sel-story').textContent = g ? `${def.story} — ${def.style}` : `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
     bossMeta();
-    arena.setMood(g ? 'none' : def.key); // the hub leans toward this foe's arena
+    arena.setMood(g ? 'gauntlet' : def.key); // the hub leans toward this foe's arena
     $('sel-go').disabled = true;
     const spinner = setTimeout(() => $('sel-loading').classList.remove('hidden'), 120);
     // The Gauntlet needs every boss ready; it shows the first of them
@@ -1073,6 +1145,21 @@ await new Promise(resolve => {
     if (token !== bossToken) return;
     $('sel-loading').classList.add('hidden');
     $('sel-go').disabled = false;
+    if (g) {
+      const objs = Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v])));
+      if (token !== bossToken) return;
+      for (const m of boss.mats) m.emissiveIntensity = 0;
+      boss = next;
+      setLineup(true, objs);
+      arena.setMood('gauntlet');
+      return;
+    }
+    if (lineup.on) {
+      const objs = Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v])));
+      setLineup(false, objs, next);
+      boss = next;
+      showcaseFlash = 1;
+    }
     if (next && next !== boss) {
       for (const m of boss.mats) m.emissiveIntensity = 0;
       boss.setActive(false);
@@ -1089,6 +1176,14 @@ await new Promise(resolve => {
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
     gauntlet = ENTRIES[idx] === GAUNTLET;
+    if (lineup.on) {
+      // Into the fight: only Morgrath stays out, home at the centre
+      for (const L of LINEUP) { const b = lineup.members.find(m => m.def.key === L.key); if (b && b !== boss) b.setActive(false); }
+      boss.pos.set(0, 0, -10);
+      boss.sync();
+      lineup.on = false;
+      lineup.pillars.forEach(m => { m.visible = false; });
+    }
     $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
     $('loading').textContent = `Summoning the ${cls.name}...`;
     $('progress-open').classList.add('hidden');
@@ -1175,6 +1270,24 @@ if (cls.animSource && heroGltf) {
       const replaced = clips.findIndex(c => c.name === role);
       if (replaced >= 0) clips.splice(replaced, 1);
       clip.name = role;
+    }
+    // extraAnims: a class's own clips (made on its own rig), renamed into roles, alongside the borrowed set
+    if (clips && cls.extraAnims) {
+      try {
+        const ex = await loadModel(cls.extraAnims.src);
+        const map = cls.extraAnims.map;
+        // map: source clip -> role name, or [role, fromSeconds, toSeconds] to trim it
+        const own = retargetClips(ex.scene, ex.animations.filter(c => map[c.name]), heroGltf.scene, 30) || [];
+        for (let i = 0; i < own.length; i++) {
+          const spec = [].concat(map[own[i].name]);
+          let c = own[i];
+          if (spec.length === 3) c = THREE.AnimationUtils.subclip(c, spec[0], Math.round(spec[1] * 30), Math.round(spec[2] * 30), 30);
+          c.name = spec[0];
+          const old = clips.findIndex(k => k.name === c.name);
+          if (old >= 0) clips.splice(old, 1);
+          clips.push(c);
+        }
+      } catch (e) { console.warn('extra animations failed', e); }
     }
     if (clips && clips.length) {
       heroGltf.animations = clips;
@@ -1421,7 +1534,10 @@ function tryAttack(kind) {
     attack.hitAt *= cfg.minDuration / attack.dur;
     attack.dur = cfg.minDuration;
   }
-  player.setMoveSpeed(1.2, 1.2);
+  // Airborne casts (the Fairy's float) keep some of her drift instead of stopping dead in mid-air;
+  // on the ground every attack plants the feet
+  const glide = cls.float && !player.grounded ? SPEED * 0.55 : 1.2;
+  player.setMoveSpeed(glide, glide);
   if (cfg.roll) {
     const r = cfg.roll;
     attack.dur = r.tuck + r.time + r.unroll;
@@ -1684,10 +1800,11 @@ function castProjectiles(a) {
   const p = a.projectile;
   const base = a.faceDir || aimDirection();
   for (let i = 0; i < p.count; i++) {
-    const spread = p.count > 1 ? (i - (p.count - 1) / 2) * 0.5 : 0;
+    const spread = p.count > 1 ? (i - (p.count - 1) / 2) * (p.spread ?? 0.5) : 0;
     const dir = base.clone().applyAxisAngle(UP, spread);
     const mesh = projMesh(p.color);
-    mesh.scale.setScalar(p.size);
+    if (p.knife) mesh.scale.set(p.size * 0.35, p.size * 0.35, p.size * 2.6); // a thin glowing blade
+    else mesh.scale.setScalar(p.size);
     const pos = new THREE.Vector3(player.position.x + dir.x * 0.8, player.position.y + 1.3 * hs, player.position.z + dir.z * 0.8);
     mesh.position.copy(pos);
     mesh.visible = p.dust ? i === 0 : true;
@@ -1801,11 +1918,13 @@ function updateProjectiles(dt) {
       pr.vel.lerp(want, Math.min(1, pr.homing * dt));
     }
     pr.pos.addScaledVector(pr.vel, dt);
-    pr.mesh.rotation.y += dt * 8;
+    if (pr.fx?.knife) pr.mesh.lookAt(_projWant.copy(pr.pos).add(pr.vel)); // point along the flight
+    else pr.mesh.rotation.y += dt * 8;
     if (boss.alive && pr.pos.distanceTo(target) < 2.0) {
       pr.life = 0;
       // Charge comes from actual damage, so splitting a spell into motes grants no extra charge
       applyBossDamage(pr.dmg, pr.poise, pr.kind, pr.pos.clone(), false);
+      if (pr.fx?.mark && boss.alive) markBoss(pr.fx.mark);
       if (pr.fx?.bloom) bloomBurst(pr.pos.clone(), pr.fx);
       else if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, 10, 3);
     }
@@ -2822,6 +2941,21 @@ function updateUlt(dt) {
       sleepOrb = null;
     }
   }
+  // Mark: teal motes over the marked foe until it is spent or fades
+  if (markT > 0) {
+    markT = Math.max(0, markT - dt);
+    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0x3affc8, 0x9affe8], 1, 0.8);
+  }
+  // Shadowstep: the Shade's dodge is a step through the dark; the body is gone while it lasts
+  if (cls.dodge.shadow && heroModel) {
+    const hide = dodgeT > 0.05 && !ended;
+    if (hide !== !heroModel.visible) {
+      heroModel.visible = !hide;
+      swordPivot.visible = !hide;
+      const pp = player.position;
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x14302c, 0x3affc8], hide ? 26 : 18, 2.2);
+    }
+  }
   // Veil: the Shade fades to a wisp and trails dark smoke
   if (cls.backstab) {
     const want = buff.veil > 0 ? 0.18 : 1;
@@ -2863,6 +2997,8 @@ function resetUlt() {
   ultLock = 0;
   bossFreezeT = sleepT = 0;
   for (const k in buff) buff[k] = 0;
+  markT = 0;
+  if (cls.dodge?.shadow && heroModel) { heroModel.visible = true; swordPivot.visible = true; } // undo a cut-short shadowstep
   strikes.forEach(s => { fxDone(s.marker); if (s.rock) fxDone(s.rock); });
   strikes.length = 0;
   ultFx.forEach(f => fxDone(f.mesh));
@@ -3496,6 +3632,15 @@ function animateProcedural(dt) {
   }
 }
 
+// Shade: a thrown knife marks the foe; the next melee blow on a marked foe is a backstab from any side
+let markT = 0;
+function markBoss(t) {
+  if (markT <= 0) {
+    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0x3affc8, 0.5);
+    sfx('crit', { at: boss.pos, vol: 0.4, rate: 1.4 });
+  }
+  markT = t;
+}
 function checkPlayerHit(a) {
   if (!boss.alive) return false;
   const p = player.position;
@@ -3508,7 +3653,9 @@ function checkPlayerHit(a) {
     // behind = player sits outside the boss's front 120° cone; from the veil, every blow counts
     const bf = new THREE.Vector3(Math.sin(boss.yaw), 0, Math.cos(boss.yaw));
     const toP = new THREE.Vector3(-dx, 0, -dz).normalize();
-    if (bf.dot(toP) < -0.3 || buff.veil > 0) {
+    const behind = bf.dot(toP) < -0.3;
+    if (behind || buff.veil > 0 || markT > 0) {
+      if (!behind && buff.veil <= 0) markT = 0; // the mark is spent
       dmg *= cls.backstab;
       showBanner('Backstab');
       sfx('crit', { vol: 0.9 });

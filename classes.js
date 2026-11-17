@@ -119,20 +119,31 @@ export const CLASSES = {
     },
     shade: {
       name: 'Shade',
-      desc: 'A hooded knife from the undercroft. Twin-quick dagger cuts, the best footwork in the Dark Rooms, murder from behind.',
-      trait: 'Backstab: hits from behind deal 80% more damage. Fragile: the lightest body of all.',
+      desc: 'A hooded knife from the undercroft. Quick reverse-grip stabs up close, a fan of thrown knives at range, and a dodge that steps through the dark.',
+      trait: 'Marked for Death: a knife that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
       story: 'Raised in the drowned undercroft beneath the Cloister, the Shade was taught that a name is the only thing worth stealing. Four names hang over the Dark Rooms. The Shade has come for all of them.',
       model: 'assets/models/ps2_shade_rigged.glb',
-      animSource: 'assets/models/samurai-rig2.glb', // the samurai's fast blade set, on a lighter frame
+      animSource: 'assets/models/samurai-rig2.glb', // jumps, hit reactions, drinking and death from the shared set
+      // Her own fighting clips, made on her own rig: a crouched knife stance, a lunging stab, a close reverse cut,
+      // an overhand throw and a forward-leaning sprint (trimmed so the contact falls where the game deals damage)
+      extraAnims: {
+        src: 'assets/models/ps2_shade_moves.glb',
+        map: {
+          Combat_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
+          Thrust_Slash: ['Shade_Stab', 0.35, 1.25], Elbow_Strike: ['Shade_Cut', 0.8, 1.75], Over_Shoulder_Throw: ['Shade_Throw', 2.85, 4.1],
+        },
+      },
       // A short dark blade: the knight's sword prop, cut down to dagger length and tinted
       weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0x9ad8cc,
-      height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.55, backstab: 1.8, // EHP 88: lives by the roll
-      dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14 }, // the best i-frames, still a punishable recovery
-      light: { cost: 9, dmg: 16, poise: 6, range: 2.7, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
-      // Heavy: a darting lunge that slips past the foe's flank
-      heavy: { cost: 26, dmg: 50, poise: 24, range: 3.2, clips: ['Sword_Dash'], lunge: 19, lungeTime: 0.3 },
+      height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
+      // Shadowstep: the body vanishes for the dodge and reappears in a puff of dark
+      dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14, shadow: true },
+      light: { cost: 8, dmg: 15, poise: 5, range: 2.5, clips: ['Shade_Stab', 'Shade_Cut'] },
+      // Heavy: three knives in a tight fan; each that lands renews the mark
+      heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
+        projectile: { speed: 36, size: 0.5, color: 0x9affe8, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
       // Ultimate (F): vanish. The foe keeps fighting the place you disappeared from
-      ult: { type: 'veil', name: 'Veil of Night', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Sword_Attack' },
+      ult: { type: 'veil', name: 'Veil of Night', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
       bars: { vigor: 1, might: 2, agility: 5 },
     },
     werewolf: {

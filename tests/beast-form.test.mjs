@@ -138,7 +138,7 @@ function state() {
       roar: { apply(t, w) { c.roarCalls.push([t, w]); } } }, roarCalls: [],
     heroModel: new THREE.Group(), heroBaseScale: new THREE.Vector3(1, 1, 1), buff: { frenzy: 0 },
     player: { position: new THREE.Vector3() }, playClip() {}, ROAR_TIME: 1.7, spawnSparks() {}, groundRing() {}, emitGlitter() {}, BLOOD_MIST: [], shakeAmt: 0, gameTime: 0,
-    ultMeter: { reset() {} }, ultLock: 0, bossFreezeT: 0, sleepT: 0, strikes: [], ultFx: [], sleepOrb: null });
+    ultMeter: { reset() {} }, ultLock: 0, bossFreezeT: 0, sleepT: 0, strikes: [], ultFx: [], sleepOrb: null, cls: { dodge: {} }, markT: 0 });
   for (const name of ['updateBeastForm', 'updateBeastRoar', 'resetUlt']) {
     const start = main.indexOf(`function ${name}(`), end = main.indexOf('\n}', start) + 2;
     vm.runInContext(main.slice(start, end), c);

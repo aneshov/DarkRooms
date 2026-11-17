@@ -328,6 +328,7 @@ function buildHub(kit, renderer) {
     witch: { torch: 0x5cff9a, flame: 0xa8ffc8, fog: 0x173029, ember: 0xb8ffd8 },
     frost: { torch: 0x7ad8ff, flame: 0xe0f6ff, fog: 0x1e3050, ember: 0xffffff },
     duelist: { torch: 0x9a8aff, flame: 0xe4e0ff, fog: 0x1c1838, ember: 0xd8d0ff },
+    gauntlet: { torch: 0xdfe6ff, flame: 0xffffff, fog: 0x14141f, ember: 0xf4f6ff },
   };
   const cur = { torch: new THREE.Color(), flame: new THREE.Color(), fog: new THREE.Color(), ember: new THREE.Color() };
   const target = {};
