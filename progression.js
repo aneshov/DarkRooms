@@ -12,7 +12,7 @@
 export const PROFILE_VERSION = 1;
 export const SAVE_KEY = 'dark-rooms-profile';
 
-export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'werewolf'];
+export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'shade', 'werewolf'];
 export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist'];
 export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum' };
 // Par time for the Swift vow, seconds (about one twelfth of the boss's health)
@@ -62,7 +62,7 @@ export const VOWS = [
   { id: 'flawless', name: 'Flawless', desc: 'Win without taking a hit.' },
   { id: 'deep3', name: 'Descended', desc: 'Win at Depth III or deeper.' },
   { id: 'deep6', name: 'The Dark Room', desc: 'Win at Depth VI.' },
-  { id: 'seven', name: 'Sevenfold', desc: 'Defeat him with all seven fighters.' },
+  { id: 'seven', name: 'Every Blade', desc: 'Defeat him with every fighter.' }, // id kept from when there were seven
 ];
 const VOW_XP = 25;
 
@@ -77,6 +77,7 @@ export const VESTMENTS = [
   { id: 'void', name: 'Hollow Void', how: 'Defeat Vesperine with any fighter.', mul: [0.82, 0.6, 1.15], glow: [0.06, 0.0, 0.1] },
   { id: 'rime', name: 'Rime', how: 'Defeat Ymir with any fighter.', mul: [0.75, 0.95, 1.22], glow: [0.02, 0.07, 0.11] },
   { id: 'eclipse', name: 'Eclipse', how: 'Defeat Caelum with any fighter.', mul: [0.5, 0.46, 0.78], glow: [0.07, 0.04, 0.14] },
+  { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25], glow: [0.08, 0.09, 0.13] },
   { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98], glow: [0.04, 0.2, 0.17] },
   { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48], glow: [0.1, 0.02, 0.16] },
 ];
@@ -87,6 +88,7 @@ export function vestmentUnlocked(profile, fighter, id) {
   if (id === 'default') return true;
   if (id in RANK_VESTMENT) return rankOf(profile.fighters[fighter]?.xp || 0) >= RANK_VESTMENT[id];
   if (id in BOSS_VESTMENT) return !!profile.bosses[BOSS_VESTMENT[id]]?.vows.felled;
+  if (id === 'moonsilver') return (profile.gauntlet?.clears || 0) > 0;
   if (id === 'spectral') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.flawless);
   if (id === 'abyssal') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.deep6);
   return false;
@@ -123,6 +125,11 @@ export function normalize(p) {
   p.bosses ||= {};
   p.equipped ||= {};
   p.lastDepth = p.lastDepth && typeof p.lastDepth === 'object' ? p.lastDepth : {};
+  const g = (p.gauntlet = p.gauntlet && typeof p.gauntlet === 'object' ? p.gauntlet : {});
+  g.clears = Math.max(0, Math.floor(num(g.clears)));
+  g.runs = Math.max(0, Math.floor(num(g.runs)));
+  g.best = Number.isFinite(g.best) && g.best > 0 ? g.best : null;
+  g.reach = Math.min(BOSS_KEYS.length, Math.max(0, Math.floor(num(g.reach))));
   for (const b of BOSS_KEYS) p.lastDepth[b] = Math.min(MAX_DEPTH, Math.max(0, Math.floor(num(p.lastDepth[b]))));
   p.settings = { music: 1, sfx: 1, sens: 1, invertY: false, ...(p.settings || {}) };
   for (const f of FIGHTERS) {
@@ -291,6 +298,38 @@ export function recordFight(profile, r) {
     }
   }
   report.next = nextGoal(profile, r.fighter, r.boss, r.won, depth);
+  return { profile, report };
+}
+
+// ---------- The Gauntlet: every boss back to back ----------
+export const GAUNTLET_ORDER = ['warden', 'witch', 'frost', 'duelist'];
+// result: { fighter, won, time (s, whole run), felled (bosses beaten this run) }
+export function recordGauntlet(profile, r) {
+  const f = profile.fighters[r.fighter];
+  const g = profile.gauntlet;
+  if (!f) return { profile, report: null };
+  const xpBefore = f.xp;
+  const unlockedBefore = new Set(unlockedVestments(profile, r.fighter).map(v => v.id));
+  const felled = Math.min(GAUNTLET_ORDER.length, Math.max(0, r.felled | 0));
+  const report = { gauntlet: true, won: !!r.won, fighter: r.fighter, time: r.time, felled,
+    xpBefore, rankBefore: rankOf(xpBefore), bestTime: false, bestReach: false, newVestments: [], newVows: [], firstWin: false, newDepth: null };
+  g.runs++;
+  let xp = 60 * felled;
+  if (r.won) {
+    xp += 200 + (g.clears ? 0 : 150);
+    g.clears++;
+    f.wins++;
+    if (g.best === null || r.time < g.best) { report.bestTime = g.best !== null; g.best = r.time; }
+  } else {
+    f.losses++;
+  }
+  if (felled > g.reach) { report.bestReach = g.reach > 0; g.reach = felled; }
+  f.xp += xp;
+  Object.assign(report, { xp, xpAfter: f.xp, rankAfter: rankOf(f.xp) });
+  for (const v of unlockedVestments(profile, r.fighter)) if (!unlockedBefore.has(v.id)) report.newVestments.push(v);
+  report.next = r.won
+    ? (g.clears === 1 ? 'The Gauntlet is yours. Now do it faster.' : `Beat your best time: ${formatTime(g.best)}.`)
+    : `Reach ${BOSS_SHORT[GAUNTLET_ORDER[Math.min(felled + 1, GAUNTLET_ORDER.length - 1)]]}: you fell to ${BOSS_SHORT[GAUNTLET_ORDER[felled]]}.`;
   return { profile, report };
 }
 

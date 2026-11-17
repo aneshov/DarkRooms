@@ -196,6 +196,8 @@
       #settings-open { position: absolute; right: 22px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
       #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -40px); opacity: 0; transition: transform .25s, opacity .25s; pointer-events: none;
         font-family: 'Press Start 2P', monospace; font-size: 9px; color: #ffe08a; background: rgba(10,10,36,.92); padding: 10px 14px; box-shadow: 0 0 0 3px #0a0a24, 0 0 0 5px #8a6a2a; z-index: 9; }
+      #fade { position: absolute; inset: 0; background: #05050f; opacity: 0; transition: opacity .7s; pointer-events: none; z-index: 4; }
+      #fade.on { opacity: 1; }
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
       #pause button { margin-top: 12px; }
       @media (max-height: 760px) { .result .r-vows { display: none; } }
@@ -262,6 +264,7 @@
         <button id="settings-close">Back</button>
       </div>
       <div id="progress" class="screen hidden"><h1 id="prog-title">Progress</h1><div class="panel" id="prog-body"></div><button id="progress-close">Back</button></div>
+      <div id="fade"></div>
       <div id="toast"></div>
     </div>
     <!-- Local build: the Rosebud host scripts (sdk/v1/rosebud.js, ProgressLogger.js, OGP.js) were removed.

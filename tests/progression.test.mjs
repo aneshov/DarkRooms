@@ -91,7 +91,7 @@ check('losses: nothing for an untouched fight, partial XP for a real attempt, be
   assert.match(r.next, /50%/);
 });
 
-check('Sevenfold needs a win with every fighter', () => {
+check('Every Blade needs a win with every fighter', () => {
   const p = P.newProfile(0);
   P.FIGHTERS.forEach((f, i) => {
     const { report } = P.recordFight(p, win({ boss: 'witch', fighter: f }));
@@ -162,6 +162,26 @@ check('next goal always names something to do', () => {
   assert.match(P.nextGoal(p, 'knight', 'warden', true), /Depth I/);
   assert.match(P.nextGoal(p, 'knight', 'warden', false), /never fallen/);
   assert.equal(P.formatTime(83.4), '1:23');
+});
+
+check('the Gauntlet records runs, clears, best time and reach, and unlocks Moonsilver', () => {
+  const p = P.newProfile(0);
+  assert.deepEqual(P.GAUNTLET_ORDER.slice().sort(), P.BOSS_KEYS.slice().sort());
+  let r = P.recordGauntlet(p, { fighter: 'shade', won: false, time: 300, felled: 2 }).report;
+  assert.equal(r.xp, 120);
+  assert.equal(p.gauntlet.reach, 2);
+  assert.match(r.next, /Ymir/);
+  assert.ok(!P.vestmentUnlocked(p, 'shade', 'moonsilver'));
+  r = P.recordGauntlet(p, { fighter: 'shade', won: true, time: 600, felled: 4 }).report;
+  assert.equal(r.xp, 240 + 200 + 150);
+  assert.ok(r.newVestments.some(v => v.id === 'moonsilver'));
+  assert.equal(p.gauntlet.best, 600);
+  r = P.recordGauntlet(p, { fighter: 'knight', won: true, time: 500, felled: 4 }).report;
+  assert.equal(r.xp, 240 + 200);
+  assert.equal(r.bestTime, true);
+  assert.equal(p.gauntlet.clears, 2);
+  assert.equal(p.gauntlet.runs, 3);
+  assert.ok(P.vestmentUnlocked(p, 'mage', 'moonsilver'));
 });
 
 console.log(`${checks} progression checks passed`);

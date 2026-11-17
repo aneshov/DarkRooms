@@ -30,7 +30,7 @@ async function link(specifier, parent) {
 }
 const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
-const { WARDEN, WITCH, FROST } = bossModule.namespace;
+const { WARDEN, WITCH, FROST, DUELIST } = bossModule.namespace;
 
 function seeded(seed) {
   return () => {
@@ -42,7 +42,7 @@ function seeded(seed) {
 }
 let checks = 0;
 function check(name, test) { test(); checks++; console.log('PASS ' + name); }
-const BOSSES = [WARDEN, WITCH, FROST];
+const BOSSES = [WARDEN, WITCH, FROST, DUELIST];
 const fresh = () => ({ last: null, used: {} });
 
 check('every move each string can produce exists in that boss\'s move table', () => {
@@ -138,4 +138,12 @@ check('the death beam keeps its long cooldown', () => {
   assert.ok(beams > 10 && soon / beams < 0.1, `beams ${beams}, within 10 s of the last: ${soon}`);
 });
 
+check('Caelum: every guard has a counter move, and the riposte is a real move', () => {
+  for (const [id, m] of Object.entries(DUELIST.moves)) {
+    if (m.type !== 'guard') continue;
+    assert.ok(DUELIST.moves[m.counter], `${id} counters with ${m.counter}`);
+  }
+  assert.ok(DUELIST.echo && DUELIST.echo.delay > 0.5 && DUELIST.echo.dmgMul < 1, 'the echo trails him and hits softer');
+  assert.ok(DUELIST.ai.strings.some(s => s.moves.includes('guard')), 'he uses the guard');
+});
 console.log(`${checks} boss attack-selection checks passed.`);

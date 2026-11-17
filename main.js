@@ -987,11 +987,25 @@ for (const p of Object.values(builtPreviews)) {
 const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
+// The Gauntlet: a fifth entry after the bosses, every foe back to back
+const GAUNTLET = {
+  key: 'gauntlet', epithet: 'The Gauntlet', short: 'The Gauntlet', arena: 'inferno',
+  story: 'Morgrath, Vesperine, Ymir, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
+  style: 'Four arenas, one life.',
+};
+let gauntlet = false;
+const ENTRIES = [...BOSSES, GAUNTLET];
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
   let bossToken = 0;
   const bossMeta = () => {
+    if (ENTRIES[idx] === GAUNTLET) {
+      depth = 0;
+      $('progress-open').textContent = profile.gauntlet.clears ? `Progress · ${profile.gauntlet.clears} cleared` : 'Progress';
+      if (progressOpen()) renderProgress();
+      return;
+    }
     const key = BOSSES[idx].key;
     depth = Math.min(profile.lastDepth[key] || 0, Prog.maxDepthFor(profile, key));
     $('progress-open').textContent = depth ? `Progress · Depth ${Prog.ROMAN[depth]}` : 'Progress';
@@ -1004,6 +1018,16 @@ await new Promise(resolve => {
     bossMeta();
   };
   progressView = () => {
+    if (ENTRIES[idx] === GAUNTLET) {
+      const g = profile.gauntlet;
+      return {
+        title: 'The Gauntlet',
+        html: `<div class="pv-line">${g.clears ? `Conquered ${g.clears} ${g.clears === 1 ? 'time' : 'times'} · best ${Prog.formatTime(g.best)}` : 'Never conquered'}<span class="pv-dim">${g.runs} ${g.runs === 1 ? 'run' : 'runs'}</span></div>`
+          + `<div class="pv-head">Furthest</div><div class="pv-vows">`
+          + Prog.GAUNTLET_ORDER.map((k, i) => `<div class="${i < g.reach ? 'done' : ''}">${i < g.reach ? '✦' : '✧'} ${Prog.ROMAN[i + 1]} · ${Prog.BOSS_SHORT[k]}</div>`).join('')
+          + `</div><div class="pv-head">Reward</div><div class="pv-line pv-dim">Moonsilver vestment for every fighter, and 350 mastery XP the first time.</div>`,
+      };
+    }
     const def = BOSSES[idx], key = def.key, b = profile.bosses[key], max = Prog.maxDepthFor(profile, key);
     const rec = b.vows.felled
       ? `Best ${Prog.formatTime(b.bestTime)} · ${b.wins} ${b.wins === 1 ? 'win' : 'wins'} · ${b.deaths} ${b.deaths === 1 ? 'death' : 'deaths'}`
@@ -1020,6 +1044,7 @@ await new Promise(resolve => {
   };
   const cycleDepth = dlt => {
     if (done) return;
+    if (ENTRIES[idx] === GAUNTLET) { toast('The Gauntlet has no depths: it is deep enough.'); return; }
     const key = BOSSES[idx].key, max = Prog.maxDepthFor(profile, key);
     if (max === 0) { toast(`Defeat ${BOSSES[idx].short} to unlock Depth I.`); return; }
     pickDepth(((profile.lastDepth[key] || 0) + dlt + max + 1) % (max + 1));
@@ -1030,16 +1055,18 @@ await new Promise(resolve => {
   ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
   const update = async () => {
-    const def = BOSSES[idx];
+    const def = ENTRIES[idx];
+    const g = def === GAUNTLET;
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
-    $('sel-count').textContent = `${idx + 1} / ${BOSSES.length}`;
-    $('sel-story').textContent = `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
+    $('sel-count').textContent = `${idx + 1} / ${ENTRIES.length}`;
+    $('sel-story').textContent = g ? `${def.story} — ${def.style}` : `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
     bossMeta();
-    arena.setMood(def.key); // the hub leans toward this foe's arena
+    arena.setMood(g ? 'none' : def.key); // the hub leans toward this foe's arena
     $('sel-go').disabled = true;
     const spinner = setTimeout(() => $('sel-loading').classList.remove('hidden'), 120);
-    const next = await bossObjs[def.key];
+    // The Gauntlet needs every boss ready; it shows the first of them
+    const next = g ? (await Promise.all(Object.values(bossObjs)), await bossObjs.warden) : await bossObjs[def.key];
     clearTimeout(spinner);
     if (token !== bossToken) return;
     $('sel-loading').classList.add('hidden');
@@ -1053,13 +1080,14 @@ await new Promise(resolve => {
       showcaseFlash = 1;
     }
   };
-  const step = d => { if (done) return; idx = (idx + d + BOSSES.length) % BOSSES.length; update(); };
+  const step = d => { if (done) return; idx = (idx + d + ENTRIES.length) % ENTRIES.length; update(); };
   const confirm = () => {
     if (done || $('sel-go').disabled) return;
     done = true;
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
-    $('sel-name').textContent = `${cls.name} vs ${BOSSES[idx].short}`;
+    gauntlet = ENTRIES[idx] === GAUNTLET;
+    $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
     $('loading').textContent = `Summoning the ${cls.name}...`;
     $('progress-open').classList.add('hidden');
     $('progress').classList.add('hidden');
@@ -1092,10 +1120,17 @@ function applyDepth() {
   $('boss-name').textContent = boss.def.name + tag;
 }
 applyDepth();
-if (boss !== warden) warden.root.userData.inactiveBoss = true;
-for (const pending of [getWitch(), getFrost(), getDuelist()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
-$('boss-name').textContent = boss.def.name + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
-document.querySelector('#won p').textContent = `${boss.def.name} has fallen.`;
+if (!gauntlet) {
+  if (boss !== warden) warden.root.userData.inactiveBoss = true;
+  for (const pending of [getWitch(), getFrost(), getDuelist()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+}
+// The Gauntlet's running order and progress
+const gauntletOrder = gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
+let gStage = 0;
+let gauntletT0 = 0;
+const stageTag = () => (gauntlet ? `${Prog.ROMAN[gStage + 1]} / ${Prog.ROMAN[gauntletOrder.length]} · ` : '');
+$('boss-name').textContent = stageTag() + boss.def.name + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
+document.querySelector('#won p').textContent = gauntlet ? 'The Gauntlet is conquered. Four names, taken.' : `${boss.def.name} has fallen.`;
 
 // Remove backdrop effects before the fight, and swap the hub for this boss's own arena
 arena.dispose();
@@ -2049,6 +2084,12 @@ function endGame(won) {
   // Record the attempt once, save, and fill in the results card while the death/victory beat plays
   let report = null;
   try {
+    if (gauntlet) {
+      report = Prog.recordGauntlet(profile, { fighter: CLASS_KEY, won, time: gameTime - gauntletT0, felled: gStage + (won ? 1 : 0) }).report;
+      saveNow();
+      renderResults(report);
+      throw null; // recorded: skip the single-fight path below
+    }
     report = Prog.recordFight(profile, {
       fighter: CLASS_KEY, boss: boss.def.key, depth, won,
       time: gameTime - fight.t0, dmgFrac: 1 - boss.hp / boss.maxHp,
@@ -2056,7 +2097,7 @@ function endGame(won) {
     }).report;
     saveNow();
     renderResults(report);
-  } catch (e) { console.warn('progress not recorded', e); }
+  } catch (e) { if (e) console.warn('progress not recorded', e); }
   endTimer = setTimeout(() => {
     player.pause();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -2073,10 +2114,12 @@ function endGame(won) {
 function renderResults(r) {
   const box = document.querySelector(`#${r.won ? 'won' : 'died'} .result`);
   if (!box) return;
-  const b = profile.bosses[r.boss];
+  const b = r.gauntlet ? null : profile.bosses[r.boss];
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const dlabel = r.depth ? `Depth ${Prog.ROMAN[r.depth]} · ${Prog.DEPTHS[r.depth].name}` : '';
-  const head = r.won
+  const head = r.gauntlet
+    ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Felled ${r.felled} of ${Prog.GAUNTLET_ORDER.length}${r.bestReach ? ' <b class="r-new">Furthest yet</b>' : ''}`}</span><span>The Gauntlet</span></div>`
+    : r.won
     ? `<div class="r-head"><span>Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}</span><span>${dlabel}</span></div>`
     : `<div class="r-head"><span>Dealt ${Math.round(r.dmgFrac * 100)}% of his health${r.bestDmg ? ' <b class="r-new">Closest yet</b>' : ''}</span><span>${dlabel}</span></div>`;
   const up = r.rankAfter > r.rankBefore;
@@ -2092,19 +2135,25 @@ function renderResults(r) {
   for (const v of r.newVows) gains.push(`Vow kept: ${v.name}`);
   for (const v of r.newVestments) gains.push(`Vestment earned: ${v.name}`);
   const fresh = new Set(r.newVows.map(v => v.id));
-  const vows = Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
+  const vows = r.gauntlet ? Prog.GAUNTLET_ORDER.map((k, i) => `<span class="${i < r.felled ? 'done' : ''}">${i < r.felled ? '✦' : '✧'} ${Prog.BOSS_SHORT[k]}</span>`).join('') : Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
   box.innerHTML = head + mastery
     + (gains.length ? `<div class="r-gain">${gains.map(g => `<div>${esc(g)}</div>`).join('')}</div>` : '')
     + `<div class="r-vows">${vows}</div>`
     + `<div class="r-next">Next: ${esc(r.next)}</div>`;
   const descend = $('descend-btn');
-  const canDescend = r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
+  const canDescend = !r.gauntlet && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
   descend.classList.toggle('hidden', !canDescend);
   if (canDescend) descend.textContent = `Descend · Depth ${Prog.ROMAN[depth + 1]}`;
 }
 
 function resetGame() {
   clearTimeout(endTimer);
+  if (gauntlet) {
+    clearTimeout(gauntletTimer);
+    $('fade').classList.remove('on');
+    gauntletSwap(0);
+    gauntletT0 = gameTime;
+  }
   audio.stopAll();
   rollReadyAt = 0;
   hp = MAX_HP;
@@ -2143,6 +2192,53 @@ function resetGame() {
   player.setMoveSpeed(SPEED, SPEED);
 }
 
+// ---------- The Gauntlet: carry on to the next foe ----------
+// Put boss `i` of the running order in the arena (its own arena, sounds and name), at full health
+function gauntletSwap(i) {
+  if (gStage === i && boss === gauntletOrder[i]) return;
+  gStage = i;
+  boss.reset(); // clears its lingering runes, ice and shots
+  boss.setActive(false);
+  boss = gauntletOrder[i];
+  boss.root.userData.inactiveBoss = false;
+  boss.setDepth(Prog.DEPTHS[0]);
+  boss.setActive(true);
+  boss.reset();
+  boss.pose.rotation.x = 0;
+  for (const m of boss.mats) m.emissiveIntensity = 0;
+  arena.dispose();
+  arena = buildArena(scene, world, renderer, boss.def.arena, skyTex);
+  audio.load(bossSfx(boss.def));
+  audio.setRoom(boss.def?.sfx?.room ?? 0.22);
+  $('boss-name').textContent = stageTag() + boss.def.name;
+}
+let gauntletTimer = 0;
+function gauntletNext() {
+  clearTimeout(gauntletTimer);
+  // Let the death land, then fade to black and bring on the next foe
+  gauntletTimer = setTimeout(() => {
+    if (ended) return;
+    $('fade').classList.add('on');
+    gauntletTimer = setTimeout(() => {
+      if (ended) return;
+      gauntletSwap(gStage + 1);
+      hp = Math.min(MAX_HP, hp + MAX_HP * 0.5); // wounds only half close
+      flasks = maxFlasks();
+      revived = false;
+      projectiles.forEach(retireProjectile);
+      projectiles.length = 0;
+      attack = null;
+      releaseAttackClip();
+      actionBuffer.clear();
+      player.teleport(SPAWN);
+      lockedOn = false;
+      $('fade').classList.remove('on');
+      showBanner(`${Prog.ROMAN[gStage + 1]} · ${boss.def.name}`);
+      setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
+    }, 750);
+  }, 3600);
+}
+
 // ---------- Air abilities (Samurai double jump, Fairy float) ----------
 let airJumpUsed = false;
 let floatT = 0;
@@ -2179,10 +2275,11 @@ const KIT = {
   necromancer: { light: 'necro_light', heavy: 'necro_heavy', hit: 'necro_impact', ult: 'necro_ult', strike: 'necro_impact' },
   golem: { light: 'golem_light', heavy: 'golem_roll', hit: 'golem_hit', ult: 'golem_ult', strike: 'golem_ult' },
   fairy: { light: 'fairy_light', heavy: 'fairy_heavy', hit: 'fairy_impact', ult: 'fairy_ult', strike: 'fairy_impact' },
+  shade: { light: 'shade_light', heavy: 'shade_heavy', hit: 'shade_hit', ult: 'shade_veil', strike: 'shade_hit' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
-  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase] : [];
+  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo].filter(Boolean) : [];
 audio.load([...SHARED_SFX, ...Object.values(KIT), ...bossSfx(boss.def)]);
 audio.setRoom(boss.def?.sfx?.room ?? 0.22);
 // The swing or cast of an attack, timed with the motion (see updatePlayer)
@@ -2434,7 +2531,10 @@ function earnUltimate(kind, amount = 0) {
 }
 let bossFreezeT = 0; // boss is frozen in time (Samurai) or asleep (Fairy)
 let sleepT = 0;
-const buff = { aegis: 0, frenzy: 0, stone: 0 };
+const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0 };
+// Shade's veil: where the foe last saw you (he keeps attacking it)
+const veilAnchor = new THREE.Vector3();
+let veilK = 1; // 1 fully visible .. 0.18 veiled
 const ultFx = [];
 const strikes = [];
 let auraLight = null;
@@ -2675,6 +2775,13 @@ function tryUlt() {
       }
       break;
     }
+    case 'veil': { // Shade
+      buff.veil = ULT.active;
+      veilAnchor.set(p.x, p.y, p.z);
+      groundRing(here, 4, 0x3affc8, 0.7);
+      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x10302c, 0x3affc8, 0x0a0a14], 40, 2.5);
+      break;
+    }
     case 'frenzy': { // Werewolf
       buff.frenzy = 6;
       setAura(0xff2020, 30);
@@ -2711,6 +2818,27 @@ function updateUlt(dt) {
     if (sleepT <= 0 || !boss.alive) {
       fxDone(sleepOrb);
       sleepOrb = null;
+    }
+  }
+  // Veil: the Shade fades to a wisp and trails dark smoke
+  if (cls.backstab) {
+    const want = buff.veil > 0 ? 0.18 : 1;
+    const k = THREE.MathUtils.damp(veilK, want, 8, dt);
+    if (Math.abs(k - veilK) > 0.002 || (k !== want && Math.abs(k - want) < 0.002)) {
+      veilK = Math.abs(k - want) < 0.002 ? want : k;
+      player.visual.traverse(o => {
+        if (!o.isMesh) return;
+        for (const m of [].concat(o.material)) {
+          m.userData.veilBase ??= { transparent: m.transparent, opacity: m.opacity };
+          m.transparent = veilK < 1 || m.userData.veilBase.transparent;
+          m.opacity = m.userData.veilBase.opacity * veilK;
+          m.depthWrite = veilK >= 1;
+        }
+      });
+    }
+    if (buff.veil > 0 && Math.random() < dt * 14) {
+      const pp = player.position;
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x1a3a36, 0x3affc8], 2, 0.6);
     }
   }
   if (auraLight) {
@@ -2837,6 +2965,7 @@ $('play-btn').onclick = () => {
   $('controls').dataset.extra = '1';
   running = true;
   fight.t0 = gameTime;
+  gauntletT0 = gameTime;
   stopTitleMusic(); // hand over to the boss theme
   music.play().catch(() => {});
   player.start();
@@ -3374,10 +3503,10 @@ function checkPlayerHit(a) {
   if (!meleeInArc(dx, dz, boss.pos.y - p.y, f.x, f.z, a.range)) return false;
   let dmg = a.dmg;
   if (cls.backstab) {
-    // behind = player sits outside the boss's front 120° cone
+    // behind = player sits outside the boss's front 120° cone; from the veil, every blow counts
     const bf = new THREE.Vector3(Math.sin(boss.yaw), 0, Math.cos(boss.yaw));
     const toP = new THREE.Vector3(-dx, 0, -dz).normalize();
-    if (bf.dot(toP) < -0.3) {
+    if (bf.dot(toP) < -0.3 || buff.veil > 0) {
       dmg *= cls.backstab;
       showBanner('Backstab');
       sfx('crit', { vol: 0.9 });
@@ -3408,7 +3537,8 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
     showBanner('');
     sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
     audio.say(boss.def?.sfx?.voice.death);
-    endGame(true);
+    if (gauntlet && gStage < gauntletOrder.length - 1) gauntletNext();
+    else endGame(true);
   }
 }
 
@@ -3416,7 +3546,11 @@ const bossCtx = {
   player: new THREE.Vector3(),
   // The boss sees a flask being drunk and may punish it (boss-ai.js)
   get healing() { return healT > 0 && !ended; },
-  hurt: (dmg, from) => hurtPlayer(dmg * depthMods().dmgMul, from),
+  hurt: (dmg, from) => {
+    // Veiled: his blows land where he last saw you; only standing there gets you hit
+    if (buff.veil > 0 && Math.hypot(player.position.x - veilAnchor.x, player.position.z - veilAnchor.z) > 1.6) return;
+    hurtPlayer(dmg * depthMods().dmgMul, from);
+  },
   shake: a => {
     shakeAmt = Math.max(shakeAmt, a);
   },
@@ -3457,7 +3591,8 @@ function updateGame(dt) {
   updateBallForm(dt);
   // Keep player inside arena
   const p = player.position;
-  bossCtx.player.set(p.x, p.y, p.z);
+  if (buff.veil > 0) bossCtx.player.copy(veilAnchor);
+  else bossCtx.player.set(p.x, p.y, p.z);
   if (bossFreezeT > 0 && boss.alive) {
     // frozen in time / asleep
   } else if (!ended || !boss.alive) {
@@ -3698,9 +3833,9 @@ renderer.setAnimationLoop(frame);
 // Test hook for automated playtests: only present when the page is opened with ?debug
 if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   audio,
-  THREE, renderer, scene, camera, player, boss, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
+  THREE, renderer, scene, camera, player, get boss() { return boss; }, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
-  setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; },
+  setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };

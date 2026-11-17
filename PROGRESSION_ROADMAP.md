@@ -3,7 +3,7 @@
 ## Decisions
 
 - **Skill is the progression.** Nothing a player earns makes a fighter stronger. Stat growth would undo
-  the balance across seven fighters and three bosses and cheapen victories.
+  the balance across eight fighters and four bosses and cheapen victories.
 - **Rewards are variety, recognition and challenge**: vestments (colour palettes), mastery ranks and
   titles, vows (optional challenges) and depths (opt-in harder fights).
 - **Business model:** free now, with every cosmetic earned in play. If the game grows to roughly 8–12
@@ -50,19 +50,19 @@ mid-fight records nothing and rewards nothing.
 
 A first win reaches rank I.
 
-**Vows (nine per boss, 27 in all).** Each pays XP once.
+**Vows (nine per boss, 36 in all).** Each pays XP once.
 
 | Vow | Requirement |
 | --- | --- |
 | Felled | Defeat the boss |
 | Unflasked | Win without drinking a flask |
 | Humble | Win without using the ultimate |
-| Swift | Win under the par time: Morgrath 2:00, Vesperine 1:45, Ymir 2:15 (needs playtesting) |
+| Swift | Win under the par time: Morgrath 2:00, Vesperine 1:45, Ymir 2:15, Caelum 1:50 (needs playtesting) |
 | Steadfast | Take no hit after the boss enrages |
 | Flawless | Win without taking a hit |
 | Descended | Win at Depth III or deeper |
 | The Dark Room | Win at Depth VI |
-| Sevenfold | Win with all seven fighters |
+| Every Blade | Win with every fighter (saved under the id `seven`, from when there were seven) |
 
 **Depths (per boss, cumulative).** Clearing a depth unlocks the next. Choose one on boss select with ▲/▼,
 or press Descend on the victory screen.
@@ -76,7 +76,7 @@ or press Descend on the victory screen.
 | V | Forsaken | One flask fewer |
 | VI | The Dark Room | +35% health, +30% damage, 15% faster, 40% less rest, enrages at 85% |
 
-**Vestments (nine).** Choose one on fighter select with ▲/▼. The palette multiplies the model's own
+**Vestments (eleven).** Choose one on fighter select with ▲/▼. The palette multiplies the model's own
 colours and can add a faint glow.
 
 | Vestment | How to earn it |
@@ -88,6 +88,8 @@ colours and can add a faint glow.
 | Ashen Ember | Defeat Morgrath (unlocks for every fighter) |
 | Hollow Void | Defeat Vesperine (unlocks for every fighter) |
 | Rime | Defeat Ymir (unlocks for every fighter) |
+| Eclipse | Defeat Caelum (unlocks for every fighter) |
+| Moonsilver | Conquer the Gauntlet (unlocks for every fighter) |
 | Spectral | Any Flawless vow (unlocks for every fighter) |
 | Abyssal | Win any Depth VI (unlocks for every fighter) |
 
@@ -101,13 +103,15 @@ colours and can add a faint glow.
 **Settings** (title and pause; also Quit to Title): music volume, effects and voices volume, mouse
 sensitivity, invert camera Y, export and import save.
 
+**The Gauntlet** (boss select, after the bosses): Morgrath, Vesperine, Ymir and Caelum back to back at
+Depth 0. Between foes the flasks refill and half the health comes back. Records: runs, clears, best time and
+the furthest boss reached. XP: 60 per boss felled, plus 200 for a clear and 150 more the first time.
+
 ## Next, in priority order
 
 1. **Playtest and tune.** Check par times against real clears, the XP pace (the first rank is meant to
    land on the first win), and whether Depth VI is beatable by a skilled player with each fighter.
 2. **More bosses.** Content is the real limit on replay; progression cannot substitute for it.
-3. **Boss rush.** All bosses back to back, with set healing between fights, its own records and a
-   vestment.
 4. **More vestments.** Real alternate skins (Meshy) for mastery rank V, if the art budget allows.
 5. **Controller support and a key-rebinding screen.** Both are expected for a paid PC release.
 6. **Desktop/Steam build.** Package the web game, add Steam achievements (mapped 1:1 to vows) and Steam

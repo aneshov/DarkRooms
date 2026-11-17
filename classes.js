@@ -117,6 +117,24 @@ export const CLASSES = {
       ult: { type: 'lullaby', name: 'Faerie Lullaby', active: 4, desc: 'Puts the foe to sleep for 4s, heals 30%, and rains glittering fairy-stars on him. Hits on a sleeper deal +25%.', clip: 'Spell_Simple_Enter' },
       bars: { vigor: 1, might: 3, agility: 5 },
     },
+    shade: {
+      name: 'Shade',
+      desc: 'A hooded knife from the undercroft. Twin-quick dagger cuts, the best footwork in the Dark Rooms, murder from behind.',
+      trait: 'Backstab: hits from behind deal 80% more damage. Fragile: the lightest body of all.',
+      story: 'Raised in the drowned undercroft beneath the Cloister, the Shade was taught that a name is the only thing worth stealing. Four names hang over the Dark Rooms. The Shade has come for all of them.',
+      model: 'assets/models/ps2_shade_rigged.glb',
+      animSource: 'assets/models/samurai-rig2.glb', // the samurai's fast blade set, on a lighter frame
+      // A short dark blade: the knight's sword prop, cut down to dagger length and tinted
+      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0x9ad8cc,
+      height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.55, backstab: 1.8, // EHP 88: lives by the roll
+      dodge: { speed: 13, time: 0.4, iframes: 0.27, cost: 14 },
+      light: { cost: 9, dmg: 16, poise: 6, range: 2.7, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
+      // Heavy: a darting lunge that slips past the foe's flank
+      heavy: { cost: 26, dmg: 50, poise: 24, range: 3.2, clips: ['Sword_Dash'], lunge: 19, lungeTime: 0.3 },
+      // Ultimate (F): vanish. The foe keeps fighting the place you disappeared from
+      ult: { type: 'veil', name: 'Veil of Night', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Sword_Attack' },
+      bars: { vigor: 1, might: 2, agility: 5 },
+    },
     werewolf: {
       name: 'Werewolf',
       desc: 'A cursed beast of tooth and claw. Relentless clawing combos and savage pouncing lunges.',
