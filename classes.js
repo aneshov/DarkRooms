@@ -122,8 +122,10 @@ export const CLASSES = {
       desc: 'A cursed beast of tooth and claw. Relentless clawing combos and savage pouncing lunges.',
       trait: 'Bloodlust: claw hits heal you for 10% of the damage dealt.',
       story: 'A huntsman bitten on the night the Warden\'s fires swallowed the moon. The curse took his name and his family, but not his memory of who lit the flames. Now the beast hunts the hunter.',
-      model: 'assets/models/Meshy_AI_ps2_werewolf_biped_rigged_20261114_animated_mixamo_All_animation.glb',
-      animSource: 'assets/models/werewolf-rig.glb', refPose: ['Walk', 'Walking'], // borrow the original werewolf's animations
+      // Ash-grey form in the Blood Moon beast's art style (Meshy, from a render of the beast), so the
+      // transformation reads as the same creature powering up. Retargeted like the beast: no reference pose.
+      model: 'assets/models/ps2_werewolf_v2_rigged.glb',
+      animSource: 'assets/models/werewolf-rig.glb', // borrow the original werewolf's animations
       // Beast stances from the borrowed set: the hunched sword-ready idle and the forward-leaning sprint read as
       // a predator; the upright idle leaned back and the plain run flung his long arms out like a T
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },

@@ -13,10 +13,10 @@ export const PROFILE_VERSION = 1;
 export const SAVE_KEY = 'dark-rooms-profile';
 
 export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'werewolf'];
-export const BOSS_KEYS = ['warden', 'witch', 'frost'];
-export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir' };
+export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist'];
+export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum' };
 // Par time for the Swift vow, seconds (about one twelfth of the boss's health)
-export const PAR = { warden: 120, witch: 105, frost: 135 };
+export const PAR = { warden: 120, witch: 105, frost: 135, duelist: 110 };
 
 // ---------- Depths: cumulative difficulty, unlocked per boss ----------
 export const DEPTHS = [
@@ -76,11 +76,12 @@ export const VESTMENTS = [
   { id: 'ember', name: 'Ashen Ember', how: 'Defeat Morgrath with any fighter.', mul: [1.15, 0.72, 0.55], glow: [0.1, 0.03, 0.0] },
   { id: 'void', name: 'Hollow Void', how: 'Defeat Vesperine with any fighter.', mul: [0.82, 0.6, 1.15], glow: [0.06, 0.0, 0.1] },
   { id: 'rime', name: 'Rime', how: 'Defeat Ymir with any fighter.', mul: [0.75, 0.95, 1.22], glow: [0.02, 0.07, 0.11] },
+  { id: 'eclipse', name: 'Eclipse', how: 'Defeat Caelum with any fighter.', mul: [0.5, 0.46, 0.78], glow: [0.07, 0.04, 0.14] },
   { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98], glow: [0.04, 0.2, 0.17] },
   { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48], glow: [0.1, 0.02, 0.16] },
 ];
 const RANK_VESTMENT = { midnight: 1, bone: 3, gilded: 5 };
-const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost' };
+const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist' };
 
 export function vestmentUnlocked(profile, fighter, id) {
   if (id === 'default') return true;

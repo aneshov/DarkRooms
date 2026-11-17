@@ -7,13 +7,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   inferno - Morgrath's molten throne hall
 //   glade   - Vesperine's cursed forest clearing
 //   frost   - Ymir's frozen glacier caldera
+//   cloister - Caelum's flooded moonlit cloister under an eclipse
 const ARENA_RADIUS = 30;
 const TAU = Math.PI * 2;
 
-export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw' };
+export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister' };
 
 export function buildArena(scene, world, renderer, key = 'hub', sky = null) {
-  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost }[key] || buildHub;
+  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister }[key] || buildHub;
   const kit = makeKit(scene, world);
   const arena = build(kit, renderer);
   kit.setSky(sky);
@@ -326,6 +327,7 @@ function buildHub(kit, renderer) {
     warden: { torch: 0xff6a2a, flame: 0xffb070, fog: 0x3a1626, ember: 0xffa070 },
     witch: { torch: 0x5cff9a, flame: 0xa8ffc8, fog: 0x173029, ember: 0xb8ffd8 },
     frost: { torch: 0x7ad8ff, flame: 0xe0f6ff, fog: 0x1e3050, ember: 0xffffff },
+    duelist: { torch: 0x9a8aff, flame: 0xe4e0ff, fog: 0x1c1838, ember: 0xd8d0ff },
   };
   const cur = { torch: new THREE.Color(), flame: new THREE.Color(), fog: new THREE.Color(), ember: new THREE.Color() };
   const target = {};
@@ -1441,6 +1443,225 @@ function buildFrost(kit, renderer) {
       fog.color.copy(fogCalm).lerp(fogRage, rage * 0.55);
       fog.density = 0.015 + rage * 0.012;
     }
+  }
+  return { update };
+}
+
+// ---------- The Drowned Cloister: Caelum's arena ----------
+// A roofless cloister flooded ankle-deep, under an eclipse. Moonlit flagstones show through glossy water
+// with drifting caustics; an eclipse sigil sleeps in the centre; a ring of arched columns (some broken)
+// gives cover at the edge; kneeling stone mourners and moon-blue votive flames line the arcade.
+// Phase 2: the eclipse goes total: the corona flares violet, the fog closes in, the motes rise faster.
+function buildCloister(kit, renderer) {
+  const rand = mulberry(911);
+  kit.atmosphere({ fog: 0x232c48, density: 0.011, sky: 0.8, env: 0.9, bg: 0x141a30 });
+  kit.add(new THREE.HemisphereLight(0xaab4ff, 0x1a2234, 1.25));
+  moonLight(kit, 0xdde4ff, 2.7, [-10, 36, 26]);
+
+  // ---- Flagstones under shallow water
+  const stoneTex = loadStone(renderer, [12, 12]);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 72), new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x8494b0, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  kit.solid(floor);
+  boundary(kit);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(33, 72), new THREE.MeshStandardMaterial({
+    color: 0x2a4a6a, roughness: 0.06, metalness: 0.6, transparent: true, opacity: 0.32, depthWrite: false }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0.04;
+  water.receiveShadow = true;
+  kit.add(water);
+  // Moonlight caustics: soft wavy lines drifting across the water
+  const causticTex = canvasTex(128, (g, size) => {
+    g.clearRect(0, 0, size, size);
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.lineWidth = 1.5;
+    const r = mulberry(5);
+    for (let i = 0; i < 18; i++) {
+      const y0 = r() * size, amp = 3 + r() * 6, f = 1 + Math.floor(r() * 3);
+      wrapped(size, (ox, oy) => {
+        g.beginPath();
+        for (let x = 0; x <= size; x += 4) {
+          const y = y0 + Math.sin((x / size) * TAU * f + i) * amp;
+          x ? g.lineTo(x + ox, y + oy) : g.moveTo(x + ox, y + oy);
+        }
+        g.stroke();
+      });
+    }
+  }, [9, 9]);
+  const causticMat = new THREE.MeshBasicMaterial(additive(0x9fb4ff, 0.07, { map: causticTex }));
+  const caustics = new THREE.Mesh(new THREE.CircleGeometry(33, 72), causticMat);
+  caustics.rotation.x = -Math.PI / 2;
+  caustics.position.y = 0.06;
+  kit.add(caustics);
+
+  // ---- The eclipse sigil beneath the water: a black sun ringed by a corona of runes and a crescent
+  const sigilTex = canvasTex(256, (g, size) => {
+    const c = size / 2;
+    g.clearRect(0, 0, size, size);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
+    for (const r of [122, 108, 46]) { g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke(); }
+    for (let i = 0; i < 24; i++) { // corona rays
+      const a = (i / 24) * TAU, r0 = 52, r1 = i % 2 ? 78 : 96;
+      g.beginPath(); g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0); g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); g.stroke();
+    }
+    g.beginPath(); g.arc(c + 14, c - 6, 40, 0, TAU); g.stroke(); // the moon sliding over the sun
+    const rr = mulberry(17);
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * TAU;
+      g.save(); g.translate(c + Math.cos(a) * 115, c + Math.sin(a) * 115); g.rotate(a);
+      g.beginPath(); g.moveTo(-3, 0); g.lineTo(3, 0); g.moveTo(0, -3); g.lineTo(rr() > 0.5 ? 3 : -3, 3); g.stroke();
+      g.restore();
+    }
+  });
+  sigilTex.wrapS = sigilTex.wrapT = THREE.ClampToEdgeWrapping;
+  const sigilMat = new THREE.MeshBasicMaterial(additive(0xb8b0ff, 0.26, { map: sigilTex }));
+  const sigil = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), sigilMat);
+  sigil.rotation.x = -Math.PI / 2;
+  sigil.position.y = 0.03;
+  kit.add(sigil);
+
+  // ---- The cloister arcade: sixteen columns with arches, a few fallen
+  const stoneMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [1, 3]), color: 0x8a96b0, roughness: 0.9 });
+  const N = 16, R = 27.5, H = 9;
+  const broken = new Set([3, 9, 12]);
+  const colGeo = new THREE.CylinderGeometry(0.72, 0.82, 1, 8).translate(0, 0.5, 0);
+  const capGeo = new THREE.BoxGeometry(2, 0.7, 2).translate(0, 0.35, 0);
+  const cols = [], caps = [], bases = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU + 0.1;
+    const x = Math.cos(a) * R, z = Math.sin(a) * R;
+    const h = broken.has(i) ? 3 + rand() * 2.5 : H;
+    cols.push({ x, z, s: 1, sy: h, ry: rand() * TAU, rx: broken.has(i) ? (rand() - 0.5) * 0.12 : 0 });
+    bases.push({ x, z, s: 1, ry: a });
+    if (!broken.has(i)) caps.push({ x, y: H, z, s: 1, ry: a });
+    trunkCollider(kit, x, z, 1.05, h);
+  }
+  scatter(kit, colGeo, stoneMat, cols);
+  scatter(kit, capGeo, stoneMat, caps);
+  scatter(kit, new THREE.BoxGeometry(2.1, 0.8, 2.1).translate(0, 0.4, 0), stoneMat, bases);
+  // Arches between standing neighbours, and the cornice ring above them
+  const span = 2 * R * Math.sin(Math.PI / N);
+  const archGeo = new THREE.TorusGeometry(span / 2 - 0.9, 0.42, 5, 12, Math.PI);
+  const arches = [];
+  for (let i = 0; i < N; i++) {
+    if (broken.has(i) || broken.has((i + 1) % N)) continue;
+    const a = ((i + 0.5) / N) * TAU + 0.1;
+    arches.push({ x: Math.cos(a) * R * Math.cos(Math.PI / N), y: H + 0.7, z: Math.sin(a) * R * Math.cos(Math.PI / N), ry: -a + Math.PI / 2 });
+  }
+  scatter(kit, archGeo, stoneMat, arches);
+  const cornice = new THREE.Mesh(new THREE.TorusGeometry(R, 0.55, 4, 64), stoneMat);
+  cornice.rotation.x = Math.PI / 2;
+  cornice.position.y = H + span / 2 - 0.1;
+  kit.add(cornice);
+  // Rubble from the fallen columns
+  const rubble = [];
+  for (const i of broken) {
+    const a = (i / N) * TAU + 0.1;
+    for (let k = 0; k < 5; k++) rubble.push({ x: Math.cos(a) * (R - 1.5 + rand() * 3), y: 0.2, z: Math.sin(a) * (R - 1.5 + rand() * 3), s: 0.5 + rand() * 0.7, ry: rand() * TAU, rx: rand(), rz: rand() });
+  }
+  scatter(kit, new THREE.DodecahedronGeometry(0.8, 0), stoneMat, rubble);
+
+  // ---- The outer wall with tall lancet windows glowing faintly with moonlight
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 16, 48, 1, true), new THREE.MeshStandardMaterial({ map: loadStone(renderer, [16, 2]), color: 0x4a5468, roughness: 0.95, side: THREE.BackSide }));
+  wall.position.y = 8;
+  kit.add(wall);
+  const lancetGeo = new THREE.PlaneGeometry(1.6, 6);
+  const lancetMat = new THREE.MeshBasicMaterial(additive(0x8a9cff, 0.35));
+  const lancets = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU;
+    lancets.push({ x: Math.cos(a) * 35.8, y: 7, z: Math.sin(a) * 35.8, ry: -a - Math.PI / 2 });
+  }
+  scatter(kit, lancetGeo, lancetMat, lancets, { shadow: false });
+
+  // ---- Kneeling stone mourners behind the arcade, facing the centre
+  const mourner = mergeGeometries([
+    new THREE.CylinderGeometry(0.2, 0.9, 1.6, 7).translate(0, 0.8, 0).toNonIndexed(), // robed body, kneeling
+    new THREE.SphereGeometry(0.42, 7, 5).translate(0, 1.85, 0.15).toNonIndexed(),     // bowed hooded head
+    new THREE.BoxGeometry(1.2, 0.5, 1.2).translate(0, 0.25, 0).toNonIndexed(),        // plinth
+  ]);
+  mourner.computeVertexNormals();
+  const mourners = [];
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * TAU + 0.1;
+    mourners.push({ x: Math.cos(a) * 31.5, z: Math.sin(a) * 31.5, s: 1.5, ry: -a - Math.PI / 2, rx: 0.15 });
+  }
+  scatter(kit, mourner, stoneMat, mourners);
+
+  // ---- Votive flames: four moon-blue braziers in the arcade (the only point lights)
+  const flameTex = glowSprite();
+  const flames = [], flameLights = [];
+  const brazier = new THREE.CylinderGeometry(0.5, 0.35, 1.1, 8).translate(0, 0.55, 0);
+  const brPos = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.1 + Math.PI / N;
+    const x = Math.cos(a) * 25.6, z = Math.sin(a) * 25.6;
+    brPos.push({ x, z });
+    const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: 0xc8d0ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    f.position.set(x, 1.6, z);
+    f.scale.set(1.3, 1.8, 1);
+    kit.add(f);
+    flames.push(f);
+    const l = new THREE.PointLight(0x9aa6ff, 14, 16, 1.8);
+    l.position.set(x, 2.2, z);
+    kit.add(l);
+    flameLights.push(l);
+  }
+  scatter(kit, brazier, stoneMat, brPos);
+
+  // ---- Water lilies drifting near the edge
+  const lilyGeo = new THREE.CircleGeometry(0.32, 7).rotateX(-Math.PI / 2);
+  const lilyMat = new THREE.MeshStandardMaterial({ color: 0x3a5a54, emissive: 0x6a4ab0, emissiveIntensity: 0.12, roughness: 0.8 });
+  scatter(kit, lilyGeo, lilyMat, ringPoints(rand, 44, 19, 26).map(p => ({ x: p.x, y: 0.07, z: p.z, s: 0.6 + rand() * 0.8, ry: rand() * TAU })), { shadow: false });
+
+  // ---- The eclipse: a black disc, its corona, and a thin burning rim
+  const sky = new THREE.Group();
+  sky.position.set(0, 30, -95);
+  sky.lookAt(0, 0, 0);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(8, 48), new THREE.MeshBasicMaterial({ color: 0x020206, fog: false }));
+  const coronaMat = new THREE.MeshBasicMaterial(additive(0xd8d8ff, 0.75, { map: flameTex, fog: false }));
+  const corona = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), coronaMat);
+  corona.position.z = -0.5;
+  const rimMat = new THREE.MeshBasicMaterial(additive(0xffffff, 0.9, { fog: false, side: THREE.DoubleSide }));
+  const rim = new THREE.Mesh(new THREE.RingGeometry(7.9, 8.5, 64), rimMat);
+  rim.position.z = 0.1;
+  sky.add(corona, disc, rim);
+  kit.add(sky);
+
+  const motes = drifters(kit, { count: 520, color: 0xd8d4ff, size: 0.09, rise: 0.3, sway: 0.6, height: 14, spread: 60, opacity: 0.75 });
+
+  const fogCalm = new THREE.Color(0x232c48), fogRage = new THREE.Color(0x2a1844);
+  const coronaCalm = new THREE.Color(0xd8d8ff), coronaRage = new THREE.Color(0xb08aff);
+  const moteCalm = new THREE.Color(0xd8d4ff), moteRage = new THREE.Color(0xa070ff);
+  let rage = 0;
+  function update(dt, time, enraged) {
+    rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.9, dt);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 0.9);
+    causticTex.offset.set(time * 0.006, time * 0.004);
+    causticMat.opacity = 0.06 + pulse * 0.03;
+    sigil.rotation.z = -time * 0.015 * (1 + rage * 3);
+    sigilMat.color.copy(coronaCalm).lerp(coronaRage, rage);
+    sigilMat.opacity = 0.2 + pulse * 0.1 + rage * 0.25;
+    corona.scale.setScalar(1 + 0.05 * Math.sin(time * 0.5) + rage * 0.45);
+    corona.rotation.z = time * 0.01;
+    coronaMat.color.copy(coronaCalm).lerp(coronaRage, rage);
+    rimMat.opacity = 0.75 + 0.2 * pulse + rage * 0.1;
+    for (let i = 0; i < flames.length; i++) {
+      const k = 0.85 + 0.15 * Math.sin(time * 9 + i * 2) + 0.05 * Math.sin(time * 23 + i);
+      flames[i].scale.set(1.3 * k, 1.8 * k, 1);
+      flames[i].material.color.copy(coronaCalm).lerp(coronaRage, rage);
+      flameLights[i].intensity = (12 + 4 * k) * (1 + rage * 0.4);
+    }
+    motes.update(dt, time, 1 + rage * 2.5);
+    motes.mat.color.copy(moteCalm).lerp(moteRage, rage);
+    const scene = kit.group.parent;
+    if (scene?.fog) {
+      scene.fog.color.copy(fogCalm).lerp(fogRage, rage);
+      scene.fog.density = 0.011 + rage * 0.008;
+    }
+    if (scene) scene.backgroundIntensity = 0.8 * (1 - rage * 0.45);
   }
   return { update };
 }

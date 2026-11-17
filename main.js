@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
-import { Boss, WARDEN, WITCH, FROST, BOSSES } from './boss.js';
+import { Boss, WARDEN, WITCH, FROST, DUELIST, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
@@ -433,6 +433,48 @@ const FROST_CLIPS = {
   SwipeL: ['Frost_SwipeL', 0.2, 2.1], SwipeR: ['Frost_SwipeR'], Slam: ['Frost_Slam'], Smash: ['Frost_Smash'],
   Roar: ['Frost_Roar', 0.7, 4.4], Leap: ['Frost_Leap', 1.3, 3.6], Throw: ['Frost_Throw', 1.7, 4.9],
 };
+// Caelum: Meshy rig with its own clips, renamed into roles and trimmed of long lead-ins (strike marks in retarget.js)
+const DUELIST_CLIPS = {
+  Combat_Stance: ['Idle'], Walk_Fight_Forward_inplace: ['Walk'], Lean_Forward_Sprint_inplace: ['Run'],
+  Hit_Reaction: ['Hit_Knockback'], Dead: ['Death01'], Stand_Dodge_1: ['Duel_Step'], Charged_Spell_Cast: ['Duel_Eclipse'],
+  Right_Hand_Sword_Slash: ['Duel_SlashR'], Left_Slash: ['Duel_SlashL', 0.5, 2.2], Thrust_Slash: ['Duel_Thrust', 0, 1.8],
+  Charged_Slash: ['Duel_Charged'], Sword_Judgment: ['Duel_Judgment', 0, 2.2], Sword_Parry: ['Duel_Parry'],
+  Charged_Upward_Slash: ['Duel_Upward', 0.2, 2.0], Basic_Jump: ['Duel_Leap', 1.3, 3.6], Reaping_Swing: ['Duel_Reap', 2.6, 5.0],
+  Axe_Spin_Attack: ['Duel_Spin'],
+};
+function bossClips(g, table, hopClip) {
+  const restHips = g.scene.getObjectByName('Hips')?.position.clone();
+  const clips = [];
+  for (const c of g.animations) {
+    const role = table[c.name];
+    if (!role) continue;
+    const [name, from, to] = role;
+    const fps = 30;
+    const clip = from !== undefined ? THREE.AnimationUtils.subclip(c, name, Math.round(from * fps), Math.round(to * fps), fps) : c;
+    clip.name = name;
+    for (const t of clip.tracks) {
+      if (!restHips || !/Hips\.position$/.test(t.name)) continue;
+      const v = t.values;
+      for (let i = 0; i < v.length; i += 3) {
+        v[i] = restHips.x;
+        v[i + 2] = restHips.z;
+        if (name === hopClip) v[i + 1] = Math.min(v[i + 1], restHips.y);
+      }
+    }
+    clips.push(clip);
+  }
+  return clips;
+}
+let duelistReady = null;
+const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
+  if (fightChosen || !g) return null;
+  g.animations = bossClips(g, DUELIST_CLIPS, 'Duel_Leap');
+  const d = new Boss(scene, world, g, null, DUELIST);
+  d.setActive(false);
+  showcasePose(d);
+  await warmBoss(d);
+  return d;
+}));
 let frostReady = null;
 const getFrost = () => (frostReady ||= loadModel('assets/models/ps2_frost_giant_v2_rigged.glb').then(async g => {
   if (fightChosen || !g) return null;
@@ -554,6 +596,7 @@ const aura = (() => {
     red: [0xff3a1a, 0xff2a10, 0xff2010, 0xff3010],
     purple: [0xa040ff, 0x9a30ff, 0x8a20ff, 0x9a40ff],
     ice: [0x7ad8ff, 0x9fe6ff, 0x5ac0ff, 0xc8f2ff],
+    eclipse: [0xb8b0ff, 0x8a7aff, 0xe0dcff, 0x6a5aff],
   };
   let palKey = 'red';
   return {
@@ -604,6 +647,7 @@ const SHOWCASE = {
   warden: { clip: 'Sword_Idle', yaw: 0.35 },
   witch: { clip: 'Spell_Simple_Idle_Loop', yaw: 0.25 },
   frost: { clip: 'Idle', yaw: 0 },
+  duelist: { clip: 'Idle', yaw: 0.2 },
 };
 function showcasePose(b) {
   const look = SHOWCASE[b.def.key] || { clip: 'Idle', yaw: 0 };
@@ -778,7 +822,7 @@ renderer.setAnimationLoop(time => {
   if (bossFocus) camZoom = Math.min(1, camZoom + dt * 0.6);
   const k = camZoom * camZoom * (3 - 2 * camZoom);
   const bp = boss.pos;
-  const big = Math.max(1, boss.def.height / 5.2); // stand further back from a bigger foe
+  const big = Math.max(0.62, boss.def.height / 5.2); // stand further back from a bigger foe, closer to a smaller one
   camera.position.set(
     THREE.MathUtils.lerp(0.4, bp.x, k),
     THREE.MathUtils.lerp(1.6, bp.y + 2.4 * big, k),
@@ -789,7 +833,7 @@ renderer.setAnimationLoop(time => {
     THREE.MathUtils.lerp(0, bp.z, k));
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
-  aura.setPalette({ witch: 'purple', frost: 'ice' }[boss.def.key] || 'red');
+  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
   if (preview) {
     preview.obj.rotation.y += dt * 0.5;
     preview.mixer?.update(dt);
@@ -843,6 +887,7 @@ function renderStats(c) {
   await Promise.all([worker(), worker(), worker()]);
   getWitch(); // download, retarget and warm the other bosses while the player browses fighters
   getFrost();
+  getDuelist();
   startupLoading = false;
   selUi.forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -912,6 +957,7 @@ const cls = await new Promise(resolve => {
     preloadStopped = true; // give the chosen fighter all the bandwidth
     getWitch(); // start fetching the other bosses while the player browses foes
     getFrost();
+  getDuelist();
     window.removeEventListener('keydown', onKey);
     resolve(list[idx]);
   };
@@ -938,7 +984,7 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 await new Promise(resolve => {
@@ -1047,7 +1093,7 @@ function applyDepth() {
 }
 applyDepth();
 if (boss !== warden) warden.root.userData.inactiveBoss = true;
-for (const pending of [getWitch(), getFrost()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+for (const pending of [getWitch(), getFrost(), getDuelist()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 $('boss-name').textContent = boss.def.name + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = `${boss.def.name} has fallen.`;
 
@@ -3377,6 +3423,12 @@ const bossCtx = {
   sfx,
   // Boss sounds come from where he stands
   sound: (name, pos, opts) => sfx(name, { at: pos || boss.pos, vol: 0.95, reverb: 0.45, ...opts }),
+  // Caelum turned a blow aside: make it read (his counter follows at once)
+  onParry: pos => {
+    showBanner('Parried');
+    spawnSparks(new THREE.Vector3(pos.x, 1.6, pos.z), 18);
+    hitstop = Math.max(hitstop, 0.08);
+  },
   onPhase: () => {
     showBanner(boss.def.phaseText || `${boss.def.short} is Enraged`);
     audio.say(boss.def?.sfx?.voice.phase);

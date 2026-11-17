@@ -3,6 +3,7 @@ import { fitModel } from './rosie/roseblox.js';
 import { attachWeapon, holdWeaponStance } from './weapon-grip.js';
 import { STRIKE, strikeClipTime, isGestureClip } from './retarget.js';
 import { chooseAttack } from './boss-ai.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const DEG = Math.PI / 180;
 
@@ -200,7 +201,78 @@ export const FROST = {
     voice: { intro: 'vo_fg_intro', phase: 'vo_fg_phase', death: 'vo_fg_death' },
   },
 };
-export const BOSSES = [WARDEN, WITCH, FROST];
+// ---------- Caelum, the Eclipsed Duelist ----------
+// A swordsman, not a giant: fast cuts, a lunging thrust, a delayed charged slash and moon-glass crescents.
+// Two mechanics of his own:
+// - Riposte stance (guard): he raises the blade. Strike him in it and he parries (no damage) and counters at
+//   once; wait it out and he lunges instead. Ultimates and thralls are not parried.
+// - Shadow echo (phase 2): a shade of him replays everything he did a moment ago, from where he did it, with
+//   live hits. You fight the present and dodge the past.
+const DUELIST_MOVES = {
+  cutR: { type: 'swing', clip: 'Duel_SlashR', dir: 1, wind: 0.42, act: 0.18, rec: 0.32, range: 4.8, arc: 150 * DEG, dmg: 20, lunge: 9 },
+  cutL: { type: 'swing', clip: 'Duel_SlashL', dir: -1, wind: 0.36, act: 0.18, rec: 0.36, range: 4.8, arc: 150 * DEG, dmg: 20, lunge: 9 },
+  // A long lunging thrust: a narrow line, read the step-in
+  thrust: { type: 'dash', clip: 'Duel_Thrust', shape: 'line', width: 1.8, wind: 0.6, act: 0.3, rec: 0.5, range: 9, dmg: 28, lunge: 24 },
+  judgment: { type: 'overhead', clip: 'Duel_Judgment', shape: 'line', width: 2.2, wind: 0.85, act: 0.2, rec: 0.7, range: 6.5, dmg: 34, lunge: 5 },
+  // Held back far longer than it looks like it should be: rolling early gets you cut
+  charged: { type: 'overhead', clip: 'Duel_Charged', shape: 'line', width: 2.4, wind: 1.45, act: 0.2, rec: 0.75, range: 7, dmg: 40, lunge: 7 },
+  // The counter after a parry: fast and wide, dodgeable only on reaction
+  riposte: { type: 'swing', clip: 'Duel_Upward', dir: 1, wind: 0.2, act: 0.2, rec: 0.65, range: 5.6, arc: 210 * DEG, dmg: 32, lunge: 12 },
+  upward: { type: 'swing', clip: 'Duel_Upward', dir: 1, wind: 0.5, act: 0.2, rec: 0.6, range: 5.2, arc: 180 * DEG, dmg: 26, lunge: 8 },
+  reap: { type: 'spin', clip: 'Duel_Reap', wind: 0.6, act: 0.45, rec: 0.6, range: 5.4, arc: Math.PI * 2, dmg: 26, lunge: 2 },
+  spin: { type: 'spin', clip: 'Duel_Spin', wind: 0.5, act: 0.5, rec: 0.7, range: 5.6, arc: Math.PI * 2, dmg: 28, lunge: 4 },
+  leap: { type: 'leap', clip: 'Duel_Leap', wind: 0.45, act: 0.5, rec: 0.6, range: 4.5, dmg: 32 },
+  guard: { type: 'guard', clip: 'Duel_Parry', wind: 0.35, act: 1.5, rec: 0.3, counter: 'riposte' },
+  // Vanishes and steps out of the dark right behind you
+  shadowstep: { type: 'blink', clip: 'Duel_Step', behind: 3.2, wind: 0.45, act: 0.1, rec: 0.15, range: 1.6 },
+  crescent: { type: 'projectile', clip: 'Duel_SlashR', shape: 'line', width: 1.4, wind: 0.55, act: 0.15, rec: 0.45, range: 22, dmg: 22, count: 1, homing: 0, speed: 24 },
+  crescent3: { type: 'projectile', clip: 'Duel_Judgment', shape: 'line', width: 1.4, wind: 0.75, act: 0.15, rec: 0.55, range: 22, dmg: 22, count: 3, spread: 0.3, homing: 0, speed: 22 },
+};
+const DUELIST_AI = {
+  bands: { close: 4.5, far: 9 },
+  punish: ['thrust', 'step'],
+  strings: [
+    { id: 'cuts', moves: ['cutR', 'cutL'], w: { close: 30, mid: 6 }, tail: [['cutR|thrust', 0.45]] },
+    { id: 'judgment', moves: ['judgment'], w: { close: 14, mid: 10 }, tail: [['cutL', 0.3]] },
+    { id: 'delay', moves: ['charged'], w: { close: 10, mid: 8 }, cooldown: 8 },
+    { id: 'guard', moves: ['guard', 'thrust'], w: { close: 14, mid: 10 }, cooldown: 7 },
+    { id: 'thrust', moves: ['thrust'], w: { mid: 20, far: 16 }, tail: [['cutR', 0.4]] },
+    { id: 'crescent', moves: ['crescent'], w: { mid: 8, far: 20 } },
+    { id: 'step', moves: ['shadowstep', 'cutR'], w: { mid: 10, far: 14 }, cooldown: 6 },
+    { id: 'leap', moves: ['leap'], w: { mid: 8, far: 12 }, tail: [['reap', 0.4]] },
+    { id: 'reap', moves: ['reap'], w: { close: 10, behind: 50 }, cooldown: 5 },
+    { id: 'turn', moves: ['cutL|cutR'], w: { behind: 30 } },
+    // The eclipse: his shadow repeats every one of these a moment later
+    { id: 'flurry', moves: ['cutR', 'cutL', 'cutR', 'spin'], w: { close: 24 }, phase: 2 },
+    { id: 'eclipse', moves: ['crescent3'], w: { mid: 14, far: 20 }, phase: 2, cooldown: 6 },
+    { id: 'phantom', moves: ['shadowstep', 'judgment'], w: { mid: 12, far: 14 }, phase: 2, cooldown: 7 },
+    { id: 'parry2', moves: ['guard', 'upward', 'thrust'], w: { close: 12, mid: 8 }, phase: 2, cooldown: 8 },
+  ],
+};
+export const DUELIST = {
+  key: 'duelist',
+  name: 'Caelum, the Eclipsed Duelist',
+  short: 'Caelum',
+  epithet: 'The Eclipsed Duelist',
+  story: 'The moon\'s sworn champion, he crossed blades with the eclipse itself and lost. The darkness kept his skill and grew his sword arm into black moon-glass. He still salutes before he kills.',
+  style: 'Quick cuts, a lunging thrust, a riposte stance that punishes a careless swing, and a shadow that repeats his every move.',
+  height: 2.9, hp: 1300, speed: 1.45,
+  arena: 'cloister', phaseText: 'The Eclipse is Total',
+  moves: DUELIST_MOVES, ai: DUELIST_AI,
+  roarClip: 'Duel_Eclipse', landClip: null,
+  echo: { delay: 1.1, dmgMul: 0.6, color: 0x6a48c8 },
+  glow: [0.22, 0.16, 0.5], color: 0xb8b0ff, shotColor: 0xe0dcff, beamColor: 0x8a7aff, beamCore: 0xf4f0ff,
+  idleClip: 'Idle',
+  sfx: {
+    start: { guard: 'du_guard', projectile: 'du_charge', blink: 'du_step', leap: 'du_step' },
+    whoosh: { swing: 'du_swing', overhead: 'du_swing', spin: 'du_swing', dash: 'du_thrust' },
+    impact: { leap: 'du_impact', overhead: 'du_impact', projectile: 'du_crescent' },
+    parry: 'du_parry', echo: 'du_echo',
+    stagger: 'du_stagger', death: 'du_death', phase: 'du_phase', room: 0.3,
+    voice: { intro: 'vo_du_intro', phase: 'vo_du_phase', death: 'vo_du_death' },
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST, DUELIST];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -323,6 +395,24 @@ export class Boss {
     this.current = '';
     this.vel = new THREE.Vector3();
 
+    // Shadow echo (phase 2): a dark copy of the body that replays recorded frames after a delay
+    if (def.echo && gltf) {
+      const shade = SkeletonUtils.clone(model);
+      const mat = new THREE.MeshBasicMaterial({ color: def.echo.color ?? 0x6a48c8, transparent: true, opacity: 0, depthWrite: false, fog: false });
+      shade.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.frustumCulled = false; } });
+      const root = new THREE.Group(), pose = new THREE.Group();
+      pose.position.y = 2;
+      pose.add(shade);
+      root.add(pose);
+      const arcMat = new THREE.MeshBasicMaterial({ color: 0x8a6aff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const arc = new THREE.Mesh(new THREE.BufferGeometry(), arcMat);
+      arc.position.y = 0.07;
+      root.add(arc);
+      root.visible = false;
+      scene.add(root);
+      this.echo = { root, pose, mat, arc, arcMat, mixer: new THREE.AnimationMixer(shade), actions: {}, cur: null, frames: [], hits: [], live: 0, alpha: 0 };
+    }
+
     this.glow = new THREE.PointLight(def.color, 0, 14, 2);
     this.glow.position.set(0, 3, 0.8);
     this.root.add(this.glow);
@@ -418,6 +508,7 @@ export class Boss {
   setActive(on) {
     this.root.visible = on;
     this.circle.visible = on;
+    if (this.echo && !on) this.echo.root.visible = false;
     if (this.weaponPivot) this.weaponPivot.visible = on;
     if (on) this.sync();
     else this.body.moveTo([0, -60, 0]);
@@ -454,6 +545,14 @@ export class Boss {
     this.stateT = 0;
     this.farT = 0;
     this.combo = null;
+    this.guarding = false;
+    this.parryHit = false;
+    if (this.echo) {
+      Object.assign(this.echo, { frames: [], hits: [], live: 0, alpha: 0 });
+      this.echo.mat.opacity = 0;
+      this.echo.arcMat.opacity = 0;
+      this.echo.root.visible = false;
+    }
     this.glow.intensity = 0;
     this.beam.visible = false;
     this.beamLight.intensity = 0;
@@ -572,6 +671,12 @@ export class Boss {
 
   takeDamage(dmg, poiseDmg, allowCritical = true) {
     if (!this.alive) return 0;
+    // Riposte stance: a direct blow is turned aside (ultimates and thralls are not)
+    if (this.guarding && allowCritical) {
+      this.parryHit = true;
+      this.flash = 1;
+      return 0;
+    }
     const staggered = this.state === 'stagger';
     const crit = staggered && this.criticalReady && allowCritical;
     this.lastCritical = crit;
@@ -612,12 +717,16 @@ export class Boss {
   }
 
   hitTest(p, m) {
-    const dx = p.x - this.pos.x;
-    const dz = p.z - this.pos.z;
+    return this.hitTestAt(p, m, this.pos.x, this.pos.z, this.yaw);
+  }
+
+  hitTestAt(p, m, x, z, yaw) {
+    const dx = p.x - x;
+    const dz = p.z - z;
     if (p.y > 2.2) return false;
     if (m.shape === 'line') {
-      const s = Math.sin(this.yaw);
-      const c = Math.cos(this.yaw);
+      const s = Math.sin(yaw);
+      const c = Math.cos(yaw);
       const fwd = dx * s + dz * c;
       const lat = dx * c - dz * s;
       return fwd > -0.8 && fwd < m.range + 1 && Math.abs(lat) < m.width / 2 + 0.45;
@@ -625,7 +734,7 @@ export class Boss {
     const d = Math.hypot(dx, dz);
     if (d > m.range + 0.45) return false;
     if (m.arc >= 6 || d < 1.8) return true;
-    const a = wrapAngle(Math.atan2(dx, dz) - this.yaw);
+    const a = wrapAngle(Math.atan2(dx, dz) - yaw);
     return Math.abs(a) <= m.arc / 2 + 0.1;
   }
 
@@ -664,6 +773,7 @@ export class Boss {
     const grounded = this.state === 'dead' || (this.state === 'stagger' && this.stateT < STAGGER_TIME - 0.5);
     this.hoverK = THREE.MathUtils.damp(this.hoverK, grounded ? 0 : 1, grounded ? 7 : 3, dt);
     this.updateInner(dt, ctx);
+    if (this.echo) this.updateEcho(dt, ctx);
     if (this.mixer) {
       // Compare with the state the animation was last set up for, not the state at the start of this
       // update: stagger and death are set from the player's side (takeDamage), between two updates.
@@ -782,7 +892,7 @@ export class Boss {
       const dz = player.z - this.pos.z;
       const dist = Math.hypot(dx, dz);
       // Runs harder the farther away the player is, so kiting doesn't work
-      const speed = (this.phase === 2 ? 4.8 : 3.8) * (dist > 10 ? 1.5 : 1);
+      const speed = (this.phase === 2 ? 4.8 : 3.8) * (dist > 10 ? 1.5 : 1) * (this.def.speed || 1);
       const want = _want.set(0, 0, 0);
       if (dist > 4.5) {
         const fwd = _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
@@ -1002,6 +1112,13 @@ export class Boss {
       this.pose.rotation.x = inWind ? -0.3 * ease(pw) : -0.3 * (1 - pr);
       this.glow.intensity = inWind ? 20 + 60 * pw : 40 * (1 - pr);
     } else if (m.type === 'blink') {
+      if (!c.blinkTo && m.behind) {
+        // Shadowstep: out of the dark just behind the player (seen from where he vanished)
+        const a = Math.atan2(player.x - this.pos.x, player.z - this.pos.z);
+        c.blinkTo = new THREE.Vector3(player.x + Math.sin(a) * m.behind, 0, player.z + Math.cos(a) * m.behind);
+        const r = Math.hypot(c.blinkTo.x, c.blinkTo.z);
+        if (r > 25) c.blinkTo.set(player.x - Math.sin(a) * m.behind, 0, player.z - Math.cos(a) * m.behind);
+      }
       if (!c.blinkTo) {
         // Reappear far from the player, on the opposite side, inside the arena
         const away = Math.atan2(this.pos.x - player.x, this.pos.z - player.z) + (Math.random() - 0.5) * 1.6;
@@ -1030,6 +1147,29 @@ export class Boss {
         this.pose.scale.setScalar(Math.max(0.03, g));
         this.pose.rotation.y = (1 - g) * 6;
         this.circleMat.opacity = 0.5 * (1 - g);
+      }
+    } else if (m.type === 'guard') {
+      // Blade raised: a pale shimmer around him while the stance is live
+      this.guarding = t >= m.wind * 0.5 && t < m.wind + m.act;
+      this.circle.position.set(this.pos.x, 0.07, this.pos.z);
+      this.circle.scale.setScalar(1.9);
+      this.circleMat.opacity = this.guarding ? 0.32 + 0.18 * Math.sin(t * 16) : 0;
+      this.glow.intensity = this.guarding ? 26 + 14 * Math.sin(t * 16) : 0;
+      if (this.currentAction && this.current === m.clip) {
+        // Hold the ready pose of the parry clip for the whole stance
+        this.currentAction.timeScale = 0;
+        this.currentAction.time = Math.min(this.currentAction.getClip().duration * 0.35, t * 0.8);
+      }
+      if (this.parryHit) {
+        this.parryHit = false;
+        this.guarding = false;
+        this.circleMat.opacity = 0;
+        ctx.sound?.(this.def.sfx?.parry, this.pos, { vol: 1, reverb: 0.5 });
+        ctx.onParry?.(this.pos);
+        ctx.shake(0.45);
+        // The rest of the string becomes the counter
+        c.list = [...c.list.slice(0, c.index + 1), m.counter];
+        c.t = m.wind + m.act + m.rec;
       }
     } else if (m.type === 'quake') {
       this.circle.position.set(this.pos.x, 0.07, this.pos.z);
@@ -1078,8 +1218,11 @@ export class Boss {
         this.castRunes(m, player);
       } else if (m.type === 'quake' || m.type === 'rupture' || m.type === 'shatter' || m.type === 'impale') {
         this.iceStrike(m, player, ctx);
-      } else if (this.hitTest(player, m)) {
+      } else if (m.type !== 'guard' && this.hitTest(player, m)) {
         ctx.hurt(m.dmg, this.pos);
+      }
+      if (this.echo && this.phase === 2 && m.type !== 'guard' && m.type !== 'blink') {
+        this.echo.hits.push({ t: this.time, m, x: this.pos.x, z: this.pos.z, yaw: this.yaw, at: m.type === 'leap' ? c.leapTo.clone() : null });
       }
       // Attacks also smash any summoned thralls nearby
       if (m.type !== 'projectile' && m.type !== 'runes' && m.type !== 'impale' && m.type !== 'rupture') {
@@ -1101,6 +1244,7 @@ export class Boss {
       c.leapFrom = null;
       c.blinkTo = null;
       c.blinked = false;
+      this.guarding = false;
       this.pose.scale.setScalar(1);
       this.pos.y = 0;
       this.circleMat.opacity = 0;
@@ -1115,6 +1259,66 @@ export class Boss {
         this.cooldown *= this.mods?.rest ?? 1;
       }
     }
+  }
+
+  // Shadow echo: record what he does in phase 2, replay it `def.echo.delay` seconds later as a shade with
+  // its own telegraphs and live (weaker) hits
+  updateEcho(dt, ctx) {
+    const e = this.echo;
+    const cfg = this.def.echo;
+    if (this.phase === 2 && this.state === 'combo' && this.alive) {
+      e.frames.push({
+        t: this.time, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw,
+        rx: this.pose.rotation.x, ry: this.pose.rotation.y, s: this.pose.scale.x,
+        clip: this.current, ct: this.currentAction ? this.currentAction.time : 0,
+        arc: this.arcMat.opacity > 0.01 ? this.arcMesh.geometry : null, ao: this.arcMat.opacity,
+      });
+    }
+    if (!this.alive) { e.frames.length = 0; e.hits.length = 0; }
+    const due = this.time - cfg.delay;
+    let f = null;
+    while (e.frames.length && e.frames[0].t <= due) f = e.frames.shift();
+    if (f) {
+      if (e.live <= 0 && e.alpha < 0.05) ctx.sound?.(this.def.sfx?.echo, f, { vol: 0.75 });
+      e.live = 0.2;
+      e.root.position.set(f.x, f.y, f.z);
+      e.root.rotation.y = f.yaw;
+      e.pose.rotation.set(f.rx, f.ry, 0);
+      e.pose.scale.setScalar(Math.max(0.03, f.s));
+      const clip = f.clip && this.clips[f.clip];
+      if (clip) {
+        const a = (e.actions[f.clip] ||= e.mixer.clipAction(clip));
+        if (e.cur !== a) { e.cur?.stop(); a.reset().play(); a.paused = true; e.cur = a; }
+        a.time = f.ct;
+        e.mixer.update(0);
+      }
+      e.arc.geometry = f.arc || e.arc.geometry;
+      e.arcMat.opacity = f.arc ? f.ao * 0.9 : 0;
+    } else {
+      e.live -= dt;
+      if (e.live <= 0) e.arcMat.opacity = 0;
+    }
+    while (e.hits.length && e.hits[0].t <= due) {
+      const h = e.hits.shift();
+      if (!this.alive) continue;
+      const p = ctx.player;
+      const from = _want.set(h.x, 0, h.z);
+      if (h.m.type === 'projectile') {
+        // Its crescents fly from where he stood
+        const saveP = this.pos.clone(), saveY = this.yaw;
+        this.pos.set(h.x, 0, h.z); this.yaw = h.yaw;
+        this.fireShots({ ...h.m, dmg: h.m.dmg * cfg.dmgMul }, p);
+        this.pos.copy(saveP); this.yaw = saveY;
+      } else if (h.m.type === 'leap') {
+        if (Math.hypot(p.x - h.at.x, p.z - h.at.z) < h.m.range + 0.45 && p.y < 2) ctx.hurt(h.m.dmg * cfg.dmgMul, h.at);
+        ctx.shake(0.4);
+      } else if (this.hitTestAt(p, h.m, h.x, h.z, h.yaw)) {
+        ctx.hurt(h.m.dmg * cfg.dmgMul, from);
+      }
+    }
+    e.alpha = THREE.MathUtils.damp(e.alpha, e.live > 0 ? 1 : 0, e.live > 0 ? 12 : 5, dt);
+    e.mat.opacity = 0.5 * e.alpha * (0.85 + 0.15 * Math.sin(this.time * 9)); // a flickering violet ghost
+    e.root.visible = e.alpha > 0.02;
   }
 
   showArc(m, opacity) {

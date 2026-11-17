@@ -19,6 +19,7 @@ const rapier = new vm.SyntheticModule(['default'], function () { this.setExport(
 const modules = new Map();
 async function link(specifier, parent) {
   if (specifier === 'three') return three;
+  if (specifier.startsWith('three/addons/')) specifier = root + '/vendor/three/examples/jsm/' + specifier.slice('three/addons/'.length);
   if (specifier.startsWith('https://esm.sh/@dimforge/')) return rapier;
   const path = resolve(dirname(parent.identifier), specifier);
   if (modules.has(path)) return modules.get(path);

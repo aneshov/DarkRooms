@@ -249,6 +249,9 @@ export const STRIKE = {
   // Spell gestures are short: hold the gathered pose, then release at contact
   Spell_Simple_Shoot: [0.12, 0.28], Spell_Simple_Enter: [0.35, 0.62], Spell_Simple_Exit: [0.2, 0.42],
   // Frost Giant (his own Meshy clips; measured from hand positions): fist drawn back -> fist lands
+  // Caelum (measured from the sword hand's speed, on the trimmed subclips main.js cuts)
+  Duel_SlashR: [0.31, 0.44], Duel_SlashL: [0.38, 0.56], Duel_Thrust: [0.35, 0.45], Duel_Charged: [0.48, 0.59],
+  Duel_Judgment: [0.41, 0.47], Duel_Upward: [0.38, 0.52], Duel_Reap: [0.56, 0.74], Duel_Spin: [0.29, 0.44],
   Frost_SwipeL: [0.4, 0.58], Frost_SwipeR: [0.23, 0.37], Frost_Slam: [0.45, 0.6], Frost_Smash: [0.57, 0.86],
   Frost_Throw: [0.59, 0.83],
 };

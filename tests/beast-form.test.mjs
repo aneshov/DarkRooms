@@ -7,7 +7,7 @@ import { model, context as assetContext } from './glb-fixture.mjs';
 const main = await readFile(new URL('../main.js', import.meta.url), 'utf8');
 const retargetSource = await readFile(new URL('../retarget.js', import.meta.url), 'utf8');
 const [wolf, beast] = await Promise.all([
-  model('Meshy_AI_ps2_werewolf_biped_rigged_20261114_animated_mixamo_All_animation.glb'),
+  model('ps2_werewolf_v2_rigged.glb'),
   model('ps2_blood_moon_werewolf_rigged.glb'),
 ]);
 const source = await model('werewolf-rig.glb');
@@ -23,8 +23,7 @@ for (const name of ['Hips', 'LeftArm', 'RightArm', 'LeftToeBase', 'RightToeBase'
 }
 const names = ['Idle', 'Sprint_Loop', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Dash', 'Melee_Hook', 'Idle_Rail_Call', 'Roll', 'Jump_Loop'];
 const originalClips = retarget.namespace.retargetClips(source.scene,
-  source.animations.filter(c => names.includes(c.name) || c.name === 'Sword_Idle'), wolf.scene, 30,
-  { src: source.animations.find(c => c.name === 'Walk'), tgt: wolf.animations.find(c => c.name === 'Walking') });
+  source.animations.filter(c => names.includes(c.name) || c.name === 'Sword_Idle'), wolf.scene, 30); // as main.js: no reference pose
 originalClips.splice(originalClips.findIndex(c => c.name === 'Idle'), 1);
 originalClips.find(c => c.name === 'Sword_Idle').name = 'Idle';
 // The form plays the same source clips retargeted onto its own skeleton (as main.js does), same names
