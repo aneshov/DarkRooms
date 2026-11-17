@@ -1,9 +1,192 @@
 import * as THREE from 'three';
 
+// Empty-handed locomotion twists the wrist through a carried greatsword. Keep
+// the weapon arm in its ready pose; hips/spine/legs still supply the gait and bob.
+export function holdWeaponStance(clips, stance) {
+  const ready = clips.find(c => c.name === stance);
+  if (!ready) return;
+  const arm = ready.tracks.filter(t => /right(?:shoulder|arm|forearm|hand)\.quaternion$/i.test(t.name));
+  const time = Math.min(0.25, ready.duration * 0.1);
+  for (const clip of clips) {
+    if (!['Idle', 'Walk', 'Run'].includes(clip.name)) continue;
+    for (const track of arm) {
+      const value = Array.from(track.createInterpolant().evaluate(time));
+      const held = new THREE.QuaternionKeyframeTrack(track.name, [0, clip.duration], [...value, ...value]);
+      const index = clip.tracks.findIndex(t => t.name === track.name);
+      if (index >= 0) clip.tracks[index] = held;
+      else clip.tracks.push(held);
+    }
+  }
+}
+
+// The borrowed animation rigs were authored holding their own sword, modelled into their skinned
+// mesh and bound to the right hand. Retargeting copies each source bone's world rotation (relative
+// to rest) onto the matching target bone, so a direction fixed in the source hand maps to one fixed
+// direction in the target hand on every frame of every clip. Measure that sword once and return its
+// length axis (pommel to tip) and blade-width axis in the target hand's local frame. A prop seated
+// along them then swings exactly where the source animation was authored to swing.
+// `srcClip` / `tgtClip` are the same motion before and after retargeting (any frame works).
+export function sourceWeaponFrame(srcScene, tgtScene, srcClip, tgtClip) {
+  const findHand = root => {
+    let hand = null;
+    root.traverse(o => { if (!hand && o.isBone && /(right.?hand|hand.?r|r.?hand)$/i.test(o.name)) hand = o; });
+    return hand;
+  };
+  const srcHand = findHand(srcScene), tgtHand = findHand(tgtScene);
+  if (!srcHand || !tgtHand || !srcClip || !tgtClip) return null;
+  let skin = null;
+  srcScene.traverse(o => { if (!skin && o.isSkinnedMesh && o.skeleton.bones.includes(srcHand)) skin = o; });
+  if (!skin) return null;
+  srcScene.updateMatrixWorld(true);
+  const bone = skin.skeleton.bones.indexOf(srcHand);
+  const toHand = new THREE.Matrix4().multiplyMatrices(skin.skeleton.boneInverses[bone], skin.bindMatrix);
+  const a = skin.geometry.attributes;
+  if (!a.skinIndex || !a.skinWeight) return null;
+  const points = [];
+  for (let i = 0; i < a.position.count; i++) {
+    let weight = 0;
+    for (let j = 0; j < 4; j++) if (a.skinIndex.getComponent(i, j) === bone) weight += a.skinWeight.getComponent(i, j);
+    if (weight > 0.5) points.push(new THREE.Vector3().fromBufferAttribute(a.position, i).applyMatrix4(toHand));
+  }
+  if (points.length < 50) return null;
+  const length = principalAxes(points);
+  // A sword dwarfs the hand holding it; without one the longest axis is just the hand
+  const proj = points.map(p => p.clone().sub(length.centre).dot(length.major));
+  const lo = Math.min(...proj), hi = Math.max(...proj);
+  const ends = [length.centre.clone().addScaledVector(length.major, lo), length.centre.clone().addScaledVector(length.major, hi)];
+  // Point the axis at the tip: the end farther from the wrist (the bone's origin)
+  if (ends[0].length() > ends[1].length()) length.major.negate();
+  const span = hi - lo;
+  // Blade width from the far half only, so the fist and cross-guard don't skew it
+  const blade = points.filter(p => p.clone().sub(length.centre).dot(length.major) > 0);
+  // Across the blade = the widest spread once the length is taken out
+  const width = (blade.length >= 20 ? principalAxes(blade) : length).middle.clone();
+  width.addScaledVector(length.major, -width.dot(length.major)).normalize();
+
+  // Pose both rigs at the same instant and carry the two axes into the target hand's frame
+  const snapshot = root => {
+    const saved = [];
+    root.traverse(o => { if (o.isBone) saved.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+    return () => {
+      for (const [o, p, q, s] of saved) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); }
+      root.updateMatrixWorld(true);
+    };
+  };
+  const restoreSrc = snapshot(srcScene), restoreTgt = snapshot(tgtScene);
+  const srcMixer = new THREE.AnimationMixer(srcScene), tgtMixer = new THREE.AnimationMixer(tgtScene);
+  srcMixer.clipAction(srcClip).play();
+  tgtMixer.clipAction(tgtClip).play();
+  const t = Math.min(srcClip.duration, tgtClip.duration) * 0.25;
+  srcMixer.setTime(t);
+  tgtMixer.setTime(t);
+  srcScene.updateMatrixWorld(true);
+  tgtScene.updateMatrixWorld(true);
+  const toTarget = tgtHand.getWorldQuaternion(new THREE.Quaternion()).invert()
+    .multiply(srcHand.getWorldQuaternion(new THREE.Quaternion()));
+  srcMixer.stopAllAction(); srcMixer.uncacheRoot(srcScene);
+  tgtMixer.stopAllAction(); tgtMixer.uncacheRoot(tgtScene);
+  restoreSrc();
+  restoreTgt();
+  const srcHeight = new THREE.Box3().setFromObject(srcScene).getSize(new THREE.Vector3()).y;
+  return {
+    axis: length.major.clone().applyQuaternion(toTarget).normalize(),
+    width: width.clone().applyQuaternion(toTarget).normalize(),
+    lengthRatio: srcHeight > 0 ? span / srcHeight : 0, // sword length / character height, for reference
+  };
+}
+
+// Centroid plus the largest and smallest spread directions of a point cloud
+function principalAxes(points) {
+  const centre = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).multiplyScalar(1 / points.length);
+  const m = new THREE.Matrix3();
+  const e = m.elements; // symmetric, so row/column order does not matter
+  e.fill(0);
+  for (const p of points) {
+    const x = p.x - centre.x, y = p.y - centre.y, z = p.z - centre.z;
+    e[0] += x * x; e[1] += x * y; e[2] += x * z;
+    e[4] += y * y; e[5] += y * z; e[8] += z * z;
+  }
+  e[3] = e[1]; e[6] = e[2]; e[7] = e[5];
+  const iterate = (matrix, seed) => {
+    const v = seed.clone().normalize();
+    for (let i = 0; i < 64; i++) {
+      v.applyMatrix3(matrix);
+      const len = v.length();
+      if (len < 1e-12) break;
+      v.multiplyScalar(1 / len);
+    }
+    return v;
+  };
+  const major = iterate(m, new THREE.Vector3(1, 0.37, 0.21));
+  const spread = v => points.reduce((s, p) => s + (p.clone().sub(centre).dot(v)) ** 2, 0);
+  // Deflate the largest direction away, then the next largest; the remaining one is the smallest
+  const deflate = (matrix, v, k) => {
+    const out = matrix.clone();
+    const o = out.elements, a = [v.x, v.y, v.z];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[c * 3 + r] -= k * a[r] * a[c];
+    return out;
+  };
+  const m2 = deflate(m, major, spread(major));
+  const middle = iterate(m2, new THREE.Vector3(0.23, 1, 0.31));
+  middle.addScaledVector(major, -middle.dot(major)).normalize();
+  const minor = new THREE.Vector3().crossVectors(major, middle).normalize();
+  return { centre, major, middle, minor };
+}
+
+// The direction across a fitted prop's blade (its +Y runs pommel to tip), in the prop's own space
+function bladeWidth(weapon, above) {
+  weapon.updateWorldMatrix(true, true);
+  const inverse = weapon.matrixWorld.clone().invert();
+  const points = [];
+  const p = new THREE.Vector3();
+  weapon.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const toWeapon = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
+    const pos = mesh.geometry.attributes.position;
+    const stride = Math.max(1, Math.floor(pos.count / 4000));
+    for (let i = 0; i < pos.count; i += stride) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(toWeapon);
+      if (p.y > above) points.push(new THREE.Vector3(p.x, 0, p.z));
+    }
+  });
+  if (points.length < 20) return new THREE.Vector3(1, 0, 0);
+  const w = principalAxes(points).major;
+  w.y = 0;
+  return w.lengthSq() > 1e-8 ? w.normalize() : new THREE.Vector3(1, 0, 0);
+}
+
 // Props are fitted bottom-up, but a curved/asymmetric prop's bounding-box centre
 // is not its handle. Centre a cross-section of the actual shaft on the grip.
-function seatHandle(weapon, height) {
+function seatHandle(weapon, height, fit) {
   weapon.updateWorldMatrix(true, true);
+  // A giant's fist is wider than the prop's grip is long, so the pommel and guard end up inside the
+  // gauntlet. Lengthen only the grip section (fit.leather = [bottom, top] in fitted units) to
+  // fit.length: the pommel stays put, the guard and blade move up. Cloned geometry, as below.
+  if (fit?.leather && fit.length > fit.leather[1] - fit.leather[0]) {
+    const [lo, hi] = fit.leather;
+    const k = fit.length / (hi - lo), extra = fit.length - (hi - lo);
+    const toFitted = weapon.matrixWorld.clone().invert();
+    const p = new THREE.Vector3();
+    weapon.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const toWeapon = new THREE.Matrix4().multiplyMatrices(toFitted, mesh.matrixWorld);
+      const fromWeapon = toWeapon.clone().invert();
+      mesh.geometry = mesh.geometry.clone(); // never change the cached prop
+      const positions = mesh.geometry.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        p.fromBufferAttribute(positions, i).applyMatrix4(toWeapon);
+        if (p.y >= hi) p.y += extra;
+        else if (p.y > lo) p.y = lo + (p.y - lo) * k;
+        else continue;
+        p.applyMatrix4(fromWeapon);
+        positions.setXYZ(i, p.x, p.y, p.z);
+      }
+      positions.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+    });
+  }
   const bounds = new THREE.Box3().setFromObject(weapon);
   const band = bounds.getSize(new THREE.Vector3()).y * 0.02;
   const section = new THREE.Box3();
@@ -20,8 +203,40 @@ function seatHandle(weapon, height) {
   });
   const centre = section.isEmpty() ? new THREE.Vector3() : section.getCenter(new THREE.Vector3());
   centre.y = height;
+  // A giant's gauntlet needs a thicker hilt than a human-sized prop supplies.
+  // Fit only the shaft around the grip, fading out before the guard and pommel.
+  // Work in fitted weapon units and clone geometry so cached assets stay intact.
+  if (fit?.radius > 0 && fit?.halfLength > 0 && !section.isEmpty()) {
+    const size = section.getSize(new THREE.Vector3());
+    const radius = Math.max(size.x, size.z) / 2;
+    const widen = radius > 1e-6 ? Math.max(1, fit.radius / radius) : 1;
+    weapon.traverse(mesh => {
+      if (!mesh.isMesh || widen <= 1) return;
+      const toWeapon = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
+      const fromWeapon = toWeapon.clone().invert();
+      mesh.geometry = mesh.geometry.clone();
+      const positions = mesh.geometry.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i).applyMatrix4(toWeapon);
+        const d = Math.abs(point.y - height) / fit.halfLength;
+        if (d >= 1) continue;
+        const blend = 1 - THREE.MathUtils.smoothstep(d, 0.6, 1);
+        const scale = 1 + (widen - 1) * blend;
+        point.x = centre.x + (point.x - centre.x) * scale;
+        point.z = centre.z + (point.z - centre.z) * scale;
+        point.applyMatrix4(fromWeapon);
+        positions.setXYZ(i, point.x, point.y, point.z);
+      }
+      positions.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+    });
+  }
   weapon.position.sub(centre);
-  return centre;
+  // Radius of the (possibly thickened) grip where the hand closes
+  const size = section.isEmpty() ? new THREE.Vector3() : section.getSize(new THREE.Vector3());
+  return { centre, radius: Math.max(size.x, size.z) / 2 };
 }
 
 function palmFrame(model, hand) {
@@ -70,11 +285,23 @@ function palmFrame(model, hand) {
 
 // These low-poly skins have rigid open hands and no finger joints. Bend only
 // the distal hand vertices around the handle once, preserving UVs and weights.
-function closeFingers({ centre, fingers, normal, vertices }) {
+// gripRadius (hand units, optional): close the fingers snugly around a handle of that radius. The curl
+// is sized so the inside of the fingers meets the handle's surface, and finger length beyond about one
+// wrap stays straight across the palm, as in a real fist. Without it the curl follows finger length.
+function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0) {
   const tip = Math.max(...vertices.map(v => v.point.dot(fingers)));
-  const knuckles = tip * 0.46;
-  const radius = (tip - knuckles) / 2.65;
+  let knuckles = tip * 0.46;
+  let radius = (tip - knuckles) / 2.65;
   const depth = centre.dot(normal);
+  let wrap = 2.65;
+  if (gripRadius > 0) {
+    // How far the fingers' inner (palm-side) surface sits from the palm centre's plane
+    const inner = vertices.filter(v => v.point.dot(fingers) > knuckles).map(v => v.point.dot(normal) - depth).sort((a, b) => a - b);
+    const surface = inner.length ? inner[Math.floor((inner.length - 1) * 0.9)] : 0;
+    radius = Math.max(gripRadius * 1.05, gripRadius + surface);
+    wrap = 2.9;
+    knuckles = Math.max(knuckles, tip - wrap * radius);
+  }
   const geometries = new Map();
   for (const { mesh, index, point, toHand } of vertices) {
     const distance = point.dot(fingers) - knuckles;
@@ -83,7 +310,7 @@ function closeFingers({ centre, fingers, normal, vertices }) {
       mesh.geometry = mesh.geometry.clone(); // never change the cached skin/previews
       geometries.set(mesh, mesh.geometry);
     }
-    const theta = Math.min(2.65, distance / radius);
+    const theta = Math.min(wrap, distance / radius);
     const fingerDepth = point.dot(normal) - depth;
     const bent = point.clone()
       .addScaledVector(fingers, radius * Math.sin(theta) - distance - fingerDepth * Math.sin(theta))
@@ -110,15 +337,30 @@ function closeFingers({ centre, fingers, normal, vertices }) {
     mesh.boundingSphere = null;
   }
   centre.addScaledVector(fingers, knuckles - centre.dot(fingers))
-    .addScaledVector(normal, radius * 0.72);
+    .addScaledVector(normal, gripRadius > 0 ? radius : radius * 0.72); // snug grip: the curl's exact centre
+  return { knuckles, radius, depth, curled: [...geometries.keys()].length > 0 };
+}
+
+// The gauntlet's weighted vertices include the cuff, so their centroid sits on the
+// forearm and a long hilt runs back inside the arm. Keep the outer half of the
+// hand, past the wrist, and seat the handle there.
+function fistCentre(vertices, outward) {
+  const scored = vertices.map(v => ({ point: v.point, d: v.point.dot(outward) }));
+  scored.sort((a, b) => a.d - b.d);
+  const fist = scored.slice(Math.floor(scored.length * 0.55));
+  return fist.reduce((sum, v) => sum.add(v.point.clone()), new THREE.Vector3()).multiplyScalar(1 / fist.length);
 }
 
 // Use the same transform as GPU skinning. Parenting directly to the imported
 // wrist bone misses the mesh/bind transforms and can put the prop inside the hip.
-export function attachWeapon(model, pivot, { grip, clips = [], stance = 'Idle', aim = [0, -0.35, 1] } = {}) {
+// `frame` (from sourceWeaponFrame) seats the prop the way the animation rig held its own sword; the
+// wrist is then left exactly as animated. Without it, `aim` picks a ready-stance direction and the
+// wrist is bent toward it.
+export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance = 'Idle', aim = [0, -0.35, 1], fist = false, frame: held = null } = {}) {
   const weapon = pivot.children[0];
   if (!weapon) return null;
-  const handle = seatHandle(weapon, grip);
+  const seat = seatHandle(weapon, grip, gripFit);
+  const handle = seat.centre;
   if (!clips.length) return null;
   let hand = null;
   model.traverse(o => {
@@ -153,12 +395,74 @@ export function attachWeapon(model, pivot, { grip, clips = [], stance = 'Idle', 
     shaft, desired.clone().applyQuaternion(rotation.clone().invert()).normalize());
   const wristAngle = new THREE.Quaternion().angleTo(wrist);
   if (wristAngle > Math.PI / 4) wrist.copy(new THREE.Quaternion().slerp(wrist, (Math.PI / 4) / wristAngle));
+  let wristTurn = null;
+  if (held) {
+    // The sword must point where the rig's sword pointed, but this skin's fist closes around a different
+    // line across its palm. Turn the wrist so the closed fist lines up with the handle; the prop is turned
+    // back by the same amount below, so the blade still swings exactly as animated.
+    const across = shaft.dot(held.axis) < 0 ? shaft.clone().negate() : shaft.clone();
+    wrist.setFromUnitVectors(across, held.axis);
+    // How much of that is forearm twist (rolling the fist) versus bending the wrist, for checks
+    const f = frame.fingers;
+    const along = f.x * wrist.x + f.y * wrist.y + f.z * wrist.z;
+    const twist = new THREE.Quaternion(f.x * along, f.y * along, f.z * along, wrist.w).normalize();
+    const bend = twist.clone().invert().premultiply(wrist);
+    wristTurn = {
+      total: THREE.MathUtils.radToDeg(new THREE.Quaternion().angleTo(wrist)),
+      twist: THREE.MathUtils.radToDeg(new THREE.Quaternion().angleTo(twist)),
+      bend: THREE.MathUtils.radToDeg(new THREE.Quaternion().angleTo(bend)),
+    };
+  }
   const right = new THREE.Vector3(1, 0, 0).transformDirection(model.matrixWorld);
-  if (normal.clone().applyQuaternion(rotation).dot(right) < 0) normal.negate();
-  closeFingers(frame);
-  const across = new THREE.Vector3().crossVectors(shaft, normal).normalize();
-  normal.crossVectors(across, shaft).normalize();
-  const orientation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, shaft, normal));
+  // Pick the palm side after wrist alignment. A large wrist correction can
+  // otherwise reverse this test and curl the gauntlet away from the handle.
+  const closedRotation = rotation.clone().multiply(wrist);
+  if (normal.clone().applyQuaternion(closedRotation).dot(right) < 0) normal.negate();
+  // A source-matched grip closes the hand around the actual handle; others keep the generic curl
+  const curl = closeFingers(frame, held ? seat.radius / (scale.x || 1) : 0);
+  const curlCentre = centre.clone(); // where the curled fingers wrap: the seat without the fist adjustment
+  if (fist && hand.parent && !held) {
+    const wrist = new THREE.Vector3();
+    const elbow = new THREE.Vector3();
+    hand.getWorldPosition(wrist);
+    hand.parent.getWorldPosition(elbow);
+    const outward = wrist.sub(elbow).transformDirection(chain.clone().invert());
+    centre.copy(fistCentre(frame.vertices, outward)).addScaledVector(normal, 0.025);
+  }
+  if (held) {
+    // Slide the seat along the handle to the middle of what the closed hand actually wraps (its curled
+    // fingers and palm near the handle, not the cuff and spikes further out), so the fist sits in the
+    // middle of the grip instead of crowding the pommel or the guard.
+    const line = shaft.dot(held.axis) < 0 ? shaft.clone().negate() : shaft.clone();
+    const reach = (seat.radius > 0 ? seat.radius * 2.6 : 0.15) / (scale.x || 1); // world -> hand units
+    const along = [];
+    const p = new THREE.Vector3();
+    for (const v of frame.vertices) {
+      p.fromBufferAttribute(v.mesh.geometry.attributes.position, v.index).applyMatrix4(v.toHand).sub(centre);
+      const t = p.dot(line);
+      if (p.addScaledVector(line, -t).length() < reach) along.push(t);
+    }
+    if (along.length >= 20) {
+      along.sort((a, b) => a - b);
+      const lo = along[Math.floor(along.length * 0.05)], hi = along[Math.floor(along.length * 0.95)];
+      centre.addScaledVector(line, (lo + hi) / 2);
+    }
+  }
+  let orientation;
+  if (held) {
+    // Prop +Y (pommel to tip) along the source sword, and its blade flat turned to match
+    const propWidth = bladeWidth(weapon, grip);
+    const propBasis = new THREE.Matrix4().makeBasis(propWidth, new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3().crossVectors(propWidth, new THREE.Vector3(0, 1, 0)));
+    const width = held.width.clone().addScaledVector(held.axis, -held.width.dot(held.axis)).normalize();
+    const handBasis = new THREE.Matrix4().makeBasis(width, held.axis, new THREE.Vector3().crossVectors(width, held.axis));
+    orientation = new THREE.Quaternion().setFromRotationMatrix(handBasis.multiply(propBasis.transpose()));
+    orientation.premultiply(wrist.clone().invert()); // undo the wrist turn: the blade stays on the rig's line
+  } else {
+    const across = new THREE.Vector3().crossVectors(shaft, normal).normalize();
+    normal.crossVectors(across, shaft).normalize();
+    orientation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, shaft, normal));
+  }
   const size = 1 / (scale.x || 1);
   const local = new THREE.Matrix4().compose(centre, orientation, new THREE.Vector3(size, size, size));
   if (poser) {
@@ -189,5 +493,5 @@ export function attachWeapon(model, pivot, { grip, clips = [], stance = 'Idle', 
     this.matrixWorldNeedsUpdate = false;
     for (const child of this.children) child.updateMatrixWorld(true);
   };
-  return { hand, skin, local, handle, centre, shaft };
+  return { hand, skin, local, handle, centre, shaft, wristTurn, curl, curlCentre, fingers: frame.fingers, normal, vertices: frame.vertices };
 }

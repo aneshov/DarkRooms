@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { fitModel } from './rosie/roseblox.js';
-import { attachWeapon } from './weapon-grip.js';
+import { attachWeapon, holdWeaponStance } from './weapon-grip.js';
 import { STRIKE, strikeClipTime, isGestureClip } from './retarget.js';
+import { chooseAttack } from './boss-ai.js';
 
 const DEG = Math.PI / 180;
 
@@ -14,32 +15,40 @@ const MOVES = {
   spin: { type: 'spin', clip: 'Sword_Regular_C', wind: 0.75, act: 0.55, rec: 0.7, range: 6.5, arc: Math.PI * 2, dmg: 30, lunge: 3 },
   dash: { type: 'dash', clip: 'Sword_Dash', shape: 'line', width: 3, wind: 0.5, act: 0.4, rec: 0.5, range: 10, dmg: 28, lunge: 22 },
   leap: { type: 'leap', clip: 'NinjaJump_Start', wind: 0.55, act: 0.55, rec: 0.7, range: 5.5, dmg: 40 },
-  bolt: { type: 'projectile', clip: 'OverhandThrow', shape: 'line', width: 1.4, wind: 0.6, act: 0.15, rec: 0.5, range: 22, dmg: 24, count: 1 },
-  bolt3: { type: 'projectile', clip: 'OverhandThrow', shape: 'line', width: 1.4, wind: 0.7, act: 0.15, rec: 0.55, range: 22, dmg: 24, count: 3 },
+  // Straight ember cuts released by the greatsword; Vesperine owns the homing curses.
+  bolt: { type: 'projectile', clip: 'Sword_Regular_A', shape: 'line', width: 1.4, wind: 0.6, act: 0.15, rec: 0.5, range: 22, dmg: 24, count: 1, homing: 0 },
+  bolt3: { type: 'projectile', clip: 'Sword_Regular_C', shape: 'line', width: 1.4, wind: 0.7, act: 0.15, rec: 0.55, range: 22, dmg: 24, count: 3, homing: 0 },
   nova: { type: 'nova', clip: 'Spell_Simple_Shoot', windClip: 'Spell_Simple_Enter', wind: 1.3, act: 0.2, rec: 1.0, range: 7, dmg: 45 },
   // Charged red death beam: long glowing charge-up, then a sweeping beam that ticks damage
   beam: { type: 'beam', clip: 'Spell_Simple_Shoot', shape: 'line', width: 2.2, wind: 1.6, act: 1.2, rec: 0.9, range: 30, dmg: 16, tick: 0.3 },
 };
 
-const COMBOS_P1 = [
-  ['slashR', 'slashL', 'overhead'],
-  ['slashR', 'spin'],
-  ['overhead', 'delayed'],
-  ['slashL', 'slashR'],
-  ['spin'],
-];
-const COMBOS_P2 = [
-  ['slashR', 'slashL', 'slashR', 'spin'],
-  ['leap', 'nova'],
-  ['delayed', 'slashL', 'overhead'],
-  ['spin', 'leap'],
-  ['slashR', 'slashL', 'delayed'],
-  ['spin', 'beam'],
-];
-// Used when the player keeps their distance (ranged classes face these the most,
-// so gap-closers and the beam keep kiting from being a free win)
-const RANGED_P1 = [['bolt'], ['dash', 'slashL'], ['leap', 'slashR'], ['bolt', 'dash'], ['beam']];
-const RANGED_P2 = [['bolt3', 'leap', 'nova'], ['dash', 'spin'], ['leap', 'nova'], ['bolt3', 'dash', 'slashR'], ['beam', 'leap', 'nova'], ['bolt3', 'beam']];
+// Weighted attack strings (see boss-ai.js). w: weight per band (close < bands.close m, mid, far, and
+// behind = close but at his back). tail: optional follow-ups, each rolled in turn; 'a|b' = either move.
+// phase: 2 for moves he only learns once enraged (phase-1 strings stay available in phase 2).
+// cooldown: seconds before the string is likely again.
+const WARDEN_AI = {
+  bands: { close: 4.5, far: 9 },
+  punish: ['rush', 'pounce'],
+  strings: [
+    { id: 'twin', moves: ['slashR', 'slashL'], w: { close: 30, mid: 10 }, tail: [['overhead|delayed', 0.45]] },
+    { id: 'cleave', moves: ['slashR', 'spin'], w: { close: 16, mid: 4 } },
+    { id: 'hammer', moves: ['overhead'], w: { close: 14, mid: 16 }, tail: [['slashL|delayed', 0.5]] },
+    { id: 'feint', moves: ['delayed'], w: { close: 10, mid: 12 }, tail: [['slashR', 0.35]] },
+    { id: 'whirl', moves: ['spin'], w: { close: 8, behind: 60 } },
+    { id: 'turn', moves: ['slashL|slashR'], w: { behind: 40 } },
+    { id: 'rush', moves: ['dash'], w: { mid: 22, far: 26 }, tail: [['slashL|slashR', 0.55]] },
+    { id: 'pounce', moves: ['leap'], w: { mid: 10, far: 24 }, tail: [['slashR|spin', 0.4]] },
+    { id: 'cut', moves: ['bolt'], w: { far: 20 }, tail: [['dash', 0.35]] },
+    { id: 'beam', moves: ['beam'], w: { far: 8 }, cooldown: 20 },
+    // Enraged
+    { id: 'flurry', moves: ['slashR', 'slashL', 'slashR'], w: { close: 24 }, tail: [['spin|overhead', 0.6]], phase: 2 },
+    { id: 'quake', moves: ['leap', 'nova'], w: { mid: 16, far: 20 }, phase: 2, cooldown: 10 },
+    { id: 'cut3', moves: ['bolt3'], w: { far: 20 }, tail: [['dash|leap', 0.5]], phase: 2 },
+    { id: 'mixup', moves: ['delayed', 'slashL', 'overhead'], w: { close: 12, mid: 6 }, phase: 2 },
+    { id: 'spinbeam', moves: ['spin', 'beam'], w: { close: 6 }, phase: 2, cooldown: 25 },
+  ],
+};
 
 // ---------- Boss profiles ----------
 export const WARDEN = {
@@ -50,11 +59,25 @@ export const WARDEN = {
   story: 'A knight-king who swore to guard the last flame, and devoured it instead. Now he paces his ruined hall in burning armor, cleaving anything that dares approach his throne.',
   style: 'Brutal greatsword combos, leaps and a sweeping death beam.',
   height: 5.2, hp: 1400,
-  moves: MOVES, close: [COMBOS_P1, COMBOS_P2], far: [RANGED_P1, RANGED_P2],
-  glow: [1, 0.12, 0.05], color: 0xff3018, shotColor: 0xc070ff, beamColor: 0xff1a0a, beamCore: 0xffe0d0,
-  weaponH: 2.9, weaponDrop: 0.35, idleClip: 'Sword_Idle',
-  // Greatsword hangs point-down at his side in the sword-ready stance
-  grip: { clip: 'Sword_Idle', dir: [-0.3, -1, 0.2] },
+  arena: 'inferno', phaseText: 'The Fallen Knight is Enraged',
+  // Sounds (assets/audio/sfx): start = as a move begins, whoosh = as a blow comes through, impact = when it lands
+  sfx: {
+    start: { leap: 'mg_leap', beam: 'mg_charge', nova: 'mg_charge' },
+    whoosh: { swing: 'mg_swing', overhead: 'mg_swing', dash: 'mg_swing', spin: 'mg_spin', projectile: 'mg_swing' },
+    impact: { overhead: 'mg_slam', leap: 'mg_slam', nova: 'mg_nova', projectile: 'mg_ember' },
+    beam: 'mg_beam', rune: null, stagger: 'mg_stagger', death: 'mg_death', phase: 'mg_phase', room: 0.3,
+    voice: { intro: 'vo_mg_intro', phase: 'vo_mg_phase', death: 'vo_mg_death' },
+  },
+  moves: MOVES, ai: WARDEN_AI,
+  glow: [1, 0.12, 0.05], color: 0xff3018, shotColor: 0xff5a18, beamColor: 0xff1a0a, beamCore: 0xffe0d0,
+  // The greatsword's leather grip (0.32-0.60 m up the fitted prop) is lengthened to 0.44 m so his fist
+  // fits between pommel and guard; weaponDrop is the middle of the lengthened grip.
+  weaponH: 2.9, weaponDrop: 0.54, idleClip: 'Idle',
+  // Seat the leather in the outer fist. A cuff seat runs the pommel back inside the forearm.
+  // fromSource: the blade follows the line the animation rig's own sword was authored along, so every
+  // swing, thrust and overhead points where the move goes (see sourceWeaponFrame). `dir` is only the
+  // fallback if that measurement is unavailable.
+  grip: { clip: 'Idle', dir: [-0.86, -0.48, 0.16], fit: { radius: 0.095, halfLength: 0.22, leather: [0.32, 0.6], length: 0.44 }, fist: true, holdLocomotion: true, fromSource: true },
 };
 
 // Vesperine floats, keeps her distance and drowns the arena in curses
@@ -78,22 +101,106 @@ export const WITCH = {
   story: 'She traded her heart for the secrets of the void, and the void kept its side of the bargain. Now she drifts above the ruins, weaving curses from stolen starlight.',
   style: 'Floats out of reach: homing curses, erupting sigils, blinks and a void beam.',
   height: 4.3, hp: 1250, kite: true, hover: true,
+  arena: 'glade', phaseText: 'The Hollow Witch Unravels',
+  sfx: {
+    start: { runes: 've_hexcharge', blink: 've_blink', beam: 've_charge' },
+    whoosh: {},
+    impact: { nova: 've_repel', projectile: 've_orb' },
+    beam: 've_beam', rune: 've_hex', stagger: 've_stagger', death: 've_death', phase: 've_phase', room: 0.16,
+    voice: { intro: 'vo_ve_intro', phase: 'vo_ve_phase', death: 'vo_ve_death' },
+  },
   moves: WITCH_MOVES,
-  close: [
-    [['repel', 'blink'], ['blink', 'orbs'], ['repel', 'hex']],
-    [['repel', 'blink', 'hexStorm'], ['blink', 'orbs5'], ['repel', 'beam'], ['repel', 'blink', 'orbs5']],
-  ],
-  far: [
-    [['orbs'], ['hex'], ['orbs', 'hex'], ['beam'], ['hex', 'orbs']],
-    [['orbs5', 'hex'], ['hexStorm'], ['beam', 'hex'], ['hex', 'hex', 'orbs5'], ['hexStorm', 'orbs5'], ['blink', 'beam']],
-  ],
+  // She keeps her distance: "close" is anywhere inside 6.5 m, where she repels or blinks away
+  ai: {
+    bands: { close: 6.5, far: 12 },
+    punish: ['curse', 'sigils'],
+    strings: [
+      { id: 'repel', moves: ['repel', 'blink'], w: { close: 40, behind: 50 } },
+      { id: 'escape', moves: ['blink', 'orbs'], w: { close: 22, behind: 30 } },
+      { id: 'trap', moves: ['repel', 'hex'], w: { close: 18 } },
+      { id: 'curse', moves: ['orbs'], w: { mid: 26, far: 26 }, tail: [['hex', 0.35]] },
+      { id: 'sigils', moves: ['hex'], w: { mid: 26, far: 20 }, tail: [['orbs|hex', 0.3]] },
+      { id: 'beam', moves: ['beam'], w: { mid: 4, far: 10 }, cooldown: 18 },
+      // Unravelled
+      { id: 'storm', moves: ['repel', 'blink', 'hexStorm'], w: { close: 26 }, phase: 2, cooldown: 10 },
+      { id: 'volley', moves: ['blink', 'orbs5'], w: { close: 16, behind: 20 }, phase: 2 },
+      { id: 'repelbeam', moves: ['repel', 'beam'], w: { close: 8 }, phase: 2, cooldown: 20 },
+      { id: 'barrage', moves: ['orbs5'], w: { mid: 20, far: 22 }, tail: [['hex', 0.45]], phase: 2 },
+      { id: 'hexfield', moves: ['hexStorm'], w: { mid: 14, far: 14 }, tail: [['orbs5', 0.3]], phase: 2, cooldown: 9 },
+      { id: 'cascade', moves: ['hex', 'hex', 'orbs5'], w: { mid: 10, far: 6 }, phase: 2 },
+      { id: 'blinkbeam', moves: ['blink', 'beam'], w: { far: 6 }, phase: 2, cooldown: 20 },
+    ],
+  },
   glow: [0.6, 0.2, 1], color: 0xa040ff, shotColor: 0xb860ff, beamColor: 0x9020ff, beamCore: 0xf0e0ff,
   // fitModel puts the staff origin at the butt, so weaponDrop is how high up the shaft she grips.
   // Tip tilts toward the player so casts read as aiming rather than a broom.
   weaponH: 2.85, weaponDrop: 1.25, idleClip: 'Spell_Simple_Idle_Loop',
   grip: { clip: 'Spell_Simple_Idle_Loop', dir: [0.08, 0.92, 0.35] },
 };
-export const BOSSES = [WARDEN, WITCH];
+// ---------- Ymir, the Frost Giant ----------
+// Bare-fisted. He punishes up close with hooks and a two-handed smash, and everywhere else with ice: a
+// ground slam that ripples rings of spikes outward, ruptures that run along the floor at you, spikes
+// that erupt beneath you, a hurled glacier boulder, and a freezing breath.
+const FROST_MOVES = {
+  hookL: { type: 'swing', clip: 'Frost_SwipeL', dir: -1, wind: 0.55, act: 0.2, rec: 0.45, range: 5.6, arc: 140 * DEG, dmg: 24, lunge: 6 },
+  hookR: { type: 'swing', clip: 'Frost_SwipeR', dir: 1, wind: 0.5, act: 0.2, rec: 0.55, range: 5.6, arc: 120 * DEG, dmg: 26, lunge: 7 },
+  // Both fists down in front: a crushing line, and a burst of spikes where they land
+  smash: { type: 'shatter', clip: 'Frost_Smash', shape: 'line', width: 3.2, wind: 1.0, act: 0.2, rec: 0.8, range: 6.5, dmg: 40, lunge: 4 },
+  // Fist into the ground: rings of ice spikes ripple out around him
+  slam: { type: 'quake', clip: 'Frost_Slam', wind: 1.25, act: 0.2, rec: 1.0, range: 7.2, dmg: 34, rings: [[2.4, 7], [4.1, 11], [5.8, 15]] },
+  // A rupture that tears along the ground toward the player (three of them, fanned, when enraged)
+  rupture: { type: 'rupture', clip: 'Frost_Smash', shape: 'line', width: 2, wind: 0.95, act: 0.2, rec: 0.7, range: 22, dmg: 30, fan: [0] },
+  rupture3: { type: 'rupture', clip: 'Frost_Smash', shape: 'line', width: 2, wind: 1.05, act: 0.2, rec: 0.8, range: 22, dmg: 28, fan: [-0.38, 0, 0.38] },
+  // A roar, then spikes break out beneath and around the player after a frosted warning
+  impale: { type: 'impale', clip: 'Frost_Roar', wind: 0.7, act: 0.25, rec: 0.6, dmg: 32, count: 4, spread: 4.5, delay: 0.95, stagger: 0.18, radius: 1.5 },
+  // Rips a boulder of ice out of the ground and hurls it; it shatters into three shards
+  boulder: { type: 'projectile', clip: 'Frost_Throw', shape: 'line', width: 1.6, wind: 1.55, act: 0.15, rec: 0.55, range: 26, dmg: 30, count: 3, spread: 0.22, speed: 21, homing: 0.25 },
+  leap: { type: 'leap', clip: 'Frost_Leap', wind: 0.6, act: 0.6, rec: 0.8, range: 6, dmg: 38 },
+  // Freezing breath: a long charge, then a sweeping blast of frost
+  breath: { type: 'beam', clip: 'Frost_Roar', shape: 'line', width: 2.6, wind: 1.5, act: 1.3, rec: 0.9, range: 24, dmg: 14, tick: 0.3 },
+};
+const FROST_AI = {
+  bands: { close: 5, far: 10 },
+  punish: ['rupture', 'pounce'],
+  strings: [
+    { id: 'hooks', moves: ['hookL', 'hookR'], w: { close: 30, mid: 6 }, tail: [['smash|slam', 0.4]] },
+    { id: 'crush', moves: ['smash'], w: { close: 16, mid: 12 }, tail: [['hookL', 0.35]] },
+    { id: 'quake', moves: ['slam'], w: { close: 16, mid: 6, behind: 50 }, cooldown: 7 },
+    { id: 'turn', moves: ['hookL|hookR'], w: { behind: 30 } },
+    { id: 'rupture', moves: ['rupture'], w: { mid: 22, far: 22 }, tail: [['impale', 0.3]] },
+    { id: 'impale', moves: ['impale'], w: { mid: 14, far: 18 }, cooldown: 8 },
+    { id: 'boulder', moves: ['boulder'], w: { mid: 6, far: 20 } },
+    { id: 'pounce', moves: ['leap'], w: { mid: 10, far: 22 }, tail: [['hookR|slam', 0.4]] },
+    { id: 'breath', moves: ['breath'], w: { mid: 5, far: 8 }, cooldown: 20 },
+    // Enraged
+    { id: 'glacier', moves: ['rupture3'], w: { mid: 20, far: 22 }, phase: 2, cooldown: 6 },
+    { id: 'avalanche', moves: ['leap', 'slam'], w: { mid: 14, far: 16 }, phase: 2, cooldown: 10 },
+    { id: 'fury', moves: ['hookL', 'hookR', 'smash'], w: { close: 24 }, phase: 2 },
+    { id: 'tomb', moves: ['impale', 'rupture3'], w: { mid: 10, far: 10 }, phase: 2, cooldown: 9 },
+  ],
+};
+export const FROST = {
+  key: 'frost',
+  name: 'Ymir, the Frost Giant',
+  short: 'Ymir',
+  epithet: 'The Frost Giant',
+  story: 'The last of the old jotnar, he slept a thousand winters beneath the glacier until the world grew cold enough to wake him. He fights with bare fists and the ice itself: the ground splits, and the frozen dead rise as spikes.',
+  style: 'Crushing fists, rings and ruptures of ice spikes, hurled glacier boulders and a freezing breath.',
+  height: 6.4, hp: 1600,
+  arena: 'frost', phaseText: 'The Frost Giant Wakes in Fury',
+  moves: FROST_MOVES, ai: FROST_AI,
+  roarClip: 'Frost_Roar', landClip: null, ice: true, iceShots: true, beamY: 4.6,
+  glow: [0.25, 0.6, 1], color: 0x6fd8ff, shotColor: 0xbfefff, beamColor: 0x5fc8ff, beamCore: 0xf0fdff,
+  idleClip: 'Idle',
+  sfx: {
+    start: { leap: 'fg_leap', beam: 'fg_breath_charge', impale: 'fg_roar', projectile: 'fg_rip' },
+    whoosh: { swing: 'mg_swing', shatter: 'mg_swing', quake: 'mg_swing', rupture: 'mg_swing' },
+    impact: { leap: 'fg_slam', quake: 'fg_slam', shatter: 'fg_slam', rupture: 'fg_slam', projectile: 'fg_throw' },
+    beam: 'fg_breath', rune: 'fg_spike', stagger: 'fg_stagger', death: 'fg_death', phase: 'fg_phase', room: 0.26,
+    voice: { intro: 'vo_fg_intro', phase: 'vo_fg_phase', death: 'vo_fg_death' },
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -108,6 +215,32 @@ function wrapAngle(a) {
 function ease(p) {
   return p * p * (3 - 2 * p);
 }
+
+// A cluster of jagged ice crystals, base at y = 0, about 2.6 m tall (one geometry, one draw call)
+function crystalGeometry() {
+  const parts = [[0, 0, 0.5, 2.6, 0, 0], [0.45, 0.1, 0.3, 1.6, 0.35, 0.2], [-0.4, 0.15, 0.32, 1.9, -0.3, -0.25],
+    [0.1, -0.45, 0.28, 1.3, -0.15, 0.35], [-0.15, 0.45, 0.25, 1.1, 0.3, -0.3], [0.5, -0.35, 0.2, 0.8, 0.5, 0.4]];
+  const pos = [];
+  for (const [x, z, r, h, tx, tz] of parts) {
+    const g = new THREE.ConeGeometry(r, h, 5).toNonIndexed();
+    g.translate(0, h / 2 - 0.05, 0);
+    g.rotateX(tz * 0.6);
+    g.rotateZ(-tx * 0.6);
+    g.translate(x, 0, z);
+    pos.push(...g.attributes.position.array);
+    g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Scratch vectors for the per-step maths below (never held across calls)
+const _fwd = new THREE.Vector3();
+const _toP = new THREE.Vector3();
+const _side = new THREE.Vector3();
+const _want = new THREE.Vector3();
 
 export class Boss {
   constructor(scene, world, gltf, weaponGltf = null, def = WARDEN) {
@@ -140,16 +273,23 @@ export class Boss {
 
     // Weapon in the right hand
     if (weaponGltf) {
+      // Holding the arm still is only needed for an aimed grip. A source-matched sword already moves the
+      // way the rig was animated carrying it; freezing the arm while the torso twists would swing the
+      // blade across his legs when he runs.
+      const sourceHeld = def.grip.fromSource && gltf?.weaponFrame;
+      if (def.grip.holdLocomotion && !sourceHeld) holdWeaponStance(gltf?.animations || [], def.grip.clip);
       const blade = fitModel(weaponGltf.scene, { height: def.weaponH });
       blade.traverse(o => { if (o.isMesh) o.castShadow = true; });
       const pivot = new THREE.Group();
       pivot.add(blade);
       const binding = attachWeapon(model, pivot, {
         grip: def.weaponDrop, clips: gltf?.animations,
-        stance: def.grip.clip, aim: def.grip.dir,
+        stance: def.grip.clip, aim: def.grip.dir, gripFit: def.grip.fit, fist: def.grip.fist,
+        frame: def.grip.fromSource ? gltf?.weaponFrame : null,
       });
       if (binding) {
         this.weaponPivot = pivot;
+        this.weaponGrip = binding;
       } else {
         pivot.position.set(-1.0, 0.3, 0.6);
         pivot.rotation.x = 0.4;
@@ -176,6 +316,7 @@ export class Boss {
           }
         });
         this.clips[c.name] = c;
+        this.mixer.clipAction(c); // bind now, so the first use of a move doesn't stall on track lookup
       });
     }
     this.currentAction = null;
@@ -201,7 +342,13 @@ export class Boss {
     this.circle.position.y = 0.07;
     scene.add(this.circle);
 
+    // Effect meshes are pooled: built on first use, parked off-scene when idle and reused, so a fight
+    // never allocates or disposes GPU resources once it is running (disposal used to drop the shader
+    // program and recompile it on the next cast).
     this.waves = [];
+    this.wavePool = [];
+    this.shotPool = [];
+    this.runePool = [];
     this.waveGeo = new THREE.TorusGeometry(1, 0.15, 6, 64);
 
     // Ranged crescent slashes
@@ -221,7 +368,7 @@ export class Boss {
     // Death beam visuals (charge orb + beam), anchored in front of the chest
     const hs = def.height / 5.2;
     this.beam = new THREE.Group();
-    this.beam.position.set(0.2 * hs, 2.0 * hs + (def.hover ? 0.4 : 0), 1.5 * hs);
+    this.beam.position.set(0.2 * hs, def.beamY ?? 2.0 * hs + (def.hover ? 0.4 : 0), (def.beamY ? 1.0 : 1.5) * hs);
     const addMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
     const sphere = new THREE.SphereGeometry(1, 20, 14);
     this.beamOrb = new THREE.Mesh(sphere, addMat(def.beamColor, 0.75));
@@ -238,11 +385,32 @@ export class Boss {
     this.beamOuter.material.side = THREE.DoubleSide;
     this.beamCore = new THREE.Mesh(cyl, addMat(def.beamCore, 0.95));
     this.beamLight = new THREE.PointLight(def.color, 0, 25, 1.6);
-    this.beam.add(this.beamOrb, this.beamOuter, this.beamCore, this.beamLight);
+    this.beam.add(this.beamOrb, this.beamOuter, this.beamCore);
     this.beam.visible = false;
     this.root.add(this.beam);
+    // The beam's light sits beside the (usually hidden) beam group rather than inside it: a light under
+    // a hidden parent drops out of the renderer's light list, and every change in the number of lights
+    // makes three.js recompile all lit shaders. That was a one-second freeze on the first beam.
+    this.beamLight.position.copy(this.beam.position);
+    this.root.add(this.beamLight);
+
+    // Frost Giant: ice spikes that burst from the ground, and hurled ice boulders
+    this.ice = [];
+    this.icePool = [];
+    if (def.ice) {
+      this.iceGeo = crystalGeometry();
+      this.iceMat = new THREE.MeshStandardMaterial({ color: 0xc8f2ff, emissive: 0x3aa8ff, emissiveIntensity: 0.55,
+        roughness: 0.12, metalness: 0.05, flatShading: true, transparent: true, opacity: 0.9 });
+      this.iceRingGeo = new THREE.RingGeometry(0.72, 1, 24);
+      this.iceDiscGeo = new THREE.CircleGeometry(1, 24);
+      this.boulderGeo = new THREE.IcosahedronGeometry(0.85, 0);
+    }
 
     this.pos = new THREE.Vector3();
+    // Where the boss stood at the start of the current fixed step: rendering blends from here to `pos`
+    // so he moves smoothly on displays faster than the 60 Hz simulation.
+    this.prevPos = new THREE.Vector3();
+    this.prevYaw = 0;
     this.reset();
   }
 
@@ -255,33 +423,55 @@ export class Boss {
     else this.body.moveTo([0, -60, 0]);
   }
 
+  // Depth (progression.js): { hpMul, tempo, rest, phaseAt }; damage scaling is applied by the game's hurt()
+  setDepth(mods) {
+    this.mods = { hpMul: 1, tempo: 1, rest: 1, phaseAt: 0.5, ...(mods || {}) };
+  }
+
   reset() {
-    this.maxHp = this.def.hp;
+    this.mods ||= { hpMul: 1, tempo: 1, rest: 1, phaseAt: 0.5 };
+    this.maxHp = Math.round(this.def.hp * this.mods.hpMul);
     for (const r of this.runes || []) this.removeRune(r);
     this.runes = [];
+    for (const sp of this.ice || []) this.removeIce(sp);
+    this.ice = [];
     this.pose.scale.setScalar(1);
     this.hp = this.maxHp;
     this.pos.set(0, 0, -10);
     this.yaw = 0;
     this.state = 'idle';
-    this.cooldown = 2.2;
+    // The first attack comes after a short, varying beat (a fixed 2.2 s made every opening identical)
+    this.rng ??= Math.random;
+    this.cooldown = 1.4 + this.rng() * 1.2;
+    this.aiState = { last: null, used: {} };
+    this.healPunished = false;
+    this.lastAttack = null;
     this.phase = 1;
     this.poise = 0;
+    this.criticalReady = false;
+    this.lastCritical = false;
     this.flash = 0;
     this.stateT = 0;
     this.farT = 0;
     this.combo = null;
     this.glow.intensity = 0;
+    this.beam.visible = false;
+    this.beamLight.intensity = 0;
+    this.beamTick = 0;
+    for (const mat of this.mats) mat.emissiveIntensity = 0;
     this.circleMat.opacity = 0;
     this.arcMat.opacity = 0;
-    for (const w of this.waves) this.scene.remove(w.mesh);
+    for (const w of this.waves) { this.scene.remove(w.mesh); this.wavePool.push(w.mesh); }
     this.waves = [];
-    for (const s of this.shots || []) { this.scene.remove(s.mesh); s.mesh.material.dispose(); }
+    for (const s of this.shots || []) { this.scene.remove(s.mesh); this.shotPool.push(s.mesh); }
     this.shots = [];
     this.pose.rotation.set(0, 0, 0);
     this.pose.position.set(0, 2, 0);
     this.hoverK = 1; // 1 floating, 0 dropped to the ground (knocked down or dead)
     this.root.visible = true;
+    this.pose.visible = true;
+    this.prevPos.copy(this.pos);
+    this.prevYaw = this.yaw;
     if (this.vel) this.vel.set(0, 0, 0);
     this.animState = 'idle';
     if (this.mixer) {
@@ -337,6 +527,24 @@ export class Boss {
     this.body.moveTo([this.pos.x, this.pos.y + 2.5, this.pos.z]);
   }
 
+  // Call once per fixed step, before anything moves the boss
+  beginStep() {
+    this.prevPos.copy(this.pos);
+    this.prevYaw = this.yaw;
+    for (const s of this.shots) s.prev.copy(s.p);
+  }
+
+  // Call once per rendered frame: `alpha` is how far the frame sits between the last two fixed steps
+  present(alpha) {
+    const r = this.root;
+    r.position.lerpVectors(this.prevPos, this.pos, alpha);
+    if (this.def.hover) r.position.y += (0.6 + Math.sin(this.time * 1.7) * 0.25) * this.hoverK;
+    r.rotation.y = this.prevYaw + wrapAngle(this.yaw - this.prevYaw) * alpha;
+    for (const s of this.shots) {
+      s.mesh.position.set(s.prev.x + (s.p.x - s.prev.x) * alpha, this.shotY(), s.prev.z + (s.p.z - s.prev.z) * alpha);
+    }
+  }
+
   arcGeometry(m) {
     if (m.shape === 'line') {
       const key = 'line:' + m.width + ':' + m.range;
@@ -362,19 +570,23 @@ export class Boss {
     return this.hp > 0;
   }
 
-  takeDamage(dmg, poiseDmg) {
+  takeDamage(dmg, poiseDmg, allowCritical = true) {
     if (!this.alive) return 0;
-    const crit = this.state === 'stagger';
-    const amount = crit ? dmg * 2.2 : dmg;
+    const staggered = this.state === 'stagger';
+    const crit = staggered && this.criticalReady && allowCritical;
+    this.lastCritical = crit;
+    if (crit) this.criticalReady = false;
+    const amount = Math.min(this.hp, Math.max(0, crit ? dmg * 1.6 : dmg));
     this.hp = Math.max(0, this.hp - amount);
     this.flash = 1;
-    if (!crit) {
+    if (!staggered) {
       this.poise += poiseDmg;
       const airborne = this.combo && this.moves[this.combo.list[this.combo.index]]?.type === 'leap';
       if (this.poise >= 100 && !airborne) {
         this.poise = 0;
         this.pose.scale.setScalar(1);
         this.state = 'stagger';
+        this.criticalReady = true;
         this.stateT = 0;
         this.combo = null;
         this.pos.y = 0;
@@ -417,6 +629,30 @@ export class Boss {
     return Math.abs(a) <= m.arc / 2 + 0.1;
   }
 
+  // Pick the next attack string the way the AI table describes (boss-ai.js). Returns true if one started.
+  decide(player, ctx, healing = false) {
+    const ai = this.def.ai;
+    if (!ai) return false;
+    const dx = player.x - this.pos.x, dz = player.z - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const behind = Math.abs(wrapAngle(Math.atan2(dx, dz) - this.yaw));
+    const pick = chooseAttack(ai, { dist, behind, phase: this.phase, now: this.time, healing: healing && !!ctx?.healing, rng: this.rng, state: this.aiState });
+    if (!pick) return false;
+    this.lastAttack = pick;
+    this.startCombo(pick.moves);
+    return true;
+  }
+
+  // A flask drunk within reach is an opening he takes more often than not (once per drink)
+  punishHeal(player, ctx) {
+    if (!ctx?.healing) { this.healPunished = false; return false; }
+    if (this.healPunished) return false;
+    this.healPunished = true;
+    const dist = Math.hypot(player.x - this.pos.x, player.z - this.pos.z);
+    if (dist > 16 || this.rng() > 0.65) return false;
+    return this.decide(player, ctx, true);
+  }
+
   startCombo(list) {
     this.combo = { list, index: 0, t: 0, hit: false, leapFrom: null, leapTo: null };
     this.state = 'combo';
@@ -439,7 +675,7 @@ export class Boss {
         const a = this.currentAction;
         const down = prevState === 'stagger' && this.current === 'Hit_Knockback' && a && a.time > a.getClip().duration * 0.5;
         if (this.state === 'dead' && !down) this.play('Death01', { fade: 0.2 });
-        if (this.state === 'roar') this.play('Spell_Simple_Enter', { dur: 2, fade: 0.3 });
+        if (this.state === 'roar') this.play(this.def.roarClip || 'Spell_Simple_Enter', { dur: 2, fade: 0.3 });
         if (this.state === 'idle') this.play(this.def.hover ? this.hoverClip() : 'Idle', { loop: true, fade: 0.3 });
       }
       this.mixer.update(dt);
@@ -459,13 +695,15 @@ export class Boss {
     this.time += dt;
     this.flash = Math.max(0, this.flash - dt * 5);
     const baseEm = this.phase === 2 ? 0.35 : 0;
+    const glow = this.def.glow;
     for (const m of this.mats) {
-      m.emissive.setRGB(...this.def.glow);
+      m.emissive.setRGB(glow[0], glow[1], glow[2]);
       m.emissiveIntensity = baseEm + this.flash * 1.2;
     }
     this.updateWaves(dt, ctx);
     this.updateShots(dt, ctx);
     this.updateRunes(dt, ctx);
+    if (this.ice.length) this.updateIce(dt, ctx);
     // Beam is only shown while a beam move is running (interrupts hide it)
     this.beam.visible = false;
     this.beamLight.intensity = 0;
@@ -481,11 +719,12 @@ export class Boss {
         this.pose.position.y = 2 - p * 1.6;
       }
       this.sync();
-      if (this.stateT > 3) this.root.visible = this.stateT % 0.2 < 0.1 && this.stateT < 4;
+      // Flicker the body only: hiding the root would also hide its lights and recompile every shader
+      if (this.stateT > 3) this.pose.visible = this.stateT % 0.2 < 0.1 && this.stateT < 4;
       return;
     }
 
-    if (this.phase === 1 && this.hp <= this.maxHp * 0.5 && this.state === 'idle') {
+    if (this.phase === 1 && this.hp <= this.maxHp * (this.mods?.phaseAt ?? 0.5) && this.state === 'idle') {
       this.phase = 2;
       this.state = 'roar';
       this.stateT = 0;
@@ -498,7 +737,7 @@ export class Boss {
       this.glow.intensity = 40 * p;
       if (this.stateT > 0.6 && this.stateT - dt <= 0.6) {
         ctx.shake(1.2);
-        ctx.sfx('slam');
+        ctx.sound?.(this.def.sfx?.phase, this.pos, { vol: 1, reverb: 0.7 });
         this.spawnWave(0.8);
       }
       if (this.stateT > 2) {
@@ -530,7 +769,7 @@ export class Boss {
     }
 
     if (this.state === 'idle' && this.def.kite) {
-      this.updateKiteIdle(dt, player);
+      this.updateKiteIdle(dt, player, ctx);
       this.sync();
       return;
     }
@@ -544,13 +783,13 @@ export class Boss {
       const dist = Math.hypot(dx, dz);
       // Runs harder the farther away the player is, so kiting doesn't work
       const speed = (this.phase === 2 ? 4.8 : 3.8) * (dist > 10 ? 1.5 : 1);
-      const want = new THREE.Vector3();
+      const want = _want.set(0, 0, 0);
       if (dist > 4.5) {
-        const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-        const toP = new THREE.Vector3(dx / dist, 0, dz / dist);
+        const fwd = _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+        const toP = _toP.set(dx / dist, 0, dz / dist);
         want.copy(fwd.lerp(toP, 0.6).normalize()).multiplyScalar(speed * (dist > 8 ? 1 : 0.6));
         if (dist < 10) {
-          const side = new THREE.Vector3(-toP.z, 0, toP.x).multiplyScalar(Math.sin(this.stateT * 0.8) * 1.0);
+          const side = _side.set(-toP.z, 0, toP.x).multiplyScalar(Math.sin(this.stateT * 0.8) * 1.0);
           want.add(side);
         }
       }
@@ -563,22 +802,14 @@ export class Boss {
         if (this.def.hover) this.play(this.hoverClip(), { loop: true, fade: 0.35 });
         else if (v > 3.8) this.play('Run', { loop: true, speed: v / 5, fade: 0.3 });
         else if (v > 0.6) this.play('Walk', { loop: true, speed: v / 1.8, fade: 0.3 });
-        else this.play('Idle', { loop: true, fade: 0.3 });
+        else this.play(this.def.idleClip || 'Idle', { loop: true, fade: 0.3 });
       } else if (v > 0.6) {
         this.pose.position.y = 2 + Math.abs(Math.sin(this.stateT * 5)) * 0.12;
       }
       if (dist > 9) this.farT += dt;
       else this.farT = 0;
       this.cooldown -= dt * (dist > 9 ? 1.8 : 1);
-      if (this.cooldown <= 0 || this.farT > 2.5) {
-        if (dist > 9) {
-          const pool = this.def.far[this.phase - 1];
-          this.startCombo(pool[Math.floor(Math.random() * pool.length)]);
-        } else if (dist < 8) {
-          const pool = this.def.close[this.phase - 1];
-          this.startCombo(pool[Math.floor(Math.random() * pool.length)]);
-        }
-      }
+      if (!this.punishHeal(player, ctx) && (this.cooldown <= 0 || this.farT > 2.5)) this.decide(player, ctx);
       this.sync();
       return;
     }
@@ -600,18 +831,25 @@ export class Boss {
   updateCombo(dt, ctx) {
     const c = this.combo;
     const m = this.moves[c.list[c.index]];
-    const speedMul = this.phase === 2 ? 1.15 : 1;
+    const speedMul = (this.phase === 2 ? 1.15 : 1) * (this.mods?.tempo ?? 1);
     const moveDur = (m.wind + m.act + m.rec) / speedMul;
     if (c.t === 0) {
       // Gather with windClip when present; release clip fires near impact (see below)
       const startClip = m.windClip && this.clips[m.windClip] ? m.windClip : m.clip;
       this.play(startClip, { dur: isGestureClip(startClip) ? 0 : moveDur, fade: 0.18 });
       c.castPlayed = !m.windClip;
+      const start = this.def.sfx?.start[m.type];
+      if (start) ctx.sound?.(start, this.pos, { maxDur: m.type === 'beam' || m.type === 'nova' ? m.wind / speedMul + 0.3 : moveDur + 0.4 });
     }
     c.t += dt * speedMul;
     const t = c.t;
     // Impact: leap lands exactly at the end of its arc; other moves early in the active window
     const impactAt = m.type === 'leap' ? m.wind + m.act : m.wind + m.act * 0.35;
+    const whoosh = this.def.sfx?.whoosh[m.type];
+    if (whoosh && !c.whooshed && t >= impactAt - 0.3) {
+      c.whooshed = true;
+      ctx.sound?.(whoosh, this.pos, { rate: m.type === 'overhead' ? 0.85 : 1 });
+    }
     // Fire the release clip as the wind-up commits, so the gather pose isn't stretched into the strike
     if (m.windClip && !c.castPlayed && t >= m.wind * 0.82) {
       c.castPlayed = true;
@@ -643,14 +881,15 @@ export class Boss {
       this.faceToward(player, dt, pw < 0.75 ? 5 : 1.5);
     }
 
-    const forward = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const forward = _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     if (inAct && m.lunge && dist > 2.6) {
       this.pos.addScaledVector(forward, m.lunge * dt);
     }
 
     // Telegraph: fades in during the wind-up so the danger zone is visible before the hit
     this.arcMat.opacity = 0;
-    if (m.type === 'swing' || m.type === 'overhead' || m.type === 'spin' || m.type === 'dash' || m.type === 'projectile' || m.type === 'beam') {
+    if (m.type === 'swing' || m.type === 'overhead' || m.type === 'spin' || m.type === 'dash' || m.type === 'projectile' || m.type === 'beam'
+      || m.type === 'shatter' || (m.type === 'rupture' && m.fan.length === 1)) {
       if (inWind && pw > 0.15) this.showArc(m, 0.12 + 0.38 * ease((pw - 0.15) / 0.85));
       else if (inAct) this.showArc(m, 0.85);
       else if (!inWind) this.showArc(m, Math.max(0, 0.5 - pr * 2.5));
@@ -668,7 +907,7 @@ export class Boss {
         this.pose.rotation.y = d * -1.2 * (1 - ease(pr));
         this.pose.rotation.x = 0.2 * (1 - pr);
       }
-    } else if (m.type === 'overhead' || m.type === 'dash') {
+    } else if (m.type === 'overhead' || m.type === 'dash' || m.type === 'shatter' || m.type === 'rupture') {
       this.pose.rotation.y = THREE.MathUtils.damp(this.pose.rotation.y, 0, 10, dt);
       if (inWind) {
         const tremble = m.wind > 1.2 && pw > 0.5 ? Math.sin(t * 40) * 0.02 : 0;
@@ -714,6 +953,8 @@ export class Boss {
       }
     } else if (m.type === 'beam') {
       this.beam.visible = true;
+      // Breathed from high up (the giant): angle down so the blast reaches the ground where the player is
+      if (this.def.beamY) this.beam.rotation.x = Math.atan2(this.beam.position.y - 0.9, Math.max(5, dist));
       const jitter = 1 + Math.sin(t * 60) * 0.06 + (Math.random() - 0.5) * 0.08;
       this.beamHalo.rotation.z += dt * 6;
       if (inWind) {
@@ -727,7 +968,11 @@ export class Boss {
         if (pw > 0.7 && Math.random() < dt * 12) ctx.shake(0.15);
       } else if (inAct) {
         // Fire: full-length beam that slowly sweeps toward the player
-        if (pa === 0 || t - dt * speedMul < m.wind) { ctx.shake(1.1); ctx.sfx('slam'); this.flash = 0.8; }
+        if (pa === 0 || t - dt * speedMul < m.wind) {
+          ctx.shake(1.1);
+          ctx.sound?.(this.def.sfx?.beam, this.pos, { vol: 1, maxDur: m.act / speedMul + 0.3 });
+          this.flash = 0.8;
+        }
         this.faceToward(player, dt, 0.9);
         const len = m.range * Math.min(1, pa * 8);
         const r = 0.75 * jitter;
@@ -764,7 +1009,7 @@ export class Boss {
         c.blinkTo = new THREE.Vector3(player.x + Math.sin(away) * d, 0, player.z + Math.cos(away) * d);
         const r = Math.hypot(c.blinkTo.x, c.blinkTo.z);
         if (r > 23) c.blinkTo.multiplyScalar(23 / r);
-        if (c.blinkTo.distanceTo(new THREE.Vector3(player.x, 0, player.z)) < 8) c.blinkTo.set(-player.x * 0.8, 0, -player.z * 0.8);
+        if (Math.hypot(c.blinkTo.x - player.x, c.blinkTo.z - player.z) < 8) c.blinkTo.set(-player.x * 0.8, 0, -player.z * 0.8);
       }
       this.circle.position.set(c.blinkTo.x, 0.07, c.blinkTo.z);
       this.circle.scale.setScalar(m.range);
@@ -786,6 +1031,18 @@ export class Boss {
         this.pose.rotation.y = (1 - g) * 6;
         this.circleMat.opacity = 0.5 * (1 - g);
       }
+    } else if (m.type === 'quake') {
+      this.circle.position.set(this.pos.x, 0.07, this.pos.z);
+      if (inWind) {
+        this.circle.scale.setScalar(m.range * Math.max(0.35, ease(pw)));
+        this.circleMat.opacity = 0.25 + 0.4 * pw;
+        this.glow.intensity = 20 + 80 * pw;
+      } else {
+        this.circleMat.opacity = Math.max(0, 0.6 - pr * 3);
+        this.glow.intensity = 40 * (1 - pr);
+      }
+    } else if (m.type === 'impale') {
+      this.glow.intensity = inWind ? 20 + 70 * pw : 50 * (1 - pr);
     } else if (m.type === 'nova') {
       if (inWind) {
         this.pose.rotation.x = -0.4 * pw;
@@ -804,30 +1061,34 @@ export class Boss {
       c.hit = true;
       if (m.type === 'leap') {
         this.pos.set(c.leapTo.x, 0, c.leapTo.z);
-        this.play('NinjaJump_Land', { fade: 0.08, dur: m.rec / speedMul });
+        if (this.def.landClip !== null) this.play('NinjaJump_Land', { fade: 0.08, dur: m.rec / speedMul });
       }
       if (m.type === 'leap' || m.type === 'nova') {
         ctx.shake(m.type === 'nova' ? 1.3 : 1);
-        ctx.sfx('slam');
+        ctx.sound?.(this.def.sfx?.impact[m.type], this.pos, { vol: 1 });
         if (this.phase === 2) this.spawnWave(0);
+        if (m.type === 'leap' && this.def.ice) this.iceRing(3.4, 9, 0.1, m.dmg * 0.6, 1.15);
         if (Math.hypot(player.x - this.pos.x, player.z - this.pos.z) < m.range + 0.45 && player.y < 2) {
           ctx.hurt(m.dmg, this.pos);
         }
       } else if (m.type === 'projectile') {
         this.fireShots(m, player);
+        ctx.sound?.(this.def.sfx?.impact.projectile, this.pos);
       } else if (m.type === 'runes') {
         this.castRunes(m, player);
+      } else if (m.type === 'quake' || m.type === 'rupture' || m.type === 'shatter' || m.type === 'impale') {
+        this.iceStrike(m, player, ctx);
       } else if (this.hitTest(player, m)) {
         ctx.hurt(m.dmg, this.pos);
       }
       // Attacks also smash any summoned thralls nearby
-      if (m.type !== 'projectile' && m.type !== 'runes') {
+      if (m.type !== 'projectile' && m.type !== 'runes' && m.type !== 'impale' && m.type !== 'rupture') {
         const big = m.type === 'leap' || m.type === 'nova' || m.type === 'spin';
         ctx.area?.(this.pos, big ? m.range + 0.5 : 4);
       }
       if (m.type === 'overhead') {
         ctx.shake(0.5);
-        ctx.sfx('slam');
+        ctx.sound?.(this.def.sfx?.impact.overhead, this.pos, { vol: 1 });
       }
     }
 
@@ -835,6 +1096,7 @@ export class Boss {
       c.index++;
       c.t = 0;
       c.hit = false;
+      c.whooshed = false;
       c.tickT = 0;
       c.leapFrom = null;
       c.blinkTo = null;
@@ -847,7 +1109,10 @@ export class Boss {
         this.stateT = 0;
         this.combo = null;
         this.arcMat.opacity = 0;
-        this.cooldown = (this.phase === 2 ? 0.5 : 0.85) + Math.random() * 0.7 + (this.def.kite ? 0.4 : 0);
+        this.cooldown = (this.phase === 2 ? 0.5 : 0.85) + this.rng() * 0.7 + (this.def.kite ? 0.4 : 0);
+        // Now and then he holds back and circles instead of pressing (a longer window to punish)
+        if (this.rng() < (this.phase === 2 ? 0.1 : 0.18)) this.cooldown += 1.2;
+        this.cooldown *= this.mods?.rest ?? 1;
       }
     }
   }
@@ -861,14 +1126,16 @@ export class Boss {
     const base = Math.atan2(player.x - this.pos.x, player.z - this.pos.z);
     for (let i = 0; i < m.count; i++) {
       const a = base + (m.count > 1 ? (i - (m.count - 1) / 2) * (m.spread || 0.32) : 0);
-      const mat = new THREE.MeshBasicMaterial({ color: this.def.shotColor, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(this.shotGeo, mat);
+      const mesh = this.shotPool.pop() || (this.def.iceShots ? new THREE.Mesh(this.boulderGeo, this.iceMat)
+        : new THREE.Mesh(this.shotGeo, new THREE.MeshBasicMaterial({ color: this.def.shotColor, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
       const p = new THREE.Vector3(this.pos.x + Math.sin(a) * 1.8, 0, this.pos.z + Math.cos(a) * 1.8);
-      mesh.position.set(p.x, 0.2, p.z);
-      mesh.scale.setScalar(1.4);
+      mesh.position.set(p.x, this.shotY(), p.z);
+      mesh.rotation.set(0, a + Math.PI / 2, 0);
+      mesh.scale.setScalar(this.def.iceShots ? (m.count > 1 ? 0.8 : 1.3) : 1.4);
+      if (!this.def.iceShots) mesh.material.opacity = 0.95;
       this.scene.add(mesh);
       const speed = m.speed || 22;
-      this.shots.push({ mesh, p, dir: a, life: 35 / speed, speed, dmg: m.dmg, hit: false, homing: m.homing ?? (m.count > 1 ? 0.35 : 0.7) });
+      this.shots.push({ mesh, p, prev: p.clone(), dir: a, life: 35 / speed, speed, dmg: m.dmg, hit: false, homing: m.homing ?? (m.count > 1 ? 0.35 : 0.7) });
     }
     this.flash = 0.5;
   }
@@ -881,23 +1148,25 @@ export class Boss {
       s.dir += THREE.MathUtils.clamp(wrapAngle(want - s.dir), -s.homing * dt, s.homing * dt);
       s.p.x += Math.sin(s.dir) * s.speed * dt;
       s.p.z += Math.cos(s.dir) * s.speed * dt;
-      s.mesh.position.set(s.p.x, 0.2, s.p.z);
-      s.mesh.rotation.set(0, s.dir + Math.PI / 2, 0);
-      s.mesh.material.opacity = Math.min(0.95, s.life * 2);
+      s.mesh.position.set(s.p.x, this.shotY(), s.p.z);
+      if (this.def.iceShots) s.mesh.rotation.set(s.life * 7, s.dir, s.life * 4); // a tumbling chunk of ice
+      else {
+        s.mesh.rotation.set(0, s.dir + Math.PI / 2, 0);
+        s.mesh.material.opacity = Math.min(0.95, s.life * 2);
+      }
       if (!s.hit && Math.hypot(pl.x - s.p.x, pl.z - s.p.z) < 1.3 && pl.y < 2.4) {
         s.hit = true;
         s.life = Math.min(s.life, 0.1);
         ctx.hurt(s.dmg, s.p);
       }
     }
-    this.shots = this.shots.filter(s => {
-      if (s.life <= 0) {
-        this.scene.remove(s.mesh);
-        s.mesh.material.dispose();
-        return false;
-      }
-      return true;
-    });
+    let keep = 0;
+    for (const s of this.shots) {
+      if (s.life > 0) { this.shots[keep++] = s; continue; }
+      this.scene.remove(s.mesh);
+      this.shotPool.push(s.mesh);
+    }
+    this.shots.length = keep;
   }
 
   hoverClip() {
@@ -905,23 +1174,23 @@ export class Boss {
   }
 
   // Witch idle: glide to keep a comfortable distance, strafing around the player
-  updateKiteIdle(dt, player) {
+  updateKiteIdle(dt, player, ctx) {
     this.settlePose(dt, 8);
     this.pos.y = 0;
     this.faceToward(player, dt, 4);
     const dx = player.x - this.pos.x;
     const dz = player.z - this.pos.z;
     const dist = Math.hypot(dx, dz) || 0.001;
-    const toP = new THREE.Vector3(dx / dist, 0, dz / dist);
-    const side = new THREE.Vector3(-toP.z, 0, toP.x);
+    const toP = _toP.set(dx / dist, 0, dz / dist);
+    const side = _side.set(-toP.z, 0, toP.x);
     const speed = this.phase === 2 ? 4.6 : 3.8;
-    const want = new THREE.Vector3();
+    const want = _want.set(0, 0, 0);
     if (dist < 9) want.addScaledVector(toP, -speed);
     else if (dist > 17) want.addScaledVector(toP, speed * 1.2);
     want.addScaledVector(side, Math.sin(this.stateT * 0.7 + this.time * 0.2) * speed * 0.7);
     // Steer back toward the middle near the wall so she doesn't get cornered
     const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > 20) want.addScaledVector(new THREE.Vector3(-this.pos.x / r, 0, -this.pos.z / r), speed);
+    if (r > 20) want.addScaledVector(_fwd.set(-this.pos.x / r, 0, -this.pos.z / r), speed);
     this.vel.x = THREE.MathUtils.damp(this.vel.x, want.x, 3, dt);
     this.vel.z = THREE.MathUtils.damp(this.vel.z, want.z, 3, dt);
     this.pos.addScaledVector(this.vel, dt);
@@ -929,10 +1198,7 @@ export class Boss {
     this.pose.rotation.x = THREE.MathUtils.damp(this.pose.rotation.x, dist < 9 ? -0.12 : 0.08, 4, dt);
     if (this.mixer) this.play(this.hoverClip(), { loop: true, fade: 0.3 });
     this.cooldown -= dt;
-    if (this.cooldown <= 0) {
-      const pool = (dist < 6.5 ? this.def.close : this.def.far)[this.phase - 1];
-      this.startCombo(pool[Math.floor(Math.random() * pool.length)]);
-    }
+    if (!this.punishHeal(player, ctx) && this.cooldown <= 0) this.decide(player, ctx);
   }
 
   castRunes(m, player) {
@@ -946,29 +1212,35 @@ export class Boss {
       }
       const r = Math.hypot(p.x, p.z);
       if (r > 27) p.multiplyScalar(27 / r);
-      const mk = (geo, op) => {
-        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-        return mesh;
-      };
-      const g = new THREE.Group();
-      const ring = mk(this.runeRingGeo, 0);
-      const ring2 = mk(this.runeRing2Geo, 0);
-      const disc = mk(this.runeDiscGeo, 0);
-      for (const o of [ring, ring2, disc]) o.rotation.x = -Math.PI / 2;
-      const pillar = mk(this.pillarGeo, 0);
+      const rune = this.runePool.pop() || this.makeRune();
+      const { g, ring, ring2, disc, pillar } = rune;
+      for (const o of [ring, ring2, disc, pillar]) o.material.opacity = 0;
+      ring.rotation.z = ring2.rotation.z = 0;
       pillar.visible = false;
-      g.add(disc, ring, ring2, pillar);
+      pillar.scale.set(1, 1, 1);
       g.position.set(p.x, 0.08 + i * 0.002, p.z);
       g.scale.set(m.radius, 1, m.radius);
       this.scene.add(g);
-      this.runes.push({ g, ring, ring2, disc, pillar, p, r: m.radius, dmg: m.dmg, t: 0, delay: m.delay + i * m.stagger, hit: false, loud: i === 0 });
+      this.runes.push(Object.assign(rune, { p, r: m.radius, dmg: m.dmg, t: 0, delay: m.delay + i * m.stagger, hit: false, loud: i === 0 }));
     }
     this.flash = 0.5;
   }
 
+  makeRune() {
+    const mk = geo => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const g = new THREE.Group();
+    const ring = mk(this.runeRingGeo);
+    const ring2 = mk(this.runeRing2Geo);
+    const disc = mk(this.runeDiscGeo);
+    for (const o of [ring, ring2, disc]) o.rotation.x = -Math.PI / 2;
+    const pillar = mk(this.pillarGeo);
+    g.add(disc, ring, ring2, pillar);
+    return { g, ring, ring2, disc, pillar };
+  }
+
   removeRune(r) {
     this.scene.remove(r.g);
-    for (const o of [r.ring, r.ring2, r.disc, r.pillar]) o.material.dispose();
+    this.runePool.push(r);
   }
 
   updateRunes(dt, ctx) {
@@ -989,7 +1261,8 @@ export class Boss {
         r.pillar.visible = true;
         if (Math.hypot(pl.x - r.p.x, pl.z - r.p.z) < r.r + 0.35 && pl.y < 2.8) ctx.hurt(r.dmg, r.p);
         ctx.area?.(r.p, r.r);
-        if (r.loud) { ctx.shake(0.5); ctx.sfx('slam'); }
+        ctx.sound?.(this.def.sfx?.rune, r.p, { vol: r.loud ? 1 : 0.6, gap: 0.07 });
+        if (r.loud) ctx.shake(0.5);
       }
       const e = (r.t - r.delay) / 0.5;
       r.pillar.scale.set(1, 7 * Math.min(1, e * 4), 1);
@@ -997,15 +1270,155 @@ export class Boss {
       r.ring.material.opacity = r.ring2.material.opacity = Math.max(0, 0.9 * (1 - e));
       r.disc.material.opacity = Math.max(0, 0.5 * (1 - e));
     }
-    this.runes = this.runes.filter(r => {
-      if (r.t > r.delay + 0.5) { this.removeRune(r); return false; }
-      return true;
-    });
+    let keep = 0;
+    for (const r of this.runes) {
+      if (r.t > r.delay + 0.5) this.removeRune(r);
+      else this.runes[keep++] = r;
+    }
+    this.runes.length = keep;
+  }
+
+  shotY() {
+    return this.def.iceShots ? 1.3 : 0.2;
+  }
+
+  // ---------- Ice spikes (Frost Giant) ----------
+  // Each spike: a frosted warning circle on the floor for `delay` seconds, then a cluster of crystals
+  // bursts up, hurts whoever stands on it, stands a moment and sinks back into the ice.
+  castIce(list) {
+    for (const o of list) {
+      const r = Math.hypot(o.x, o.z);
+      if (r > 27.5) { o.x *= 27.5 / r; o.z *= 27.5 / r; }
+      const sp = this.icePool.pop() || this.makeIce();
+      sp.g.position.set(o.x, 0, o.z);
+      sp.crystal.visible = false;
+      sp.crystal.rotation.y = Math.random() * Math.PI * 2;
+      sp.ring.scale.setScalar(o.r);
+      sp.disc.scale.setScalar(o.r);
+      sp.ring.material.opacity = sp.disc.material.opacity = 0;
+      this.scene.add(sp.g);
+      this.ice.push(Object.assign(sp, { p: new THREE.Vector3(o.x, 0, o.z), r: o.r, delay: o.delay, dmg: o.dmg,
+        size: o.size || 1, loud: !!o.loud, t: 0, hit: false }));
+    }
+  }
+
+  makeIce() {
+    const g = new THREE.Group();
+    const crystal = new THREE.Mesh(this.iceGeo, this.iceMat);
+    crystal.castShadow = true;
+    const mk = geo => {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = 0.08;
+      return m;
+    };
+    const ring = mk(this.iceRingGeo), disc = mk(this.iceDiscGeo);
+    disc.position.y = 0.075;
+    g.add(disc, ring, crystal);
+    return { g, crystal, ring, disc };
+  }
+
+  removeIce(sp) {
+    this.scene.remove(sp.g);
+    this.icePool.push(sp);
+  }
+
+  updateIce(dt, ctx) {
+    const pl = ctx.player;
+    const HOLD = 0.9, SINK = 0.35;
+    for (const sp of this.ice) {
+      sp.t += dt;
+      if (sp.t < sp.delay) {
+        const p = sp.t / sp.delay;
+        sp.ring.material.opacity = 0.25 + 0.65 * p;
+        sp.disc.material.opacity = 0.06 + 0.2 * p;
+        continue;
+      }
+      const e = sp.t - sp.delay;
+      if (!sp.hit) {
+        sp.hit = true;
+        sp.crystal.visible = true;
+        if (Math.hypot(pl.x - sp.p.x, pl.z - sp.p.z) < sp.r + 0.4 && pl.y < 3) ctx.hurt(sp.dmg, sp.p);
+        ctx.area?.(sp.p, sp.r);
+        ctx.sound?.(this.def.sfx?.rune, sp.p, { vol: sp.loud ? 1 : 0.55, gap: 0.05 });
+        if (sp.loud) ctx.shake(0.35);
+      }
+      // burst up with a little overshoot, hold, then sink back down
+      const up = Math.min(1, e / 0.09);
+      const k = e < HOLD ? up * (1 + 0.15 * Math.sin(Math.min(1, e / 0.25) * Math.PI)) : Math.max(0, 1 - (e - HOLD) / SINK);
+      sp.crystal.scale.set(sp.size * (0.7 + 0.3 * k), sp.size * Math.max(0.02, k), sp.size * (0.7 + 0.3 * k));
+      sp.crystal.position.y = e < HOLD ? 0 : -0.5 * (1 - k) * sp.size;
+      sp.ring.material.opacity = Math.max(0, 0.9 * (1 - e / 0.4));
+      sp.disc.material.opacity = Math.max(0, 0.3 * (1 - e / 0.6));
+    }
+    let keep = 0;
+    for (const sp of this.ice) {
+      if (sp.t > sp.delay + HOLD + SINK) this.removeIce(sp);
+      else this.ice[keep++] = sp;
+    }
+    this.ice.length = keep;
+  }
+
+  // A ring of spikes around him
+  iceRing(radius, count, delay, dmg, size, loudFirst = true) {
+    const list = [];
+    const off = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const a = off + (i / count) * Math.PI * 2;
+      list.push({ x: this.pos.x + Math.sin(a) * radius, z: this.pos.z + Math.cos(a) * radius, r: 1.15, delay, dmg, size, loud: loudFirst && i === 0 });
+    }
+    this.castIce(list);
+  }
+
+  // The ice part of the Frost Giant's blows, at the moment his fists land
+  iceStrike(m, player, ctx) {
+    const fwd = this.yaw;
+    if (m.type === 'quake') {
+      ctx.shake(1.1);
+      this.spawnWave(0);
+      // The fist itself, then rings rippling outward
+      if (Math.hypot(player.x - this.pos.x, player.z - this.pos.z) < 2.6 && player.y < 2.5) ctx.hurt(m.dmg, this.pos);
+      m.rings.forEach(([radius, count], i) => this.iceRing(radius, count, 0.12 + i * 0.17, m.dmg, 1 + i * 0.12));
+    } else if (m.type === 'shatter') {
+      ctx.shake(0.8);
+      if (this.hitTest(player, m)) ctx.hurt(m.dmg, this.pos);
+      const list = [];
+      for (let i = 0; i < 4; i++) {
+        const d = 3 + i * 1.5, lat = (Math.random() - 0.5) * 1.6;
+        list.push({ x: this.pos.x + Math.sin(fwd) * d + Math.cos(fwd) * lat, z: this.pos.z + Math.cos(fwd) * d - Math.sin(fwd) * lat,
+          r: 1.2, delay: 0.06 + i * 0.05, dmg: m.dmg * 0.7, size: 1.35, loud: i === 0 });
+      }
+      this.castIce(list);
+    } else if (m.type === 'rupture') {
+      ctx.shake(0.7);
+      // Aim each line at the player (the fan spreads around that line)
+      const aim = Math.atan2(player.x - this.pos.x, player.z - this.pos.z);
+      const list = [];
+      m.fan.forEach((spread, f) => {
+        const a = aim + spread;
+        for (let d = 2.6, i = 0; d < m.range; d += 1.45, i++) {
+          const lat = (i % 2 ? 0.35 : -0.35);
+          list.push({ x: this.pos.x + Math.sin(a) * d + Math.cos(a) * lat, z: this.pos.z + Math.cos(a) * d - Math.sin(a) * lat,
+            r: 1.05, delay: 0.14 + i * 0.06, dmg: m.dmg, size: 0.85 + Math.min(0.6, i * 0.04), loud: f === 0 && i % 4 === 0 });
+        }
+      });
+      this.castIce(list);
+    } else if (m.type === 'impale') {
+      // Beneath the player and around them, each with a frosted warning first
+      const list = [{ x: player.x, z: player.z, r: m.radius, delay: m.delay, dmg: m.dmg, size: 1.7, loud: true }];
+      for (let i = 1; i < m.count + (this.phase === 2 ? 2 : 0); i++) {
+        const a = Math.random() * Math.PI * 2, d = 2 + m.spread * Math.sqrt(Math.random());
+        list.push({ x: player.x + Math.sin(a) * d, z: player.z + Math.cos(a) * d, r: m.radius, delay: m.delay + i * m.stagger, dmg: m.dmg, size: 1.5 });
+      }
+      this.castIce(list);
+    }
   }
 
   spawnWave(delay) {
-    const mat = new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-    const mesh = new THREE.Mesh(this.waveGeo, mat);
+    const mesh = this.wavePool.pop() || new THREE.Mesh(this.waveGeo,
+      new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.material.opacity = 0.9;
+    mesh.scale.set(1, 1, 3);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(this.pos.x, 0.3, this.pos.z);
     mesh.visible = false;
@@ -1029,13 +1442,12 @@ export class Boss {
         ctx.hurt(20, w.center);
       }
     }
-    this.waves = this.waves.filter(w => {
-      if (w.r > 32) {
-        this.scene.remove(w.mesh);
-        w.mesh.material.dispose();
-        return false;
-      }
-      return true;
-    });
+    let keep = 0;
+    for (const w of this.waves) {
+      if (w.r <= 32) { this.waves[keep++] = w; continue; }
+      this.scene.remove(w.mesh);
+      this.wavePool.push(w.mesh);
+    }
+    this.waves.length = keep;
   }
 }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { fitModel } from './rosie/roseblox.js';
-import { attachWeapon } from './weapon-grip.js';
+import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips as retargetNew } from './retarget.js';
 import { retargetClips as retargetOld } from './_baseline_rosebud_original/retarget.js';
 import { CLASSES } from './classes.js';
@@ -132,6 +132,9 @@ async function show(name, { gap } = {}) {
       const wanted = ['Idle', 'Walk', 'Run', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Attack', 'Sword_Dash',
         'NinjaJump_Start', 'NinjaJump_Land', 'Sword_Idle', 'Spell_Simple_Shoot', 'Spell_Simple_Enter', 'OverhandThrow', 'Hit_Knockback', 'Death01'];
       skin.animations = retargetClips(animSrc.scene, animSrc.animations.filter(c => wanted.includes(c.name)), skin.scene);
+      // Same measurement the game makes (main.js), so the lab shows the in-game grip
+      if (!useOld) skin.weaponFrame = sourceWeaponFrame(animSrc.scene, skin.scene,
+        animSrc.animations.find(c => c.name === 'Idle'), skin.animations.find(c => c.name === 'Idle'));
     }
     if (my !== gen) return null;
     boss = new (useOld ? BossOld : Boss)(scene, stubWorld, gltf, weapon, def);
@@ -149,7 +152,7 @@ async function show(name, { gap } = {}) {
       // 1/60 s into the 0.25 s fade from the rest pose into Idle
       boss.mixer.update(1 / 60);
     } else {
-      boss.play(boss.clips.Sword_Idle ? 'Sword_Idle' : 'Idle', { loop: true, fade: 0 });
+      boss.play(boss.def.idleClip || 'Idle', { loop: true, fade: 0 });
       boss.mixer.update(1 / 60);
     }
     renderer.render(scene, camera);
@@ -189,7 +192,7 @@ async function show(name, { gap } = {}) {
   src.segs = segments(src.root); tgt.segs = segments(tgt.root);
   cur = { name, src, tgt, boss, objects, height, clip: null, t: 0 };
   cam('front');
-  pose('Idle', 0);
+  pose(boss?.def.idleClip || 'Idle', 0);
   return { name, height, clips: Object.keys(tgt.clips).length };
 }
 

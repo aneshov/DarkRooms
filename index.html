@@ -43,7 +43,9 @@
       #boss-fill { background: linear-gradient(#a8211f, #5c0d0d); }
       #poise-fill { background: #e7b64a; height: 3px !important; position: absolute; bottom: -5px; left: 0; }
       #controls { position: absolute; right: 24px; top: 24px; font-size: 15px; text-align: right; opacity: .75; text-shadow: 0 0 6px #000; line-height: 1.4; }
-      #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 220px rgba(160,0,0,0); transition: box-shadow .1s; }
+      /* The red hurt flash is a fixed shadow faded with opacity: opacity is handled by the compositor, while
+         animating the shadow itself repainted the whole screen every frame. */
+      #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 220px rgba(160,0,0,.8); opacity: 0; will-change: opacity; }
       .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; background: radial-gradient(ellipse at center, rgba(0,0,0,.35), rgba(0,0,0,.85)); }
       .screen h1 { font-family: 'Pirata One', cursive; font-size: 72px; margin: 0 0 8px; letter-spacing: 4px; text-shadow: 0 0 30px #000; }
       .screen p { font-size: 20px; max-width: 640px; text-align: center; opacity: .85; }
@@ -77,7 +79,9 @@
       .bar > div { transition: width .12s steps(4); }
       #hp-fill { background: #c8303a !important; box-shadow: inset 0 3px 0 #f06070; }
       #st-fill { background: #3fa860 !important; box-shadow: inset 0 3px 0 #80e098; }
-      #st-fill.exhausted { background: #a06a2a !important; box-shadow: inset 0 3px 0 #e0a860; animation: ultPulse .4s ease-in-out infinite alternate; }
+      /* Show the actual amount: no stepped width catch-up or pulsing at low stamina. */
+      #st-fill { transition: none; }
+      #st-fill.exhausted { background: #a06a2a !important; box-shadow: inset 0 3px 0 #e0a860; }
       #boss-fill { background: #8a2ad0 !important; box-shadow: inset 0 3px 0 #c080ff; }
       #boss-bar { height: 14px !important; }
       #hud-top { top: 34px !important; left: 36px !important; }
@@ -143,6 +147,58 @@
       @keyframes blink { 50% { opacity: .3; } }
       @keyframes flicker { 0%, 100% { opacity: 1; } 47% { opacity: 1; } 48% { opacity: .82; } 49% { opacity: 1; } 72% { opacity: .92; } }
       #banner { position: absolute; top: 38%; width: 100%; text-align: center; font-family: 'Pirata One', cursive; font-size: 40px; color: #e7b64a; opacity: 0; transition: opacity .6s; text-shadow: 0 0 20px #000; }
+      /* ---------- Progression: select-screen rows, results card, settings ---------- */
+      #progress-open { position: absolute; right: 150px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
+      #progress { z-index: 5; background: rgba(5,5,25,.9) !important; }
+      #progress h1 { font-size: 26px !important; }
+      #prog-body { width: min(620px, 94vw); max-height: 64vh; overflow-y: auto; padding: 16px 20px; box-sizing: border-box; background: rgba(10,10,36,.94); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-size: 9px; line-height: 1.8; }
+      #prog-body small { display: block; font-size: 7px; color: #6a76b8; line-height: 1.6; margin-top: 3px; text-transform: none; }
+      .pv-line { display: flex; justify-content: space-between; gap: 10px; color: #c9b0ff; text-transform: uppercase; }
+      .pv-dim { color: #8a96d8; }
+      .pv-bar { height: 8px; margin: 6px 0 10px; background: #0a0a24; box-shadow: 0 0 0 2px #2a3070; }
+      .pv-bar > i { display: block; height: 100%; background: #a060ff; box-shadow: inset 0 2px 0 #d0a0ff; }
+      .pv-head { margin: 16px 0 8px; color: #9fd8ff; text-transform: uppercase; letter-spacing: 1px; }
+      .pv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .pv-list { display: flex; flex-direction: column; gap: 6px; }
+      #prog-body .pv-item, #prog-body .pv-row { margin: 0 !important; padding: 8px !important; font-size: 8px !important; text-align: left; letter-spacing: 0; text-transform: uppercase; }
+      .pv-item i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 2px #0a0a24; }
+      #prog-body .on { box-shadow: 0 0 0 3px #ffe08a, inset -4px -4px 0 0 #0d0b35 !important; color: #ffe08a !important; }
+      #prog-body .locked { opacity: .45; cursor: default; }
+      .pv-row b { color: #ffe08a; margin-right: 6px; }
+      .pv-vows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; color: #4a5290; }
+      .pv-vows .done { color: #9fd8ff; }
+      .pv-hint { margin-top: 14px; font-size: 7px; color: #6a76b8; text-align: center; text-transform: uppercase; }
+      .result { width: min(560px, 92vw); margin: 6px 0 4px; padding: 14px 18px; box-sizing: border-box; background: rgba(10,10,36,.88);
+        box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-family: 'Press Start 2P', monospace; font-size: 9px; line-height: 1.9; color: #c8d0f0; text-align: left; }
+      .result .r-head { display: flex; justify-content: space-between; color: #9fd8ff; }
+      .result .r-new { color: #ffe08a; }
+      .result .r-mastery { margin-top: 10px; }
+      .result .r-bar { height: 8px; margin: 4px 0 2px; background: #0a0a24; box-shadow: 0 0 0 2px #2a3070; position: relative; overflow: hidden; }
+      .result .r-bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: #a060ff; box-shadow: inset 0 2px 0 #d0a0ff; transition: width 1.2s cubic-bezier(.2,.7,.2,1) .35s; }
+      .result .r-up { color: #ffe08a; animation: blink .5s steps(2) 6; }
+      .result .r-gain { margin-top: 8px; }
+      .result .r-gain div { color: #ffe08a; text-shadow: 0 0 8px rgba(255,200,90,.35); }
+      .result .r-vows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-top: 10px; font-size: 7px; }
+      .result .r-vows span { color: #4a5290; }
+      .result .r-vows span.done { color: #9fd8ff; }
+      .result .r-vows span.fresh { color: #ffe08a; }
+      .result .r-next { margin-top: 10px; padding-top: 8px; border-top: 2px solid #2a3070; color: #c9b0ff; font-size: 8px; }
+      #won .result, #died .result { font-size: 9px !important; max-width: none; opacity: 1; }
+      #won button, #died button { margin-top: 12px; }
+      #settings { z-index: 5; background: rgba(5,5,25,.9) !important; }
+      #settings .panel { width: min(460px, 92vw); padding: 18px 22px; background: rgba(10,10,36,.94); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-size: 9px; }
+      #settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; text-transform: uppercase; color: #b8c8ff; }
+      #settings input[type=range] { width: 200px; accent-color: #8a2ad0; }
+      #settings input[type=checkbox] { accent-color: #8a2ad0; width: 16px; height: 16px; }
+      #settings .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+      #settings .row button { font-size: 9px !important; padding: 9px 12px !important; }
+      #settings .note { font-size: 7px; color: #6a76b8; line-height: 1.8; margin-top: 10px; text-align: center; }
+      #settings-open { position: absolute; right: 22px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
+      #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -40px); opacity: 0; transition: transform .25s, opacity .25s; pointer-events: none;
+        font-family: 'Press Start 2P', monospace; font-size: 9px; color: #ffe08a; background: rgba(10,10,36,.92); padding: 10px 14px; box-shadow: 0 0 0 3px #0a0a24, 0 0 0 5px #8a6a2a; z-index: 9; }
+      #toast.show { transform: translate(-50%, 0); opacity: 1; }
+      #pause button { margin-top: 12px; }
+      @media (max-height: 760px) { .result .r-vows { display: none; } }
     </style>
   </head>
   <body>
@@ -151,7 +207,7 @@
       <div id="vignette"></div>
       <div id="hud-top" class="hidden">
         <div class="bar" id="hp-bar"><div id="hp-fill"></div></div>
-        <div class="bar" style="width:75%"><div id="st-fill"></div></div>
+        <div class="bar" style="width:75%"><div id="st-fill" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div></div>
         <div id="flask">⚱ Flasks: <span id="flask-n">3</span></div>
         <div id="ult"></div>
       </div>
@@ -187,10 +243,26 @@
           <div class="sel-hint">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</div>
         </div>
         <div class="credit">Dark Rooms · v1.0</div>
+        <button id="progress-open" class="hidden">Progress</button>
+        <button id="settings-open">Settings</button>
       </div>
-      <div id="pause" class="screen hidden"><h1>Paused</h1><button id="resume-btn">Resume</button></div>
-      <div id="died" class="screen hidden"><h1>YOU DIED</h1><button class="retry">Try Again</button><button class="change-class">Change Class</button></div>
-      <div id="won" class="screen hidden"><h1>ENEMY FELLED</h1><p>Morgrath, the Fallen Knight has fallen.</p><button class="retry">Fight Again</button><button class="change-class">Change Class</button></div>
+      <div id="pause" class="screen hidden"><h1>Paused</h1><button id="resume-btn">Resume</button><button id="pause-settings">Settings</button><button class="change-class">Quit to Title</button></div>
+      <div id="died" class="screen hidden"><h1>YOU DIED</h1><div class="result"></div><div><button class="retry">Try Again</button> <button class="change-class">Change Fighter</button></div></div>
+      <div id="won" class="screen hidden"><h1>ENEMY FELLED</h1><p>Morgrath, the Fallen Knight has fallen.</p><div class="result"></div><div><button id="descend-btn" class="hidden">Descend</button> <button class="retry">Fight Again</button> <button class="change-class">Change Fighter</button></div></div>
+      <div id="settings" class="screen hidden">
+        <h1>Settings</h1>
+        <div class="panel">
+          <label>Music <input id="set-music" type="range" min="0" max="1" step="0.05"></label>
+          <label>Effects &amp; voices <input id="set-sfx" type="range" min="0" max="1" step="0.05"></label>
+          <label>Mouse sensitivity <input id="set-sens" type="range" min="0.25" max="3" step="0.05"></label>
+          <label>Invert camera Y <input id="set-invert" type="checkbox"></label>
+          <div class="row"><button id="save-export">Export save</button><button id="save-import">Import save</button><input id="save-file" type="file" accept=".json,application/json" class="hidden"></div>
+          <div class="note">Progress is saved in this browser automatically. Export a copy to keep it safe or move it to another browser.</div>
+        </div>
+        <button id="settings-close">Back</button>
+      </div>
+      <div id="progress" class="screen hidden"><h1 id="prog-title">Progress</h1><div class="panel" id="prog-body"></div><button id="progress-close">Back</button></div>
+      <div id="toast"></div>
     </div>
     <!-- Local build: the Rosebud host scripts (sdk/v1/rosebud.js, ProgressLogger.js, OGP.js) were removed.
          The game never calls them; they only talk to the Rosebud host frame. -->

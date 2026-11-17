@@ -1,0 +1,330 @@
+// Progression: what a player keeps between fights.
+//
+// Skill is the progression in a boss game, so nothing here makes the fighter stronger. Players earn:
+// - Mastery ranks per fighter (XP from meaningful attempts, mostly from victories), with titles and vestments.
+// - Vows per boss: optional challenges (no flasks, no hits, a par time...) recorded once each.
+// - Depths per boss: opt-in harder versions of the fight, unlocked one at a time by clearing the last.
+// - Vestments: colour palettes for the fighter, earned from ranks, first victories and the hardest vows.
+// Unlocks are derived from the profile (never stored separately), so they can't drift out of sync.
+//
+// Pure logic: no DOM, no three.js. Storage goes through an adapter so tests can use an in-memory one.
+
+export const PROFILE_VERSION = 1;
+export const SAVE_KEY = 'dark-rooms-profile';
+
+export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'werewolf'];
+export const BOSS_KEYS = ['warden', 'witch', 'frost'];
+export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir' };
+// Par time for the Swift vow, seconds (about one twelfth of the boss's health)
+export const PAR = { warden: 120, witch: 105, frost: 135 };
+
+// ---------- Depths: cumulative difficulty, unlocked per boss ----------
+export const DEPTHS = [
+  { n: 0, name: 'The First Dark', desc: 'The fight as it was meant.', hpMul: 1, dmgMul: 1, tempo: 1, rest: 1, phaseAt: 0.5, flasks: 0 },
+  { n: 1, name: 'Dimmed', desc: 'The foe has 20% more health.', hpMul: 1.2, dmgMul: 1, tempo: 1, rest: 1, phaseAt: 0.5, flasks: 0 },
+  { n: 2, name: 'Hungering', desc: 'His blows deal 15% more damage.', hpMul: 1.2, dmgMul: 1.15, tempo: 1, rest: 1, phaseAt: 0.5, flasks: 0 },
+  { n: 3, name: 'Relentless', desc: 'He attacks 10% faster and rests less.', hpMul: 1.2, dmgMul: 1.15, tempo: 1.1, rest: 0.75, phaseAt: 0.5, flasks: 0 },
+  { n: 4, name: 'Wrathful', desc: 'He enrages at 70% health.', hpMul: 1.2, dmgMul: 1.15, tempo: 1.1, rest: 0.75, phaseAt: 0.7, flasks: 0 },
+  { n: 5, name: 'Forsaken', desc: 'You carry one flask fewer.', hpMul: 1.2, dmgMul: 1.15, tempo: 1.1, rest: 0.75, phaseAt: 0.7, flasks: -1 },
+  { n: 6, name: 'The Dark Room', desc: 'All of it, and worse: +35% health, +30% damage, faster, enraged at 85%.', hpMul: 1.35, dmgMul: 1.3, tempo: 1.15, rest: 0.6, phaseAt: 0.85, flasks: -1 },
+];
+export const MAX_DEPTH = DEPTHS.length - 1;
+export const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+
+// ---------- Mastery ----------
+export const RANKS = [
+  { xp: 0, title: 'Unproven' },
+  { xp: 100, title: 'Initiate' },
+  { xp: 300, title: 'Sworn' },
+  { xp: 600, title: 'Veteran' },
+  { xp: 1000, title: 'Champion' },
+  { xp: 1500, title: 'Ascendant' },
+];
+export function rankOf(xp) {
+  let r = 0;
+  while (r + 1 < RANKS.length && xp >= RANKS[r + 1].xp) r++;
+  return r;
+}
+// Progress toward the next rank, 0..1 (1 at max rank)
+export function rankProgress(xp) {
+  const r = rankOf(xp);
+  if (r >= RANKS.length - 1) return 1;
+  return (xp - RANKS[r].xp) / (RANKS[r + 1].xp - RANKS[r].xp);
+}
+
+// ---------- Vows (per boss) ----------
+export const VOWS = [
+  { id: 'felled', name: 'Felled', desc: 'Defeat him.' },
+  { id: 'unflasked', name: 'Unflasked', desc: 'Win without drinking a flask.' },
+  { id: 'humble', name: 'Humble', desc: 'Win without your ultimate.' },
+  { id: 'swift', name: 'Swift', desc: 'Win under the par time.' },
+  { id: 'steadfast', name: 'Steadfast', desc: 'Take no hit after he enrages.' },
+  { id: 'flawless', name: 'Flawless', desc: 'Win without taking a hit.' },
+  { id: 'deep3', name: 'Descended', desc: 'Win at Depth III or deeper.' },
+  { id: 'deep6', name: 'The Dark Room', desc: 'Win at Depth VI.' },
+  { id: 'seven', name: 'Sevenfold', desc: 'Defeat him with all seven fighters.' },
+];
+const VOW_XP = 25;
+
+// ---------- Vestments (fighter colour palettes) ----------
+// mul multiplies the model's own colours; glow adds a faint uniform emissive.
+export const VESTMENTS = [
+  { id: 'default', name: 'Original', how: 'Always yours.', mul: [1, 1, 1] },
+  { id: 'midnight', name: 'Midnight', how: 'Reach mastery rank I with this fighter.', mul: [0.62, 0.68, 1.05], glow: [0.02, 0.03, 0.09] },
+  { id: 'bone', name: 'Bleached Bone', how: 'Reach mastery rank III with this fighter.', mul: [1.22, 1.16, 1.02], glow: [0.05, 0.05, 0.04] },
+  { id: 'gilded', name: 'Gilded', how: 'Reach mastery rank V with this fighter.', mul: [1.3, 1.02, 0.5], glow: [0.12, 0.08, 0.01] },
+  { id: 'ember', name: 'Ashen Ember', how: 'Defeat Morgrath with any fighter.', mul: [1.15, 0.72, 0.55], glow: [0.1, 0.03, 0.0] },
+  { id: 'void', name: 'Hollow Void', how: 'Defeat Vesperine with any fighter.', mul: [0.82, 0.6, 1.15], glow: [0.06, 0.0, 0.1] },
+  { id: 'rime', name: 'Rime', how: 'Defeat Ymir with any fighter.', mul: [0.75, 0.95, 1.22], glow: [0.02, 0.07, 0.11] },
+  { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98], glow: [0.04, 0.2, 0.17] },
+  { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48], glow: [0.1, 0.02, 0.16] },
+];
+const RANK_VESTMENT = { midnight: 1, bone: 3, gilded: 5 };
+const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost' };
+
+export function vestmentUnlocked(profile, fighter, id) {
+  if (id === 'default') return true;
+  if (id in RANK_VESTMENT) return rankOf(profile.fighters[fighter]?.xp || 0) >= RANK_VESTMENT[id];
+  if (id in BOSS_VESTMENT) return !!profile.bosses[BOSS_VESTMENT[id]]?.vows.felled;
+  if (id === 'spectral') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.flawless);
+  if (id === 'abyssal') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.deep6);
+  return false;
+}
+export function unlockedVestments(profile, fighter) {
+  return VESTMENTS.filter(v => vestmentUnlocked(profile, fighter, v.id));
+}
+export function equippedVestment(profile, fighter) {
+  const id = profile.equipped[fighter];
+  return VESTMENTS.find(v => v.id === id && vestmentUnlocked(profile, fighter, id)) || VESTMENTS[0];
+}
+
+// ---------- Profile ----------
+export function newProfile(now = Date.now()) {
+  const p = {
+    v: PROFILE_VERSION,
+    id: Math.random().toString(36).slice(2, 10) + now.toString(36),
+    created: now,
+    updated: now,
+    rev: 0,
+    fighters: {},
+    bosses: {},
+    equipped: {},
+    settings: { music: 1, sfx: 1, sens: 1, invertY: false },
+  };
+  return normalize(p);
+}
+
+const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+
+// Fill in anything missing and clamp everything into range (old saves, hand edits, partial imports)
+export function normalize(p) {
+  p.fighters ||= {};
+  p.bosses ||= {};
+  p.equipped ||= {};
+  p.lastDepth = p.lastDepth && typeof p.lastDepth === 'object' ? p.lastDepth : {};
+  for (const b of BOSS_KEYS) p.lastDepth[b] = Math.min(MAX_DEPTH, Math.max(0, Math.floor(num(p.lastDepth[b]))));
+  p.settings = { music: 1, sfx: 1, sens: 1, invertY: false, ...(p.settings || {}) };
+  for (const f of FIGHTERS) {
+    const s = (p.fighters[f] ||= {});
+    s.xp = Math.max(0, Math.floor(num(s.xp)));
+    s.wins = Math.max(0, Math.floor(num(s.wins)));
+    s.losses = Math.max(0, Math.floor(num(s.losses)));
+  }
+  for (const b of BOSS_KEYS) {
+    const s = (p.bosses[b] ||= {});
+    s.depth = Math.min(MAX_DEPTH, Math.max(-1, Math.floor(num(s.depth, -1)))); // deepest cleared
+    s.wins = Math.max(0, Math.floor(num(s.wins)));
+    s.deaths = Math.max(0, Math.floor(num(s.deaths)));
+    s.bestTime = Number.isFinite(s.bestTime) && s.bestTime > 0 ? s.bestTime : null;
+    s.bestDmg = Math.min(1, Math.max(0, num(s.bestDmg)));
+    s.vows = s.vows && typeof s.vows === 'object' ? s.vows : {};
+    for (const k of Object.keys(s.vows)) if (!VOWS.some(v => v.id === k)) delete s.vows[k];
+    s.beatenWith = s.beatenWith && typeof s.beatenWith === 'object' ? s.beatenWith : {};
+    for (const k of Object.keys(s.beatenWith)) if (!FIGHTERS.includes(k)) delete s.beatenWith[k];
+  }
+  const st = p.settings;
+  st.music = Math.min(1, Math.max(0, num(st.music, 1)));
+  st.sfx = Math.min(1, Math.max(0, num(st.sfx, 1)));
+  st.sens = Math.min(3, Math.max(0.25, num(st.sens, 1)));
+  st.invertY = !!st.invertY;
+  return p;
+}
+
+export function validate(p) {
+  if (!p || typeof p !== 'object') return 'not a save file';
+  if (!Number.isInteger(p.v)) return 'missing version';
+  if (p.v > PROFILE_VERSION) return 'made by a newer version of the game';
+  if (typeof p.fighters !== 'object' || typeof p.bosses !== 'object') return 'damaged save data';
+  return null;
+}
+
+// Older profile versions upgrade here, one step at a time
+export function migrate(p) {
+  return normalize(p);
+}
+
+// ---------- Storage ----------
+// adapter: { get(key) -> string|null, set(key, string) } ; both may throw (private mode, quota, blocked)
+export function memoryStorage() {
+  const m = new Map();
+  return { get: k => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, v) };
+}
+export function browserStorage() {
+  return {
+    get: k => window.localStorage.getItem(k),
+    set: (k, v) => window.localStorage.setItem(k, v),
+  };
+}
+
+function parse(text) {
+  try {
+    const p = JSON.parse(text);
+    return validate(p) ? null : migrate(p);
+  } catch (_) {
+    return null;
+  }
+}
+
+// Returns { profile, source: 'saved' | 'backup' | 'new', error }
+export function loadProfile(storage) {
+  let main = null, bak = null, error = null;
+  try { main = storage.get(SAVE_KEY); bak = storage.get(SAVE_KEY + '.bak'); } catch (e) { error = 'storage unavailable'; }
+  const p = main && parse(main);
+  if (p) return { profile: p, source: 'saved', error };
+  const b = bak && parse(bak);
+  if (b) return { profile: b, source: 'backup', error: main ? 'save was damaged; restored the backup' : error };
+  return { profile: newProfile(), source: 'new', error: main ? 'save was damaged and has been replaced' : error };
+}
+
+// Keeps the previous save as a backup. Returns null on success, or an error message.
+export function saveProfile(storage, profile, now = Date.now()) {
+  profile.updated = now;
+  profile.rev = (profile.rev || 0) + 1;
+  try {
+    const prev = storage.get(SAVE_KEY);
+    if (prev) storage.set(SAVE_KEY + '.bak', prev);
+    storage.set(SAVE_KEY, JSON.stringify(profile));
+    return null;
+  } catch (e) {
+    return 'progress could not be saved (storage is full or blocked)';
+  }
+}
+
+export function exportProfile(profile) {
+  return JSON.stringify({ game: 'dark-rooms', ...profile }, null, 1);
+}
+// Returns { profile } or { error }
+export function importProfile(text) {
+  let p;
+  try { p = JSON.parse(text); } catch (_) { return { error: 'not a save file' }; }
+  if (p && p.game && p.game !== 'dark-rooms') return { error: 'a save from another game' };
+  const err = validate(p);
+  if (err) return { error: err };
+  delete p.game;
+  return { profile: migrate(p) };
+}
+
+// ---------- Recording a fight ----------
+// result: { fighter, boss, depth, won, time (s), dmgFrac (0..1 of the boss's health dealt),
+//           hits, hitsAfterEnrage, flasks (drunk), ult (bool: used) }
+// Returns a report for the results card. Mutates and returns the profile.
+export function recordFight(profile, r) {
+  const f = profile.fighters[r.fighter];
+  const b = profile.bosses[r.boss];
+  if (!f || !b) return { profile, report: null };
+  const depth = Math.min(MAX_DEPTH, Math.max(0, r.depth | 0));
+  const xpBefore = f.xp;
+  const unlockedBefore = new Set(FIGHTERS.flatMap(fk => unlockedVestments(profile, fk).map(v => fk + ':' + v.id)));
+  const report = {
+    won: !!r.won, fighter: r.fighter, boss: r.boss, depth, time: r.time, dmgFrac: r.dmgFrac,
+    xp: 0, xpBefore, xpAfter: xpBefore, rankBefore: rankOf(xpBefore), rankAfter: rankOf(xpBefore),
+    newVows: [], newVestments: [], newDepth: null, bestTime: false, bestDmg: false, firstWin: false,
+  };
+  let xp = 0;
+  if (r.won) {
+    xp += 100 + 30 * depth;
+    f.wins++;
+    b.wins++;
+    if (!b.beatenWith[r.fighter]) { b.beatenWith[r.fighter] = true; report.firstWin = true; xp += 60; }
+    if (b.bestTime === null || r.time < b.bestTime) { report.bestTime = b.bestTime !== null; b.bestTime = r.time; }
+    if (depth > b.depth) {
+      b.depth = depth;
+      if (depth < MAX_DEPTH) report.newDepth = depth + 1;
+    }
+    const earned = {
+      felled: true,
+      unflasked: r.flasks === 0,
+      humble: !r.ult,
+      swift: r.time <= PAR[r.boss],
+      steadfast: r.hitsAfterEnrage === 0,
+      flawless: r.hits === 0,
+      deep3: depth >= 3,
+      deep6: depth >= 6,
+      seven: FIGHTERS.every(k => b.beatenWith[k]),
+    };
+    for (const v of VOWS) {
+      if (earned[v.id] && !b.vows[v.id]) {
+        b.vows[v.id] = true;
+        report.newVows.push(v);
+        xp += VOW_XP;
+      }
+    }
+    b.bestDmg = 1;
+  } else {
+    f.losses++;
+    b.deaths++;
+    // A real attempt earns a little: nothing for walking in and dying, up to 60 for nearly winning
+    const frac = Math.min(1, Math.max(0, r.dmgFrac || 0));
+    if (frac >= 0.1) xp += Math.round(60 * frac);
+    if (frac > b.bestDmg) { report.bestDmg = b.bestDmg > 0; b.bestDmg = frac; }
+  }
+  f.xp += xp;
+  report.xp = xp;
+  report.xpAfter = f.xp;
+  report.rankAfter = rankOf(f.xp);
+  for (const fk of FIGHTERS) {
+    for (const v of unlockedVestments(profile, fk)) {
+      if (unlockedBefore.has(fk + ':' + v.id)) continue;
+      // A global vestment unlocks for every fighter at once: report it once
+      if (!report.newVestments.some(x => x.id === v.id)) report.newVestments.push(v);
+    }
+  }
+  report.next = nextGoal(profile, r.fighter, r.boss, r.won, depth);
+  return { profile, report };
+}
+
+// One concrete thing to aim for next
+export function nextGoal(profile, fighter, boss, won, depth = 0) {
+  const b = profile.bosses[boss];
+  const name = BOSS_SHORT[boss];
+  if (!b.vows.felled) {
+    return b.bestDmg > 0 ? `Break ${name}: your best is ${Math.round(b.bestDmg * 100)}% of his health.` : `Defeat ${name}.`;
+  }
+  if (!won && depth > b.depth) return `Clear Depth ${ROMAN[depth]} against ${name}. Watch the wind-ups; roll through, not away.`;
+  if (won && b.depth < MAX_DEPTH) return `Descend: Depth ${ROMAN[b.depth + 1]} awaits against ${name}.`;
+  const unbeaten = BOSS_KEYS.find(k => !profile.bosses[k].vows.felled);
+  if (unbeaten) return `${BOSS_SHORT[unbeaten]} has never fallen.`;
+  const order = ['unflasked', 'humble', 'swift', 'deep3', 'steadfast', 'seven', 'flawless', 'deep6'];
+  const vow = order.map(id => VOWS.find(v => v.id === id)).find(v => !b.vows[v.id]);
+  if (vow) return `Vow: ${vow.name} against ${name} — ${vow.desc}`;
+  const f = profile.fighters[fighter];
+  const r = rankOf(f.xp);
+  if (r < RANKS.length - 1) return `Reach ${RANKS[r + 1].title} (${RANKS[r + 1].xp - f.xp} XP to go).`;
+  return 'Every vow kept. Try another fighter.';
+}
+
+// Deepest depth the player may choose against a boss (one past the deepest cleared)
+export function maxDepthFor(profile, boss) {
+  return Math.min(MAX_DEPTH, profile.bosses[boss].depth + 1);
+}
+
+export function vowCount(profile, boss) {
+  return VOWS.filter(v => profile.bosses[boss].vows[v.id]).length;
+}
+
+export function formatTime(s) {
+  if (!Number.isFinite(s)) return '--:--';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}

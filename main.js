@@ -4,18 +4,22 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
-import { buildArena } from './arena.js';
-import { Boss, WARDEN, WITCH, BOSSES } from './boss.js';
-import { attachWeapon } from './weapon-grip.js';
-import { retargetClips, STRIKE, strikeClipTime } from './retarget.js';
+import { buildArena, ARENA_NAMES } from './arena.js';
+import { Boss, WARDEN, WITCH, FROST, BOSSES } from './boss.js';
+import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
+import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
+import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
+import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
+import { createAudio } from './audio.js';
+import * as Prog from './progression.js';
 
 const $ = id => document.getElementById(id);
 
 // ---------- Renderer / scene ----------
 const container = $('game-container');
 const PIXEL = 3; // retro pixelation factor
-const renderer = new THREE.WebGLRenderer({ antialias: false });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
 renderer.setSize(Math.ceil(window.innerWidth / PIXEL), Math.ceil(window.innerHeight / PIXEL), false);
 renderer.domElement.style.width = '100%';
@@ -37,25 +41,53 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
+// Each arena decides how much of the sky it shows (the inferno only uses it for reflections)
+let skyTex = null;
+let arena = null; // the hub during menus, then the chosen boss's arena
 new THREE.TextureLoader().loadAsync('assets/starry-night-sky.webp').then(tex => {
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  scene.background = tex;
-  scene.environment = tex;
-  scene.environmentIntensity = 0.9;
-}).catch(() => {
-  scene.background = new THREE.Color(0x1a1650);
+  skyTex = tex;
+  arena?.setSky(tex);
+}).catch(() => {});
+
+// ---------- Audio ----------
+// ---------- Profile: progress, unlocks and settings, kept in this browser (progression.js) ----------
+const store = Prog.browserStorage();
+const loaded = Prog.loadProfile(store);
+let profile = loaded.profile;
+const settings = profile.settings;
+function saveNow() {
+  const err = Prog.saveProfile(store, profile);
+  if (err) toast(err);
+  return !err;
+}
+function toast(text, ms = 4200) {
+  const t = $('toast');
+  if (!t) return;
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), ms);
+}
+if (loaded.error) setTimeout(() => toast(loaded.error), 1200);
+if (loaded.source === 'new' && !loaded.error) saveNow();
+// Another tab saved: take its progress instead of overwriting it later
+window.addEventListener('storage', e => {
+  if (e.key !== Prog.SAVE_KEY || !e.newValue) return;
+  const next = Prog.loadProfile(store);
+  if (next.source === 'saved' && next.profile.rev >= profile.rev) { profile = next.profile; Object.assign(settings, profile.settings); profile.settings = settings; }
 });
 
 // ---------- Audio ----------
+const MUSIC_VOL = 0.45, TITLE_VOL = 0.35;
 const music = new Audio('assets/audio/boss-theme.mp3');
 music.loop = true;
-music.volume = 0.45;
-const sounds = {
-  hit: new Audio('assets/audio/sword-hit.mp3'),
-  slam: new Audio('assets/audio/boss-slam.mp3'),
-};
-sounds.hit.volume = 0.7;
+music.volume = MUSIC_VOL * settings.music;
+// Effects and boss voices: generated clips in assets/audio/sfx, played through audio.js
+const audio = createAudio({ music });
+audio.setVolume(settings.sfx);
+const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultready', 'crit'];
 
 // Title buttons: a soft, crisp UI tick, synthesized locally (no extra audio asset).
 {
@@ -113,10 +145,92 @@ sounds.hit.volume = 0.7;
   }, true);
 }
 
+// ---------- Settings overlay (title and pause) ----------
+// Mouse look lives in rosie/roseblox.js (kept unchanged), so sensitivity and invert-Y scale the raw mouse
+// deltas before it sees them; fractions are carried so slow movements aren't lost to rounding.
+{
+  let carryX = 0, carryY = 0;
+  window.addEventListener('mousemove', e => {
+    if (!e.isTrusted || !document.pointerLockElement) return;
+    const k = settings.sens, inv = settings.invertY ? -1 : 1;
+    if (k === 1 && inv === 1) return;
+    e.stopImmediatePropagation();
+    carryX += (e.movementX || 0) * k;
+    carryY += (e.movementY || 0) * k * inv;
+    const mx = Math.trunc(carryX), my = Math.trunc(carryY);
+    carryX -= mx; carryY -= my;
+    document.dispatchEvent(new MouseEvent('mousemove', { movementX: mx, movementY: my, clientX: e.clientX, clientY: e.clientY, bubbles: true }));
+  }, true);
+}
+const settingsOpen = () => !$('settings').classList.contains('hidden') || progressOpen();
+// Progress overlay: each select stage supplies a view ({ title, html, bind })
+let progressView = null;
+const progressOpen = () => !$('progress').classList.contains('hidden');
+function renderProgress() {
+  if (!progressView) return;
+  const v = progressView();
+  $('prog-title').textContent = v.title;
+  $('prog-body').innerHTML = v.html;
+  v.bind?.($('prog-body'));
+}
+$('progress-open').onclick = () => { renderProgress(); $('progress').classList.remove('hidden'); };
+$('progress-close').onclick = () => { $('progress').classList.add('hidden'); saveNow(); };
+function applySettings() {
+  music.volume = MUSIC_VOL * settings.music;
+  audio.setMusicVolume(MUSIC_VOL * settings.music);
+  titleMusic.volume = TITLE_VOL * settings.music; // only ever called from the overlay, after setup
+  audio.setVolume(settings.sfx);
+}
+function openSettings() {
+  $('set-music').value = settings.music;
+  $('set-sfx').value = settings.sfx;
+  $('set-sens').value = settings.sens;
+  $('set-invert').checked = settings.invertY;
+  $('settings').classList.remove('hidden');
+}
+function closeSettings() {
+  $('settings').classList.add('hidden');
+  saveNow();
+}
+$('settings-open').onclick = openSettings;
+$('pause-settings').onclick = openSettings;
+$('settings-close').onclick = closeSettings;
+for (const [id, key] of [['set-music', 'music'], ['set-sfx', 'sfx'], ['set-sens', 'sens']]) {
+  $(id).oninput = () => { settings[key] = +$(id).value; applySettings(); };
+}
+$('set-sfx').onchange = () => sfx('crit', { vol: 0.7, jitter: 0 }); // a sample at the new level
+$('set-invert').onchange = () => { settings.invertY = $('set-invert').checked; };
+// While the overlay is open the menus underneath ignore the keyboard; Escape closes it
+window.addEventListener('keydown', e => {
+  if (!settingsOpen()) return;
+  if (e.code === 'Escape') { if (progressOpen()) $('progress-close').click(); else closeSettings(); }
+  e.stopImmediatePropagation();
+}, true);
+$('save-export').onclick = () => {
+  const url = URL.createObjectURL(new Blob([Prog.exportProfile(profile)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dark-rooms-save-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Save exported.');
+};
+$('save-import').onclick = () => $('save-file').click();
+$('save-file').onchange = async () => {
+  const file = $('save-file').files[0];
+  $('save-file').value = '';
+  if (!file) return;
+  const res = Prog.importProfile(await file.text().catch(() => ''));
+  if (res.error) { toast(`Import failed: ${res.error}.`); return; }
+  if (!confirm('Replace the progress in this browser with the imported save? The game restarts at the title.')) return;
+  profile = res.profile;
+  if (saveNow()) location.reload();
+};
+
 // Title-screen music: one shared instance for character + boss select
 const titleMusic = new Audio('assets/audio/crown_of_mirth_2026-11-14t154354.mp3');
 titleMusic.loop = true;
-titleMusic.volume = Math.max(0, Math.min(1, 0.35));
+titleMusic.volume = TITLE_VOL * settings.music;
 let titleMusicWanted = true;
 function playTitleMusic() {
   titleMusicWanted = true;
@@ -140,11 +254,8 @@ const unlockTitleMusic = () => {
 window.addEventListener('pointerdown', unlockTitleMusic);
 window.addEventListener('keydown', unlockTitleMusic);
 playTitleMusic();
-function sfx(name) {
-  const s = sounds[name];
-  if (!s) return;
-  s.currentTime = 0;
-  s.play().catch(() => {});
+function sfx(name, opts) {
+  return name ? audio.play(name, opts) : null;
 }
 
 // ---------- Load ----------
@@ -156,7 +267,39 @@ loader.setDRACOLoader(draco);
 loader.setMeshoptDecoder(MeshoptDecoder);
 const modelCache = {};
 // Every model is downloaded and parsed once, then shared (preview, fight, retry)
-const loadModel = url => (modelCache[url] ||= loader.loadAsync(url).catch(() => null));
+const loadModel = url => (modelCache[url] ||= loader.loadAsync(url).then(shrinkTextures).catch(() => null));
+// The Meshy skins ship 2048px textures. The game renders at a third of the screen's resolution, where a
+// 1024px map looks identical, so halve them once at load: a quarter of the video memory and upload time.
+const MAX_TEXTURE = 1024;
+const TEXTURE_SLOTS = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+async function shrinkTextures(gltf) {
+  if (!gltf?.scene || typeof createImageBitmap !== 'function') return gltf;
+  const done = new Set();
+  const jobs = [];
+  gltf.scene.traverse(o => {
+    for (const m of [].concat(o.material || [])) {
+      for (const slot of TEXTURE_SLOTS) {
+        const tex = m[slot];
+        const img = tex?.image;
+        if (!img || done.has(img)) continue;
+        done.add(img);
+        const big = Math.max(img.width || 0, img.height || 0);
+        if (big <= MAX_TEXTURE) continue;
+        const k = MAX_TEXTURE / big;
+        jobs.push(createImageBitmap(img, {
+          resizeWidth: Math.round(img.width * k), resizeHeight: Math.round(img.height * k), resizeQuality: 'medium',
+          premultiplyAlpha: 'none', colorSpaceConversion: 'none',
+        }).then(small => {
+          tex.image = small; // textures sharing this image share its source, so they all pick it up
+          tex.needsUpdate = true;
+          img.close?.();
+        }).catch(() => { /* keep the original */ }));
+      }
+    }
+  });
+  await Promise.all(jobs);
+  return gltf;
+}
 // Show download progress so a slow connection never looks frozen
 const loadingStatus = () => {
   let loaded = 0, total = 0;
@@ -173,8 +316,14 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v1';
-const cacheOpen = (async () => { try { return await caches.open(MODEL_CACHE); } catch (e) { return null; } })();
+const MODEL_CACHE = 'dark-rooms-models-v2';
+const cacheOpen = (async () => {
+  try {
+    // Drop older versions so a replaced model is never served stale
+    for (const k of await caches.keys()) if (k.startsWith('dark-rooms-models-') && k !== MODEL_CACHE) await caches.delete(k);
+    return await caches.open(MODEL_CACHE);
+  } catch (e) { return null; }
+})();
 async function fetchCached(url) {
   const cache = await cacheOpen;
   if (!cache) return null;
@@ -221,11 +370,14 @@ loader.loadAsync = async url => {
 }
 // Witch files are fetched once a fighter is chosen, so they don't slow the first screen
 let witchFiles = null;
+let fightChosen = false; // set once the boss is picked
 const loadWitchFiles = () => (witchFiles ||= Promise.all([
   loadModel('assets/models/hollow-witch-boss.glb'),
   loadModel('assets/models/Meshy_AI_ps2_hollow_witch_staf_1114151256_texture.glb'),
   loadModel('assets/models/Meshy_AI_ps2_hollow_witch_rigged_20261114_animated_mixamo_All_animation.glb'),
 ]).then(([animSrc, staff, skin]) => {
+  // Arrived after a fight against the other boss began: skip the retarget, it would stall the fight
+  if (fightChosen) return [null, null];
   // New witch skin wearing the original witch's animations (only the clips she plays)
   if (animSrc && skin) {
     try {
@@ -255,6 +407,10 @@ if (bossSkin && bossAnimSrc) {
       'NinjaJump_Start', 'NinjaJump_Land', 'Sword_Idle', 'Spell_Simple_Shoot', 'Spell_Simple_Enter', 'OverhandThrow', 'Hit_Knockback', 'LayToIdle', 'Death01'];
     const clips = retargetClips(bossAnimSrc.scene, bossAnimSrc.animations.filter(c => wanted.includes(c.name)), bossSkin.scene);
     if (clips && clips.length) {
+      // Measure how the source rig held its own sword, so the greatsword swings along the same line
+      const srcIdle = bossAnimSrc.animations.find(c => c.name === 'Idle');
+      const tgtIdle = clips.find(c => c.name === 'Idle');
+      try { bossSkin.weaponFrame = sourceWeaponFrame(bossAnimSrc.scene, bossSkin.scene, srcIdle, tgtIdle); } catch (e) { /* aim-based grip instead */ }
       bossSkin.animations = clips;
       bossGltf = bossSkin;
     }
@@ -266,12 +422,55 @@ if (bossSkin && bossAnimSrc) {
 }
 
 const world = await createWorld();
-const arena = buildArena(scene, world, renderer);
+arena = buildArena(scene, world, renderer, 'hub', skyTex);
 const warden = new Boss(scene, world, bossGltf, bossSword, WARDEN);
+// Ymir, the Frost Giant: the game-ready model with a Meshy rig and his own Meshy clips (no retarget).
+// Clips are renamed to the roles the boss code plays, the long ones trimmed to the part that matters,
+// and the hips pinned to the rest stance: several clips step or lean the hips sideways (a metre at giant
+// scale), and the jump clip's own rise is dropped because the boss code flies the arc itself.
+const FROST_CLIPS = {
+  Idle: ['Idle'], Walk: ['Walk'], Run: ['Run'], Hit: ['Hit_Knockback'], Death: ['Death01'],
+  SwipeL: ['Frost_SwipeL', 0.2, 2.1], SwipeR: ['Frost_SwipeR'], Slam: ['Frost_Slam'], Smash: ['Frost_Smash'],
+  Roar: ['Frost_Roar', 0.7, 4.4], Leap: ['Frost_Leap', 1.3, 3.6], Throw: ['Frost_Throw', 1.7, 4.9],
+};
+let frostReady = null;
+const getFrost = () => (frostReady ||= loadModel('assets/models/ps2_frost_giant_v2_rigged.glb').then(async g => {
+  if (fightChosen || !g) return null;
+  const restHips = g.scene.getObjectByName('Hips')?.position.clone();
+  const clips = [];
+  for (const c of g.animations) {
+    const role = FROST_CLIPS[c.name];
+    if (!role) continue;
+    const [name, from, to] = role;
+    const fps = 30;
+    const clip = from !== undefined ? THREE.AnimationUtils.subclip(c, name, Math.round(from * fps), Math.round(to * fps), fps) : c;
+    clip.name = name;
+    for (const t of clip.tracks) {
+      if (!restHips || !/Hips\.position$/.test(t.name)) continue;
+      const v = t.values;
+      for (let i = 0; i < v.length; i += 3) {
+        v[i] = restHips.x;
+        v[i + 2] = restHips.z;
+        if (name === 'Frost_Leap') v[i + 1] = Math.min(v[i + 1], restHips.y);
+      }
+    }
+    clips.push(clip);
+  }
+  g.animations = clips;
+  const f = new Boss(scene, world, g, null, FROST);
+  f.setActive(false);
+  showcasePose(f);
+  await warmBoss(f);
+  return f;
+}));
 let witchReady = null;
-const getWitch = () => (witchReady ||= loadWitchFiles().then(([g, s]) => {
+const getWitch = () => (witchReady ||= loadWitchFiles().then(async ([g, s]) => {
+  if (fightChosen) return null;
   const w = new Boss(scene, world, g, s, WITCH);
   w.setActive(false);
+  // Ready her exactly as she will be shown, while she is still hidden
+  showcasePose(w);
+  await warmBoss(w);
   return w;
 }));
 startupLoading = false;
@@ -345,7 +544,7 @@ const aura = (() => {
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 3.6, 48), new THREE.MeshBasicMaterial({ color: 0xff2010, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.05;
-  const light = new THREE.PointLight(0xff3010, 60, 16, 1.8);
+  const light = new THREE.PointLight(0xff3010, 30, 16, 1.8);
   light.position.y = 2.5;
   const group = new THREE.Group();
   group.add(points, streaks, ring, light);
@@ -354,6 +553,7 @@ const aura = (() => {
   const PAL = {
     red: [0xff3a1a, 0xff2a10, 0xff2010, 0xff3010],
     purple: [0xa040ff, 0x9a30ff, 0x8a20ff, 0x9a40ff],
+    ice: [0x7ad8ff, 0x9fe6ff, 0x5ac0ff, 0xc8f2ff],
   };
   let palKey = 'red';
   return {
@@ -391,13 +591,47 @@ const aura = (() => {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
       ring.material.opacity = 0.2 + 0.25 * pulse;
       ring.scale.setScalar(1 + pulse * 0.08);
-      light.intensity = 45 + 40 * pulse + Math.random() * 10;
+      light.intensity = 22 + 18 * pulse + Math.random() * 5;
       mat.size = 0.4 + 0.1 * pulse;
     },
   };
 })();
-// Menacing stance: sword-ready idle, slight forward hunch, eyes glowing
-boss.play(boss.clips.Sword_Idle ? 'Sword_Idle' : 'Idle', { loop: true, fade: 0 });
+// Select-screen showcase. Every boss is shown the same way every time it is picked: its showcase clip
+// restarted from the first frame and applied before the boss is drawn. Morgrath's guard stance turns his
+// torso sideways, so he is angled back toward the camera: square on, the greatsword reads as held out in
+// guard; seen straight on, as a thin stick at his hip.
+const SHOWCASE = {
+  warden: { clip: 'Sword_Idle', yaw: 0.35 },
+  witch: { clip: 'Spell_Simple_Idle_Loop', yaw: 0.25 },
+  frost: { clip: 'Idle', yaw: 0 },
+};
+function showcasePose(b) {
+  const look = SHOWCASE[b.def.key] || { clip: 'Idle', yaw: 0 };
+  const clip = b.clips[look.clip] ? look.clip : b.clips[b.def.idleClip] ? b.def.idleClip : 'Idle';
+  b.yaw = look.yaw;
+  b.pose.rotation.set(0.08, 0, 0);
+  b.sync();
+  if (b.mixer) {
+    b.mixer.stopAllAction();
+    b.current = '';
+    b.currentAction = null;
+    b.play(clip, { loop: true, fade: 0 });
+    b.mixer.update(0); // the very first drawn frame is already in the stance
+  }
+  b.root.updateMatrixWorld(true);
+}
+// Upload a hidden boss's textures and compile its shaders now, so its first appearance doesn't hitch
+async function warmBoss(b) {
+  const textures = new Set();
+  b.root.traverse(o => {
+    for (const m of [].concat(o.material || [])) {
+      for (const slot of TEXTURE_SLOTS) if (m[slot]?.isTexture && m[slot].image) textures.add(m[slot]);
+    }
+  });
+  for (const tex of textures) { try { renderer.initTexture(tex); } catch (e) { /* uploads on first draw */ } }
+  try { await renderer.compileAsync(b.root, camera, scene); } catch (e) { /* compiles on first draw */ }
+}
+showcasePose(boss);
 
 async function showPreview(c) {
   const token = ++previewToken;
@@ -467,7 +701,7 @@ function prepareIdle(c) {
     if (!gltf) return null;
     if (c.animSource) {
       const src = await cachedLoad(c.animSource);
-      const srcIdle = src?.animations.find(a => a.name === 'Idle');
+      const srcIdle = src?.animations.find(a => a.name === (c.clipSwap?.Idle || 'Idle'));
       if (srcIdle) {
         try {
           const clip = retargetClips(SkeletonUtils.clone(src.scene), [srcIdle], SkeletonUtils.clone(gltf.scene), 30, refPoseFor(c, src, gltf))?.[0];
@@ -514,8 +748,27 @@ function tintModel(root, hex) {
   });
 }
 
+// Vestments (progression.js): recolour a fighter relative to its own colours. Idempotent and reversible, which
+// matters because the preview and the fight share materials.
+const keyOfClass = c => Object.keys(CLASSES).find(k => CLASSES[k] === c);
+function applyVestment(root, vest) {
+  const mul = new THREE.Color(...vest.mul);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (!m?.color) continue;
+      const base = (m.userData.vestBase ||= { color: m.color.clone(), emissive: m.emissive?.clone(), ei: m.emissiveIntensity });
+      m.color.copy(base.color).multiply(mul);
+      if (!m.emissive) continue;
+      if (vest.glow) { m.emissive.setRGB(...vest.glow); m.emissiveIntensity = 1; }
+      else { m.emissive.copy(base.emissive); m.emissiveIntensity = base.ei; }
+    }
+  });
+}
+
 let lastSelT = 0;
 let bossFocus = false, camZoom = 0;
+let showcaseFlash = 0; // brief glow on the boss that was just switched to
 const camLook = new THREE.Vector3();
 renderer.setAnimationLoop(time => {
   if (!selecting) return;
@@ -525,17 +778,18 @@ renderer.setAnimationLoop(time => {
   if (bossFocus) camZoom = Math.min(1, camZoom + dt * 0.6);
   const k = camZoom * camZoom * (3 - 2 * camZoom);
   const bp = boss.pos;
+  const big = Math.max(1, boss.def.height / 5.2); // stand further back from a bigger foe
   camera.position.set(
     THREE.MathUtils.lerp(0.4, bp.x, k),
-    THREE.MathUtils.lerp(1.6, bp.y + 2.4, k),
-    THREE.MathUtils.lerp(12.6, bp.z + 7.5, k));
+    THREE.MathUtils.lerp(1.6, bp.y + 2.4 * big, k),
+    THREE.MathUtils.lerp(12.6, bp.z + 7.5 * big, k));
   camLook.set(
     THREE.MathUtils.lerp(0.2, bp.x, k),
-    THREE.MathUtils.lerp(1.9, bp.y + 2.2, k),
+    THREE.MathUtils.lerp(1.9, bp.y + 2.2 * big, k),
     THREE.MathUtils.lerp(0, bp.z, k));
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
-  aura.setPalette(boss.def.key === 'witch' ? 'purple' : 'red');
+  aura.setPalette({ witch: 'purple', frost: 'ice' }[boss.def.key] || 'red');
   if (preview) {
     preview.obj.rotation.y += dt * 0.5;
     preview.mixer?.update(dt);
@@ -543,9 +797,11 @@ renderer.setAnimationLoop(time => {
   // Warden backdrop
   boss.mixer?.update(dt);
   boss.pose.rotation.x = 0.08 + Math.sin(time / 1000 * 1.3) * 0.02;
+  showcaseFlash = Math.max(0, showcaseFlash - dt * 3);
+  const glow = boss.def.glow;
   for (const m of boss.mats) {
-    m.emissive.setRGB(...boss.def.glow);
-    m.emissiveIntensity = 0.25 + 0.15 * Math.sin(time / 1000 * 2.2);
+    m.emissive.setRGB(glow[0], glow[1], glow[2]);
+    m.emissiveIntensity = 0.1 + 0.06 * Math.sin(time / 1000 * 2.2) + showcaseFlash * 0.6;
   }
   aura.update(dt, time / 1000);
   arena.update(1 / 60, time / 1000, false);
@@ -558,10 +814,10 @@ function renderStats(c) {
   const ranged = !!(c.light.projectile || c.heavy.summon);
   const rows = [
     ['Vitality', ehp / 140, `${c.hp} HP${c.armor ? ` · ${Math.round(c.armor * 100)}% armor` : ''}`],
-    ['Stamina', c.stamina / 125, `${Math.round(c.stamina * 1.25)}`],
+    ['Stamina', c.stamina / 125, `${c.stamina}`],
     ['Might', (c.light.dmg / c.light.cost) / 2.2, c.heavy.summon ? `${c.light.dmg} · summons` : `${c.light.dmg} / ${c.heavy.dmg}`],
     ['Speed', c.speed / 8.8, `${c.speed} m/s`],
-    ['Evasion', c.dodge.iframes / 0.45, `${c.dodge.iframes.toFixed(2)}s i-frames`],
+    ['Evasion', c.dodge.iframes / 0.28, `${c.dodge.iframes.toFixed(2)}s i-frames`],
   ];
   $('sel-story').textContent = c.story || c.desc;
   $('sel-desc').textContent = c.desc;
@@ -585,6 +841,8 @@ function renderStats(c) {
   // A few at a time keeps the connection busy without stalling any single fighter
   const worker = async () => { while (i < all.length) await buildPreview(all[i++]); };
   await Promise.all([worker(), worker(), worker()]);
+  getWitch(); // download, retarget and warm the other bosses while the player browses fighters
+  getFrost();
   startupLoading = false;
   selUi.forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -594,11 +852,56 @@ const cls = await new Promise(resolve => {
   const list = Object.values(CLASSES);
   let idx = 0;
   let done = false;
+  // Mastery and vestments for the browsed fighter: a small button on screen, details in the Progress overlay
+  const fighterMeta = () => {
+    const c = list[idx], k = keyOfClass(c);
+    const r = Prog.rankOf(profile.fighters[k]?.xp || 0);
+    $('progress-open').textContent = r ? `Progress · Rank ${Prog.ROMAN[r]}` : 'Progress';
+    buildPreview(c).then(p => { if (p) applyVestment(p.obj, Prog.equippedVestment(profile, k)); });
+    if (progressOpen()) renderProgress();
+  };
+  const equip = id => {
+    const k = keyOfClass(list[idx]);
+    if (!Prog.vestmentUnlocked(profile, k, id)) return;
+    profile.equipped[k] = id;
+    saveNow();
+    fighterMeta();
+  };
+  const cycleVestment = d => {
+    if (done) return;
+    const k = keyOfClass(list[idx]);
+    const owned = Prog.unlockedVestments(profile, k);
+    if (owned.length < 2) { toast(`Win fights to earn vestments. Next: ${Prog.VESTMENTS[1].how}`); return; }
+    const cur = owned.findIndex(v => v.id === Prog.equippedVestment(profile, k).id);
+    const next = owned[(cur + d + owned.length) % owned.length];
+    equip(next.id);
+    toast(`Vestment: ${next.name}`, 1400);
+  };
+  progressView = () => {
+    const c = list[idx], k = keyOfClass(c), f = profile.fighters[k];
+    const r = Prog.rankOf(f.xp), nextRank = Prog.RANKS[r + 1];
+    const cur = Prog.equippedVestment(profile, k).id;
+    const wins = Prog.BOSS_KEYS.filter(b => profile.bosses[b].beatenWith[k]).map(b => Prog.BOSS_SHORT[b]);
+    return {
+      title: c.name,
+      html: `<div class="pv-line">Rank ${Prog.ROMAN[r]} · ${Prog.RANKS[r].title}<span class="pv-dim">${nextRank ? `${nextRank.xp - f.xp} XP to ${nextRank.title}` : 'Max rank'}</span></div>`
+        + `<div class="pv-bar"><i style="width:${Math.round(Prog.rankProgress(f.xp) * 100)}%"></i></div>`
+        + `<div class="pv-line pv-dim">${f.wins} wins · ${f.losses} deaths · ${wins.length ? `felled ${wins.join(', ')}` : 'no foe felled yet'}</div>`
+        + `<div class="pv-head">Vestments</div><div class="pv-grid">`
+        + Prog.VESTMENTS.map(v => {
+          const own = Prog.vestmentUnlocked(profile, k, v.id);
+          const sw = `rgb(${v.mul.map(x => Math.round(Math.min(1, x * 0.62) * 255)).join(',')})`;
+          return `<button class="pv-item${own ? '' : ' locked'}${v.id === cur ? ' on' : ''}" data-vest="${v.id}" title="${v.how}"><i style="background:${sw}"></i>${v.name}<small>${own ? (v.id === cur ? 'Worn' : 'Wear') : v.how}</small></button>`;
+        }).join('') + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S on this screen</div>',
+      bind: body => body.querySelectorAll('[data-vest]').forEach(b => { b.onclick = () => equip(b.dataset.vest); }),
+    };
+  };
   const update = () => {
     $('sel-name').textContent = list[idx].name;
     $('sel-count').textContent = `${idx + 1} / ${list.length}`;
     renderStats(list[idx]);
     showPreview(list[idx]);
+    fighterMeta();
   };
   const step = d => { if (done) return; idx = (idx + d + list.length) % list.length; update(); };
   const confirm = () => {
@@ -607,18 +910,22 @@ const cls = await new Promise(resolve => {
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
     preloadStopped = true; // give the chosen fighter all the bandwidth
-    getWitch(); // start fetching the second boss while the player browses foes
+    getWitch(); // start fetching the other bosses while the player browses foes
+    getFrost();
     window.removeEventListener('keydown', onKey);
     resolve(list[idx]);
   };
   const onKey = e => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') step(-1);
     if (e.code === 'ArrowRight' || e.code === 'KeyD') step(1);
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') cycleVestment(-1);
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') cycleVestment(1);
     if (e.code === 'Enter' || e.code === 'Space') confirm();
   };
   $('sel-prev').onclick = () => step(-1);
   $('sel-next').onclick = () => step(1);
   $('sel-go').onclick = confirm;
+  $('progress-open').classList.remove('hidden');
   window.addEventListener('keydown', onKey);
   $('loading').textContent = '';
   update();
@@ -631,12 +938,47 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost() };
 bossFocus = true;
+let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
   let bossToken = 0;
+  const bossMeta = () => {
+    const key = BOSSES[idx].key;
+    depth = Math.min(profile.lastDepth[key] || 0, Prog.maxDepthFor(profile, key));
+    $('progress-open').textContent = depth ? `Progress · Depth ${Prog.ROMAN[depth]}` : 'Progress';
+    if (progressOpen()) renderProgress();
+  };
+  const pickDepth = d => {
+    const key = BOSSES[idx].key;
+    if (d > Prog.maxDepthFor(profile, key)) return;
+    profile.lastDepth[key] = d;
+    bossMeta();
+  };
+  progressView = () => {
+    const def = BOSSES[idx], key = def.key, b = profile.bosses[key], max = Prog.maxDepthFor(profile, key);
+    const rec = b.vows.felled
+      ? `Best ${Prog.formatTime(b.bestTime)} · ${b.wins} ${b.wins === 1 ? 'win' : 'wins'} · ${b.deaths} ${b.deaths === 1 ? 'death' : 'deaths'}`
+      : b.deaths ? `Never felled · ${b.deaths} deaths · best ${Math.round(b.bestDmg * 100)}% of his health` : 'Never faced';
+    return {
+      title: def.short,
+      html: `<div class="pv-line pv-dim">${rec}</div><div class="pv-head">Depth</div><div class="pv-list">`
+        + Prog.DEPTHS.map(d => `<button class="pv-row${d.n > max ? ' locked' : ''}${d.n === depth ? ' on' : ''}" data-depth="${d.n}"><b>${Prog.ROMAN[d.n]}</b> ${d.name}<small>${d.n > max ? (d.n === 1 ? `Defeat ${def.short} to unlock` : `Clear Depth ${Prog.ROMAN[d.n - 1]} to unlock`) : d.desc}</small></button>`).join('')
+        + `</div><div class="pv-head">Vows ${Prog.vowCount(profile, key)}/${Prog.VOWS.length}</div><div class="pv-vows">`
+        + Prog.VOWS.map(v => `<div class="${b.vows[v.id] ? 'done' : ''}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}<small>${v.desc}${v.id === 'swift' ? ` (${Prog.formatTime(Prog.PAR[key])})` : ''}</small></div>`).join('')
+        + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S picks the depth on this screen</div>',
+      bind: body => body.querySelectorAll('[data-depth]').forEach(el => { el.onclick = () => pickDepth(+el.dataset.depth); }),
+    };
+  };
+  const cycleDepth = dlt => {
+    if (done) return;
+    const key = BOSSES[idx].key, max = Prog.maxDepthFor(profile, key);
+    if (max === 0) { toast(`Defeat ${BOSSES[idx].short} to unlock Depth I.`); return; }
+    pickDepth(((profile.lastDepth[key] || 0) + dlt + max + 1) % (max + 1));
+    toast(`Depth ${Prog.ROMAN[depth]} · ${Prog.DEPTHS[depth].name}`, 1400);
+  };
   $('sel-panel').classList.add('hidden');
   document.querySelector('.sel-label').textContent = 'Choose Your Foe';
   ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.remove('hidden'));
@@ -646,7 +988,9 @@ await new Promise(resolve => {
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
     $('sel-count').textContent = `${idx + 1} / ${BOSSES.length}`;
-    $('sel-story').textContent = `${def.story} — ${def.style}`;
+    $('sel-story').textContent = `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
+    bossMeta();
+    arena.setMood(def.key); // the hub leans toward this foe's arena
     $('sel-go').disabled = true;
     const spinner = setTimeout(() => $('sel-loading').classList.remove('hidden'), 120);
     const next = await bossObjs[def.key];
@@ -654,12 +998,13 @@ await new Promise(resolve => {
     if (token !== bossToken) return;
     $('sel-loading').classList.add('hidden');
     $('sel-go').disabled = false;
-    if (next !== boss) {
+    if (next && next !== boss) {
       for (const m of boss.mats) m.emissiveIntensity = 0;
       boss.setActive(false);
       boss = next;
+      showcasePose(boss);
       boss.setActive(true);
-      boss.play(boss.def.idleClip && boss.clips[boss.def.idleClip] ? boss.def.idleClip : 'Idle', { loop: true, fade: 0 });
+      showcaseFlash = 1;
     }
   };
   const step = d => { if (done) return; idx = (idx + d + BOSSES.length) % BOSSES.length; update(); };
@@ -670,12 +1015,17 @@ await new Promise(resolve => {
     document.querySelector('.sel-hint').classList.add('hidden');
     $('sel-name').textContent = `${cls.name} vs ${BOSSES[idx].short}`;
     $('loading').textContent = `Summoning the ${cls.name}...`;
+    $('progress-open').classList.add('hidden');
+    $('progress').classList.add('hidden');
+    saveNow(); // remembers the depth chosen
     window.removeEventListener('keydown', onKey);
     resolve();
   };
   const onKey = e => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') step(-1);
     if (e.code === 'ArrowRight' || e.code === 'KeyD') step(1);
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') cycleDepth(1);
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') cycleDepth(-1);
     if (e.code === 'Enter' || e.code === 'Space') confirm();
   };
   $('sel-prev').onclick = () => step(-1);
@@ -685,14 +1035,32 @@ await new Promise(resolve => {
   setTimeout(() => window.addEventListener('keydown', onKey), 150);
   update();
 });
-$('boss-name').textContent = boss.def.name;
+// The boss that was not picked is never drawn again: keep it out of the pre-fight texture upload
+fightChosen = true;
+const depthMods = () => Prog.DEPTHS[depth];
+function applyDepth() {
+  boss.setDepth(depthMods());
+  boss.maxHp = Math.round(boss.def.hp * depthMods().hpMul);
+  boss.hp = boss.maxHp;
+  const tag = depth ? ` · Depth ${Prog.ROMAN[depth]}` : '';
+  $('boss-name').textContent = boss.def.name + tag;
+}
+applyDepth();
+if (boss !== warden) warden.root.userData.inactiveBoss = true;
+for (const pending of [getWitch(), getFrost()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+$('boss-name').textContent = boss.def.name + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = `${boss.def.name} has fallen.`;
 
-// Remove backdrop effects before the fight
+// Remove backdrop effects before the fight, and swap the hub for this boss's own arena
+arena.dispose();
+arena = buildArena(scene, world, renderer, boss.def.arena, skyTex);
 scene.remove(previewLight);
 scene.remove(aura.group);
 boss.pose.rotation.x = 0;
 for (const m of boss.mats) m.emissiveIntensity = 0;
+boss.yaw = boss.prevYaw = 0;
+boss.sync();
+boss.play(boss.def.hover ? boss.hoverClip() : boss.def.idleClip && boss.clips[boss.def.idleClip] ? boss.def.idleClip : 'Idle', { loop: true, fade: 0.4 });
 
 const [heroGltf, swordGltf, ballGltf] = await Promise.all([
   loadModel(cls.model),
@@ -713,9 +1081,18 @@ if (cls.animSource && heroGltf) {
     const src = await loadModel(cls.animSource);
     const wanted = ['Idle', 'Run', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll',
       'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack', 'Consume', 'Hit_Chest', 'Death01',
-      ...(cls.light?.clips || []), ...(cls.heavy?.clips || []), ...(cls.ult?.clip ? [cls.ult.clip] : [])];
+      ...(cls.light?.clips || []), ...(cls.heavy?.clips || []), ...(cls.ult?.clip ? [cls.ult.clip] : []),
+      ...Object.values(cls.clipSwap || {})];
     const srcClips = src.animations.filter(c => wanted.includes(c.name));
     const clips = retargetClips(src.scene, srcClips, heroGltf.scene, 30, refPoseFor(cls, src, heroGltf));
+    // clipSwap: play another borrowed clip in a role (e.g. the werewolf's hunched idle as his Idle)
+    for (const [role, from] of Object.entries(cls.clipSwap || {})) {
+      const clip = clips?.find(c => c.name === from);
+      if (!clip) continue;
+      const replaced = clips.findIndex(c => c.name === role);
+      if (replaced >= 0) clips.splice(replaced, 1);
+      clip.name = role;
+    }
     if (clips && clips.length) {
       heroGltf.animations = clips;
       borrowedClips = true;
@@ -780,6 +1157,7 @@ for (const clip of heroGltf?.animations || []) {
 }
 
 const SPAWN = [0, 0.2, 14];
+let combatCameraDistance = 5.5 * Math.max(0.8, cls.height / 1.8);
 const player = await world.addPlayer({
   camera,
   canvas: renderer.domElement,
@@ -787,17 +1165,21 @@ const player = await world.addPlayer({
   feet: SPAWN,
   height: cls.height,
   view: 'third',
-  distance: 5.5 * Math.max(0.8, cls.height / 1.8),
+  controlMode: 'pointer',
+  sensitivity: 0.0025,
+  distance: combatCameraDistance,
   speed: cls.speed,
   runSpeed: cls.speed,
   jumpSpeed: 6.5,
-  onAttack: () => tryAttack('light'),
+  onAttack: () => requestAction('light'),
 });
 selecting = false;
 scene.add(player.root);
 player.root.traverse(o => {
   if (o.isMesh) o.castShadow = true;
 });
+// The equipped vestment (before the weapon is attached, so only the body is recoloured)
+applyVestment(player.visual, Prog.equippedVestment(profile, keyOfClass(cls)));
 const heroModel = player.visual.children[0] || null;
 const heroBasePos = heroModel ? heroModel.position.clone() : new THREE.Vector3();
 const heroBaseScale = heroModel ? heroModel.scale.clone() : new THREE.Vector3(1, 1, 1);
@@ -833,6 +1215,9 @@ const heroClips = {};
 (heroGltf?.animations || []).forEach(c => {
   clipDur[c.name] = c.duration;
   heroClips[c.name] = c;
+  // Bind the clip to the skeleton now: the first clipAction() for a clip resolves every bone track,
+  // which otherwise lands on the frame of the first roll, swing or flask
+  try { player.mixer?.clipAction(c); } catch (e) { /* bound on first use instead */ }
 });
 // Resolve a clip name, accepting left-handed "_L" variants some rigs ship with
 function resolveClip(name) {
@@ -856,16 +1241,25 @@ trail.position.set(0, 1.1, 0.3);
 trail.rotation.y = Math.PI / 2;
 player.visual.add(trail);
 
-// Sparks
-const sparkGeo = new THREE.SphereGeometry(0.06, 4, 3);
-const sparkMat = new THREE.MeshBasicMaterial({ color: 0xcfe4ff, blending: THREE.AdditiveBlending, transparent: true });
-let sparks = [];
+// Sparks: every spark on screen is one instance of a single mesh (one draw call, nothing allocated per
+// spark). They used to be a mesh each, added to and removed from the scene on every hit.
+const SPARK_MAX = 384;
+const sparkMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.06, 4, 3),
+  new THREE.MeshBasicMaterial({ color: 0xcfe4ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), SPARK_MAX);
+sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+sparkMesh.frustumCulled = false;
+sparkMesh.count = 0;
+scene.add(sparkMesh);
+const sparkPos = new Float32Array(SPARK_MAX * 3);
+const sparkVel = new Float32Array(SPARK_MAX * 3);
+const sparkLife = new Float32Array(SPARK_MAX);
+let sparkN = 0;
 function spawnSparks(at, count) {
-  for (let i = 0; i < count; i++) {
-    const m = new THREE.Mesh(sparkGeo, sparkMat);
-    m.position.copy(at);
-    scene.add(m);
-    sparks.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 9, Math.random() * 7, (Math.random() - 0.5) * 9), life: 0.5 + Math.random() * 0.3 });
+  for (let i = 0; i < count && sparkN < SPARK_MAX; i++) {
+    const k = sparkN * 3;
+    sparkPos[k] = at.x; sparkPos[k + 1] = at.y; sparkPos[k + 2] = at.z;
+    sparkVel[k] = (Math.random() - 0.5) * 9; sparkVel[k + 1] = Math.random() * 7; sparkVel[k + 2] = (Math.random() - 0.5) * 9;
+    sparkLife[sparkN++] = 0.5 + Math.random() * 0.3;
   }
 }
 
@@ -875,41 +1269,36 @@ const ATTACKS = {
   heavy: { dur: 1.0, hitAt: 0.58, ...cls.heavy },
 };
 const MAX_HP = cls.hp;
-const MAX_ST = Math.round(cls.stamina * 1.25);
+const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
+const maxFlasks = () => Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks);
 let running = false;
 let ended = false;
 let hp = MAX_HP;
-let stamina = MAX_ST;
-let staminaDelay = 0;
-// Stamina: actions cost less than before; running dry leaves you exhausted until the bar refills
-const ST_COST_MUL = 0.75;
-const ST_REGEN = 38;        // per second once you stop acting
-const ST_REGEN_DELAY = 0.6; // pause after an action before it refills
-const ST_EXHAUST_DELAY = 1.0;
-const ST_RECOVER = 0.5;     // exhausted until back to 50%
-let exhausted = false;
-function spendStamina(n) {
-  stamina = Math.max(0, stamina - n);
-  staminaDelay = ST_REGEN_DELAY;
-  if (stamina <= 0) {
-    exhausted = true;
-    staminaDelay = ST_EXHAUST_DELAY;
-  }
+const staminaPool = new StaminaPool(MAX_ST);
+let staminaFailT = 0;
+function actionCost(cost) { return cost * (buff.frenzy > 0 ? STAMINA.frenzyCost : 1); }
+function spendStamina(cost) {
+  const paid = staminaPool.spend(actionCost(cost));
+  if (!paid) staminaFailT = 0.25;
+  return paid;
 }
-let flasks = MAX_FLASKS;
+let flasks = maxFlasks();
+// What this attempt did, for vows and the results card
+const fight = { t0: 0, hits: 0, hitsP2: 0, flasks: 0, ult: false };
 let revived = false;
 let projectiles = [];
 let attack = null;
-let buffered = null;
+const actionBuffer = new ActionBuffer();
 let lightChain = 0;
 let dodgeT = 0;
+let dodgeRewarded = false;
 const DODGE_TIME = cls.dodge.time;
 const DODGE_SPEED = cls.dodge.speed;
 const SPEED = cls.speed;
 const dodgeDir = new THREE.Vector3();
 let lockedOn = false;
-let lastDodgePress = -1;
+let hurtT = 0;
 let iframes = 0;
 let healT = 0;
 let healed = false;
@@ -920,17 +1309,16 @@ let gameTime = 0;
 const keys = {};
 
 function tryAttack(kind) {
-  if (!running || ended || !player.active) return;
-  if (dodgeT > 0 || healT > 0) return;
-  if (attack && attack.t < attack.dur * 0.6) {
-    buffered = kind;
-    return;
-  }
+  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0) return false;
+  if (dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'attack')) return false;
   const cfg = ATTACKS[kind];
-  if (exhausted || stamina <= 0) return;
-  spendStamina(cfg.cost * ST_COST_MUL);
+  if (!cfg) return false;
+  if (cfg.roll && gameTime < rollReadyAt) return false; // the boulder charge is on cooldown
+  if (!spendStamina(cfg.cost)) return false;
+  const aim = attackDirection();
   lightChain = kind === 'light' ? lightChain + 1 : 0;
-  attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1 };
+  attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
+  attack.swung = !!(cfg.lunge || cfg.roll || cfg.summon); // these sound from the first frame
   let clip;
   if (kind === 'light') {
     const list = cfg.clips;
@@ -946,6 +1334,10 @@ function tryAttack(kind) {
   const spd = cls.atkSpeed || 1;
   attack.dur /= spd;
   attack.hitAt /= spd;
+  if (cfg.minDuration && attack.dur < cfg.minDuration) {
+    attack.hitAt *= cfg.minDuration / attack.dur;
+    attack.dur = cfg.minDuration;
+  }
   player.setMoveSpeed(1.2, 1.2);
   if (cfg.roll) {
     const r = cfg.roll;
@@ -953,17 +1345,18 @@ function tryAttack(kind) {
     attack.hitAt = Infinity; // damage is dealt on contact while rolling
     attack.spin = 0;
     attack.sparkT = 0;
-    const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
-    attack.rollDir = boss.alive && toBoss.lengthSq() > 0.01 ? toBoss.normalize() : aimDirection();
-    iframes = Math.max(iframes, 0.35);
+    attack.rollDir = aim.dir.clone();
+    attack.rollSteer = aim.onBoss; // only curves toward him if launched at him
+    rollReadyAt = gameTime + (r.cooldown || 0);
+    iframes = Math.max(iframes, 0.25);
     if (ballFormK > 0.8) { attack.t = r.tuck; attack.spin = ballSpin; } // already a boulder: launch straight away
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), 10);
   }
   if (cfg.lunge) {
-    attack.lungeDir = aimDirection();
+    attack.lungeDir = aim.dir.clone();
     attack.lungeTime = cfg.lungeTime || 0.28;
-    attack.homing = !!cfg.homing;
-    if (cfg.homing && boss.alive) {
+    attack.homing = !!cfg.homing && aim.onBoss; // the pounce homes only when launched at him
+    if (attack.homing && boss.alive) {
       const tb = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
       const d = tb.length();
       if (d > 0.1 && d < 14) {
@@ -975,6 +1368,12 @@ function tryAttack(kind) {
     player.setMoveSpeed(cfg.lunge, cfg.lunge);
     if (kind === 'heavy') iframes = Math.max(iframes, 0.25); // quick light darts (Fairy) aren't invincible
   }
+  // Commit the body to the attack: casts face their aim, lunges their (possibly homing) line, swings the aim
+  if (!attack.rollDir) {
+    attack.faceDir = attack.lungeDir || (cfg.projectile || cfg.summon ? aimDirection() : aim.dir);
+    faceAttack(attack.faceDir);
+  }
+  if (attack.swung) attackSound(attack);
   if (clip) {
     releaseAttackClip();
     const action = playAction(clip, 1, attack.dur);
@@ -984,7 +1383,10 @@ function tryAttack(kind) {
       attackClip = { action, attack, name: clip };
     }
   }
+  return true;
 }
+
+let rollReadyAt = 0; // Golem: game time when the boulder charge is ready again
 
 // ---------- Necromancer thralls ----------
 let minions = [];
@@ -1005,7 +1407,10 @@ function summonMinions(s) {
   showBanner('Rise, Thralls');
 }
 
-function makeMinion(s, pos) {
+// Thrall bodies are built once, before the fight, and reused: cloning a skinned model and compiling its
+// shader at the moment of a summon was a visible hitch (five at once for the ultimate).
+const minionIdle = [];
+function buildMinionRig(s) {
   const group = new THREE.Group();
   let mixer = null;
   const clips = {};
@@ -1014,6 +1419,8 @@ function makeMinion(s, pos) {
     group.add(fitModel(inst, { height: s.height }));
     mixer = new THREE.AnimationMixer(inst);
     minionGltf.animations.forEach(c => { clips[c.name] = c; });
+    // Bind the clips a thrall plays now: the first clipAction() for a clip resolves every bone track
+    for (const name of ['Run', 'Idle', 'Sword_Regular_A', 'Sword_Regular_B', 'Death01']) if (clips[name]) mixer.clipAction(clips[name]);
   } else {
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.6, 4, 8), new THREE.MeshStandardMaterial({ color: 0xcfd8c0 }));
     body.position.y = 0.6;
@@ -1027,9 +1434,33 @@ function makeMinion(s, pos) {
       if (o.material.emissive) { o.material.emissive.setHex(0x30ffb0); o.material.emissiveIntensity = 0.35; }
     }
   });
-  group.position.set(pos.x, -1.2, pos.z);
+  group.visible = false;
   scene.add(group);
-  return { group, mixer, clips, pos, cfg: s, life: s.life, cd: 0.6, t: 0, pending: -1, dying: false, cur: '', curA: null };
+  return { group, mixer, clips };
+}
+if (cls.heavy?.summon) {
+  const most = Math.max(cls.heavy.summon.max || 0, cls.ult?.type === 'legion' ? 5 : 0) + cls.heavy.summon.count + 1;
+  for (let i = 0; i < most; i++) minionIdle.push(buildMinionRig(cls.heavy.summon));
+}
+function takeMinionRig(s) {
+  if (minionIdle.length) return minionIdle.pop();
+  // Replacing a capped army can overlap with its death fades. Reuse a fading body rather than
+  // cloning and binding another skeleton in the middle of an ultimate.
+  const fading = minions.findIndex(m => m.dying);
+  if (fading >= 0) return minions.splice(fading, 1)[0].rig;
+  return buildMinionRig(s);
+}
+function makeMinion(s, pos) {
+  const rig = takeMinionRig(s);
+  rig.mixer?.stopAllAction(); // back to the bind pose, like a fresh copy
+  rig.group.position.set(pos.x, -1.2, pos.z);
+  rig.group.rotation.set(0, 0, 0);
+  rig.group.visible = true;
+  return { rig, group: rig.group, mixer: rig.mixer, clips: rig.clips, pos, cfg: s, life: s.life, cd: 0.6, t: 0, pending: -1, dying: false, cur: '', curA: null };
+}
+function retireMinion(m) {
+  m.group.visible = false;
+  minionIdle.push(m.rig);
 }
 
 function playMinion(m, name, loop) {
@@ -1089,8 +1520,8 @@ function updateMinions(dt) {
     if (m.pending >= 0) {
       m.pending -= dt;
       if (m.pending < 0 && dist < 3.2 && boss.alive) {
-        boss.takeDamage(m.cfg.dmg, m.cfg.poise);
-        addUltCharge(0.5); // thrall blows count as half a hit
+        const dealt = boss.takeDamage(m.cfg.dmg, m.cfg.poise, false);
+        if (!m.cfg.ultimate) earnUltimate('damage', dealt);
         hp = Math.min(MAX_HP, hp + m.cfg.heal);
         spawnSparks(new THREE.Vector3(m.pos.x + dx * 0.4, 1.4, m.pos.z + dz * 0.4), 3);
         if (!boss.alive) endGame(true);
@@ -1099,77 +1530,150 @@ function updateMinions(dt) {
     m.group.position.x = m.pos.x;
     m.group.position.z = m.pos.z;
   }
-  minions = minions.filter(m => {
-    if (m.dying && m.t > 2) {
-      scene.remove(m.group);
-      return false;
-    }
-    return true;
-  });
+  let keep = 0;
+  for (const m of minions) {
+    if (m.dying && m.t > 2) retireMinion(m);
+    else minions[keep++] = m;
+  }
+  minions.length = keep;
 }
 
-// Direction toward the boss when locked or roughly facing it, else camera forward
-function aimDirection() {
+// Ground attacks commit to camera yaw. Only explicit lock-on selects the boss.
+function attackDirection() {
   const f = new THREE.Vector3();
   camera.getWorldDirection(f);
   f.y = 0;
   f.normalize();
-  const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
-  const d = toBoss.length();
-  toBoss.normalize();
-  if (lockedOn || (d < 30 && f.dot(toBoss) > 0.5)) return toBoss;
+  if (lockedOn && boss.alive) {
+    const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
+    const d = toBoss.length();
+    if (d > 0.01) {
+      toBoss.multiplyScalar(1 / d);
+      return { dir: toBoss, onBoss: true };
+    }
+  }
+  return { dir: f, onBoss: false };
+}
+// Turn the fighter to face an attack's direction (held for the whole attack; see updatePlayer)
+function faceAttack(dir) {
+  if (dir && dir.lengthSq() > 1e-6) player.body.faceDirection([dir.x, 0, dir.z]);
+}
+
+// Free casts follow camera yaw and pitch; locked casts aim at the boss's torso.
+function aimDirection() {
+  const f = new THREE.Vector3();
+  camera.getWorldDirection(f);
+  if (lockedOn && boss.alive) {
+    const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, boss.pos.y + 2.6 - (player.position.y + 1.3 * hs), boss.pos.z - player.position.z);
+    if (toBoss.lengthSq() > 1e-6) return toBoss.normalize();
+  }
   return f;
 }
 
 // ---------- Projectiles (mage / necromancer) ----------
 const projGeo = new THREE.SphereGeometry(1, 10, 8);
+const projPool = [];
+// Idle pooled effect meshes wait under this hidden group, so the warm-up before a fight compiles their shaders
+const fxPark = new THREE.Group();
+fxPark.visible = false;
+scene.add(fxPark);
+function projMesh(color) {
+  const mesh = projPool.pop() || new THREE.Mesh(projGeo,
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+  mesh.material.color.setHex(color);
+  mesh.rotation.set(0, 0, 0);
+  scene.add(mesh);
+  return mesh;
+}
+// Projectile glow. Each projectile used to carry its own light, but every change in the number of lights
+// makes three.js recompile all lit shaders (a visible freeze on each cast). Two lights that always exist
+// follow the newest projectiles instead, and sit at zero intensity when there are none.
+const castLights = [];
+if (cls.light?.projectile || cls.heavy?.projectile) {
+  for (let i = 0; i < 2; i++) {
+    const light = new THREE.PointLight(0xffffff, 0, 6, 2);
+    scene.add(light);
+    castLights.push(light);
+  }
+}
+const UP = new THREE.Vector3(0, 1, 0);
 function castProjectiles(a) {
   const p = a.projectile;
-  const base = aimDirection();
+  const base = a.faceDir || aimDirection();
   for (let i = 0; i < p.count; i++) {
     const spread = p.count > 1 ? (i - (p.count - 1) / 2) * 0.5 : 0;
-    const dir = base.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread);
-    const mat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-    const mesh = new THREE.Mesh(projGeo, mat);
+    const dir = base.clone().applyAxisAngle(UP, spread);
+    const mesh = projMesh(p.color);
     mesh.scale.setScalar(p.size);
-    const light = new THREE.PointLight(p.color, 6, 6, 2);
-    mesh.add(light);
-    mesh.position.set(player.position.x + dir.x * 0.8, player.position.y + 1.3 * hs, player.position.z + dir.z * 0.8);
-    scene.add(mesh);
-    if (p.dust) mesh.visible = i === 0;
-    projectiles.push({ mesh, vel: dir.multiplyScalar(p.speed).setY(p.dust ? 3 : 1.5), speed: p.speed, homing: p.homing, dmg: a.dmg, poise: a.poise, life: 3.5, kind: a.kind, delay: i * 0.08, fx: p });
+    const pos = new THREE.Vector3(player.position.x + dir.x * 0.8, player.position.y + 1.3 * hs, player.position.z + dir.z * 0.8);
+    mesh.position.copy(pos);
+    mesh.visible = p.dust ? i === 0 : true;
+    projectiles.push({ mesh, pos, prev: pos.clone(), vel: dir.multiplyScalar(p.speed), speed: p.speed, homing: a.targetLocked && lockedOn ? p.homing : 0, dmg: a.dmg, poise: a.poise, life: 3.5, kind: a.kind, delay: i * 0.08, fx: p });
   }
   if (p.dust) emitGlitter(new THREE.Vector3(player.position.x + base.x, player.position.y + 1.3 * hs, player.position.z + base.z), p.dust, 14, 3);
 }
 
 // ---------- Glitter: tiny drifting sparkles (fairy pixie dust) ----------
-const glitterGeo = new THREE.OctahedronGeometry(1, 0);
-const glitterMats = {};
-const glitterMat = c => (glitterMats[c] ||= new THREE.MeshBasicMaterial({ color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-let glitter = [];
+// Like the sparks, all glitter is one instanced mesh (it used to be up to 600 separate meshes and draw calls)
+const GLITTER_MAX = 600;
+const glitterMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), GLITTER_MAX);
+glitterMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+glitterMesh.setColorAt(0, new THREE.Color(0xffffff)); // creates the per-instance colour buffer
+glitterMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+glitterMesh.frustumCulled = false;
+glitterMesh.count = 0;
+scene.add(glitterMesh);
+const glitPos = new Float32Array(GLITTER_MAX * 3);
+const glitVel = new Float32Array(GLITTER_MAX * 3);
+const glitCol = new Float32Array(GLITTER_MAX * 3);
+const glitT = new Float32Array(GLITTER_MAX);
+const glitLife = new Float32Array(GLITTER_MAX);
+const glitSize = new Float32Array(GLITTER_MAX);
+let glitterN = 0;
+const glitterColors = {};
 function emitGlitter(pos, colors, n, spd = 1.5) {
-  for (let i = 0; i < n && glitter.length < 600; i++) {
-    const m = new THREE.Mesh(glitterGeo, glitterMat(colors[(Math.random() * colors.length) | 0]));
-    m.position.copy(pos);
-    const s = 0.04 + Math.random() * 0.07;
-    m.scale.setScalar(s);
-    scene.add(m);
-    glitter.push({ m, s, t: 0, life: 0.5 + Math.random() * 0.7,
-      v: new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 2, (Math.random() - 0.5) * 2).multiplyScalar(spd) });
+  for (let i = 0; i < n && glitterN < GLITTER_MAX; i++) {
+    const hex = colors[(Math.random() * colors.length) | 0];
+    const c = (glitterColors[hex] ||= new THREE.Color(hex));
+    const k = glitterN * 3;
+    glitPos[k] = pos.x; glitPos[k + 1] = pos.y; glitPos[k + 2] = pos.z;
+    glitVel[k] = (Math.random() - 0.5) * 2 * spd; glitVel[k + 1] = (Math.random() - 0.3) * 2 * spd; glitVel[k + 2] = (Math.random() - 0.5) * 2 * spd;
+    glitCol[k] = c.r; glitCol[k + 1] = c.g; glitCol[k + 2] = c.b;
+    glitT[glitterN] = 0;
+    glitLife[glitterN] = 0.5 + Math.random() * 0.7;
+    glitSize[glitterN++] = 0.04 + Math.random() * 0.07;
   }
 }
 function updateGlitter(dt) {
-  glitter = glitter.filter(g => {
-    g.t += dt;
-    if (g.t >= g.life) { scene.remove(g.m); return false; }
-    g.v.y -= 1.2 * dt;
-    g.v.multiplyScalar(1 - 1.5 * dt);
-    g.m.position.addScaledVector(g.v, dt);
-    g.m.rotation.y += dt * 9;
-    const k = g.t / g.life;
-    g.m.scale.setScalar(g.s * (1 - k) * (0.6 + 0.4 * Math.sin(g.t * 30)));
-    return true;
-  });
+  if (!glitterN) { glitterMesh.count = 0; return; }
+  const m = glitterMesh.instanceMatrix.array;
+  const col = glitterMesh.instanceColor.array;
+  const drag = 1 - 1.5 * dt;
+  let n = 0;
+  for (let i = 0; i < glitterN; i++) {
+    const t = glitT[i] + dt;
+    if (t >= glitLife[i]) continue;
+    const a = i * 3, b = n * 3, o = n * 16;
+    const vx = glitVel[a] * drag, vy = (glitVel[a + 1] - 1.2 * dt) * drag, vz = glitVel[a + 2] * drag;
+    const x = glitPos[a] + vx * dt, y = glitPos[a + 1] + vy * dt, z = glitPos[a + 2] + vz * dt;
+    glitVel[b] = vx; glitVel[b + 1] = vy; glitVel[b + 2] = vz;
+    glitPos[b] = x; glitPos[b + 1] = y; glitPos[b + 2] = z;
+    col[b] = glitCol[b] = glitCol[a]; col[b + 1] = glitCol[b + 1] = glitCol[a + 1]; col[b + 2] = glitCol[b + 2] = glitCol[a + 2];
+    glitT[n] = t; glitLife[n] = glitLife[i]; glitSize[n] = glitSize[i];
+    // spin about the vertical axis, twinkle, and shrink over its life
+    const size = glitSize[n] * (1 - t / glitLife[n]) * (0.6 + 0.4 * Math.sin(t * 30));
+    const cs = Math.cos(t * 9) * size, sn = Math.sin(t * 9) * size;
+    m[o] = cs; m[o + 1] = 0; m[o + 2] = -sn; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = size; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = sn; m[o + 9] = 0; m[o + 10] = cs; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    n++;
+  }
+  glitterN = n;
+  glitterMesh.count = n;
+  glitterMesh.instanceMatrix.needsUpdate = true;
+  glitterMesh.instanceColor.needsUpdate = true;
 }
 function bloomBurst(pos, fx) {
   const b = fx.bloom;
@@ -1177,7 +1681,7 @@ function bloomBurst(pos, fx) {
   groundRing(new THREE.Vector3(pos.x, 0, pos.z), b.radius, fx.color, 0.6);
   // Blossom petals: a flat flower of light that opens and fades
   for (let i = 0; i < 6; i++) {
-    const petal = new THREE.Mesh(new THREE.CircleGeometry(1, 16), glowMat(fx.dust[i % fx.dust.length], 0.8));
+    const petal = fxMesh('petal', fx.dust[i % fx.dust.length], 0.8);
     petal.position.copy(pos);
     const ang = (i / 6) * Math.PI * 2;
     petal.rotation.set(-Math.PI / 2 + 0.5 * Math.cos(ang), 0, ang);
@@ -1192,41 +1696,63 @@ function bloomBurst(pos, fx) {
   shakeAmt = Math.max(shakeAmt, 0.3);
 }
 
+const _projTarget = new THREE.Vector3();
+const _projWant = new THREE.Vector3();
 function updateProjectiles(dt) {
-  const target = new THREE.Vector3(boss.pos.x, boss.pos.y + 2.6, boss.pos.z);
+  const target = _projTarget.set(boss.pos.x, boss.pos.y + 2.6, boss.pos.z);
   for (const pr of projectiles) {
+    pr.prev.copy(pr.pos);
     pr.life -= dt;
+    if (!lockedOn) pr.homing = 0;
     if (pr.delay > 0) {
       pr.delay -= dt;
       continue;
     }
     pr.mesh.visible = true;
     if (pr.fx?.dust) {
-      emitGlitter(pr.mesh.position, pr.fx.dust, pr.fx.bloom ? 3 : 1, 0.6);
+      emitGlitter(pr.pos, pr.fx.dust, pr.fx.bloom ? 3 : 1, 0.6);
       pr.mesh.scale.setScalar(pr.fx.size * (1 + 0.25 * Math.sin(pr.life * 40)));
     }
-    if (boss.alive && pr.homing) {
-      const want = target.clone().sub(pr.mesh.position).normalize().multiplyScalar(pr.speed);
+    if (lockedOn && boss.alive && pr.homing) {
+      const want = _projWant.copy(target).sub(pr.pos).normalize().multiplyScalar(pr.speed);
       pr.vel.lerp(want, Math.min(1, pr.homing * dt));
     }
-    pr.mesh.position.addScaledVector(pr.vel, dt);
+    pr.pos.addScaledVector(pr.vel, dt);
     pr.mesh.rotation.y += dt * 8;
-    if (boss.alive && pr.mesh.position.distanceTo(target) < 2.0) {
+    if (boss.alive && pr.pos.distanceTo(target) < 2.0) {
       pr.life = 0;
-      // Multi-shot volleys (fairy dust) share one hit's worth of ultimate charge
-      applyBossDamage(pr.dmg, pr.poise, pr.kind, pr.mesh.position.clone(), false, 1 / (pr.fx?.count || 1));
-      if (pr.fx?.bloom) bloomBurst(pr.mesh.position.clone(), pr.fx);
-      else if (pr.fx?.dust) emitGlitter(pr.mesh.position, pr.fx.dust, 10, 3);
+      // Charge comes from actual damage, so splitting a spell into motes grants no extra charge
+      applyBossDamage(pr.dmg, pr.poise, pr.kind, pr.pos.clone(), false);
+      if (pr.fx?.bloom) bloomBurst(pr.pos.clone(), pr.fx);
+      else if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, 10, 3);
     }
   }
-  projectiles = projectiles.filter(pr => {
-    if (pr.life <= 0) {
-      scene.remove(pr.mesh);
-      pr.mesh.material.dispose();
-      return false;
+  let keep = 0;
+  for (const pr of projectiles) {
+    if (pr.life > 0) { projectiles[keep++] = pr; continue; }
+    retireProjectile(pr);
+  }
+  projectiles.length = keep;
+}
+function retireProjectile(pr) {
+  fxPark.add(pr.mesh); // leaves the scene, keeps its GPU resources for the next cast
+  projPool.push(pr.mesh);
+}
+// Per rendered frame: place projectiles between their last two simulation steps, and park the two
+// projectile lights on the newest ones
+function presentProjectiles(alpha) {
+  let lit = 0;
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.mesh.position.lerpVectors(pr.prev, pr.pos, alpha);
+    if (lit < castLights.length && pr.mesh.visible) {
+      const light = castLights[lit++];
+      light.position.copy(pr.mesh.position);
+      light.color.copy(pr.mesh.material.color);
+      light.intensity = 6;
     }
-    return true;
-  });
+  }
+  for (; lit < castLights.length; lit++) castLights[lit].intensity = 0;
 }
 
 const hasClips = !!(heroGltf && heroGltf.animations && heroGltf.animations.length);
@@ -1238,14 +1764,14 @@ let actionAnim = null; // { name, freeAt }
 let attackClip = null; // { action, attack, name }
 
 // Plays a one-shot body clip and returns its mixer action (null when there is nothing to play)
-function playClip(name, speed = 1) {
+function playClip(name, speed = 1, fade = 0.07) {
   actionAnim = null;
   if (!hasClips) return null;
   const resolved = resolveClip(name);
   if (!resolved) return null;
   try {
     const restart = player.animation === resolved;
-    player.playAnimation(resolved);
+    player.playAnimation(resolved, { fade });
     const action = player.mixer.clipAction(heroClips[resolved]);
     action.timeScale = speed;
     // Restarting the clip that is already playing fades it in from nothing, which flashes the
@@ -1295,11 +1821,10 @@ const ROLL_UP_AT = 0.6;
 const ROLL_GRACE = 0.1;
 
 function tryDodge() {
-  if (!running || ended || !player.active || dodgeT > 0 || healT > 0) return false;
-  if (exhausted || stamina <= 0 || !player.grounded) return false;
-  spendStamina(cls.dodge.cost * 0.6 * ST_COST_MUL);
+  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
+  if (!player.grounded || !spendStamina(cls.dodge.cost)) return false;
   attack = null;
-  buffered = null;
+  releaseAttackClip();
   if (!swordInHand) swordPivot.rotation.set(REST_X, 0, 0);
   const f = new THREE.Vector3();
   camera.getWorldDirection(f);
@@ -1314,10 +1839,12 @@ function tryDodge() {
   if (dir.lengthSq() < 0.01) dir.copy(f).negate();
   dir.normalize();
   dodgeDir.copy(dir);
+  sfx('dodge', { vol: 0.7, reverb: 0.2 });
   // Let the roll exceed walking speed so input doesn't eat the impulse
   player.setMoveSpeed(DODGE_SPEED, DODGE_SPEED);
   player.setVelocity([dir.x * DODGE_SPEED, 0.5, dir.z * DODGE_SPEED]);
   dodgeT = DODGE_TIME;
+  dodgeRewarded = false;
   iframes = cls.dodge.iframes;
   const rollDur = clipDur[resolveClip('Roll')];
   const rollSpeed = borrowedClips && rollDur
@@ -1358,19 +1885,51 @@ function updateLockOn(dt) {
   player.look((yawErr * k) / 0.0025, (-pitchErr * k * 0.5) / 0.0025);
 }
 
+// The library camera collides with every body, including the boss. Recast against scenery only so
+// a boss passing behind the player cannot push the camera inside their head. Keep the library's
+// mouse pitch/yaw and wheel zoom; its source stays unchanged.
+const cameraTarget = new THREE.Vector3();
+const cameraBack = new THREE.Vector3();
+const cameraEye = new THREE.Vector3();
+const cameraRay = { exclude: [player.body, warden.body, boss.body] };
+renderer.domElement.addEventListener('wheel', e => {
+  if (!player.active) return;
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? renderer.domElement.clientHeight || 720 : 1);
+  combatCameraDistance = THREE.MathUtils.clamp(combatCameraDistance * Math.exp(THREE.MathUtils.clamp(pixels * 0.001, -1, 1)), 2, 14);
+}, { passive: true });
+function updateCombatCamera() {
+  if (!running) return;
+  cameraTarget.copy(player.root.position);
+  cameraTarget.y += cls.height * 0.3;
+  camera.getWorldDirection(cameraBack).negate();
+  cameraEye.copy(cameraTarget).addScaledVector(cameraBack, combatCameraDistance);
+  const hit = world.castSegment(cameraTarget, cameraEye, cameraRay);
+  if (hit) cameraEye.copy(cameraTarget).addScaledVector(cameraBack, Math.max(0.3, hit.distance - 0.25));
+  camera.position.copy(cameraEye);
+  camera.lookAt(cameraTarget);
+  camera.updateMatrixWorld();
+}
+
 function tryHeal() {
-  if (!running || ended || flasks <= 0 || healT > 0 || dodgeT > 0 || attack) return;
+  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || flasks <= 0 || healT > 0 || dodgeT > 0 || attack) return false;
   flasks--;
+  fight.flasks++;
   healT = 1.1;
   healed = false;
   player.setMoveSpeed(1.5, 1.5);
   playAction('Consume', 1, 1.1);
+  sfx('flask', { vol: 0.8, jitter: 0.02, reverb: 0.2 });
+  return true;
 }
 
 let lastEvadeFx = -1;
 function hurtPlayer(rawDmg, from) {
   if (ended) return;
   if (iframes > 0) {
+    if (dodgeT > 0 && !dodgeRewarded) {
+      dodgeRewarded = true;
+      earnUltimate('evade');
+    }
     // Hit landed inside the roll's i-frames: show a small "evaded" glint so the timing reads clearly
     if (dodgeT > 0 && gameTime - lastEvadeFx > 0.25) {
       lastEvadeFx = gameTime;
@@ -1382,65 +1941,152 @@ function hurtPlayer(rawDmg, from) {
   let dmg = rawDmg * (1 - (cls.armor || 0));
   if (buff.aegis > 0) dmg *= 0.5;   // Knight: holy aegis
   if (buff.stone > 0) dmg *= 0.4;   // Golem: rune-hardened skin
+  const lost = Math.min(hp, dmg);
   hp = Math.max(0, hp - dmg);
+  fight.hits++;
+  if (boss.phase === 2) fight.hitsP2++;
+  earnUltimate('hurt', lost);
   if (hp <= 0 && cls.revive && !revived) {
     // Revenant: bones reassemble once
     revived = true;
     hp = MAX_HP * 0.4;
     iframes = 2;
     attack = null;
+    releaseAttackClip();
+    actionBuffer.clear();
+    hurtT = healT = dodgeT = hitstop = 0;
+    player.setMoveSpeed(SPEED, SPEED);
     shakeAmt = Math.max(shakeAmt, 0.8);
     showBanner('Bones Reassemble');
+    sfx('necro_heavy', { vol: 1, rate: 0.85 });
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), 30);
     return;
   }
   hurtFlash = 1;
   shakeAmt = Math.max(shakeAmt, 0.6);
-  sfx('hit');
+  sfx(hp <= 0 ? 'die' : 'hurt', { vol: hp <= 0 ? 1 : 0.85, reverb: hp <= 0 ? 0.6 : 0.25 });
   const p = player.position;
   const away = new THREE.Vector3(p.x - from.x, 0, p.z - from.z).normalize().multiplyScalar(9);
   player.setVelocity([away.x, 3, away.z]);
   iframes = 0.5;
   attack = null;
-  playClip(hp <= 0 ? 'Death01' : 'Hit_Chest'); // hp already has this hit taken off
+  releaseAttackClip();
+  actionBuffer.clear();
+  hurtT = hp > 0 ? 0.28 : 0;
+  if (hp <= 0) playClip('Death01');
+  else playAction('Hit_Chest', 1, hurtT);
   healT = 0;
-  player.setMoveSpeed(SPEED, SPEED);
+  player.setMoveSpeed(0, 0);
   spawnSparks(new THREE.Vector3(p.x, p.y + 1.2, p.z), 10);
   if (hp <= 0) endGame(false);
 }
 
+let bannerTimer;
 function showBanner(text) {
   const b = $('banner');
   b.textContent = text;
   b.style.opacity = 1;
-  setTimeout(() => {
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => {
     b.style.opacity = 0;
   }, 2200);
 }
 
+let endTimer;
 function endGame(won) {
+  if (ended) return;
   ended = true;
-  setTimeout(() => {
+  actionBuffer.clear();
+  hitstop = 0;
+  clearTimeout(endTimer);
+  if (won) setTimeout(() => sfx('victory', { vol: 0.9, jitter: 0, reverb: 0.6 }), 2600);
+  // Record the attempt once, save, and fill in the results card while the death/victory beat plays
+  let report = null;
+  try {
+    report = Prog.recordFight(profile, {
+      fighter: CLASS_KEY, boss: boss.def.key, depth, won,
+      time: gameTime - fight.t0, dmgFrac: 1 - boss.hp / boss.maxHp,
+      hits: fight.hits, hitsAfterEnrage: fight.hitsP2, flasks: fight.flasks, ult: fight.ult,
+    }).report;
+    saveNow();
+    renderResults(report);
+  } catch (e) { console.warn('progress not recorded', e); }
+  endTimer = setTimeout(() => {
     player.pause();
     if (document.pointerLockElement) document.exitPointerLock();
     $(won ? 'won' : 'died').classList.remove('hidden');
+    // The mastery bar fills once the card is on screen
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const bar = document.querySelector(`#${won ? 'won' : 'died'} .r-bar > i`);
+      if (bar) bar.style.width = bar.dataset.to + '%';
+    }));
   }, won ? 4000 : 1800);
 }
 
+// The results card: time or damage, mastery gained, what unlocked, the vow board and one next goal
+function renderResults(r) {
+  const box = document.querySelector(`#${r.won ? 'won' : 'died'} .result`);
+  if (!box) return;
+  const b = profile.bosses[r.boss];
+  const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const dlabel = r.depth ? `Depth ${Prog.ROMAN[r.depth]} · ${Prog.DEPTHS[r.depth].name}` : '';
+  const head = r.won
+    ? `<div class="r-head"><span>Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}</span><span>${dlabel}</span></div>`
+    : `<div class="r-head"><span>Dealt ${Math.round(r.dmgFrac * 100)}% of his health${r.bestDmg ? ' <b class="r-new">Closest yet</b>' : ''}</span><span>${dlabel}</span></div>`;
+  const up = r.rankAfter > r.rankBefore;
+  const from = up ? 0 : Prog.rankProgress(r.xpBefore) * 100;
+  const to = Prog.rankProgress(r.xpAfter) * 100;
+  const mastery = `<div class="r-mastery">${esc(cls.name)} · Rank ${Prog.ROMAN[r.rankAfter]} ${Prog.RANKS[r.rankAfter].title}`
+    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ' <span style="color:#6a76b8">(no XP: deal 10% to earn some)</span>'}`
+    + `<div class="r-bar"><i style="width:${from.toFixed(1)}%" data-to="${to.toFixed(1)}"></i></div>`
+    + `${up ? `<div class="r-up">Rank up: ${Prog.RANKS[r.rankAfter].title}</div>` : ''}</div>`;
+  const gains = [];
+  if (r.firstWin) gains.push(`First victory over ${Prog.BOSS_SHORT[r.boss]} with the ${esc(cls.name)}`);
+  if (r.newDepth) gains.push(`Depth ${Prog.ROMAN[r.newDepth]} unlocked: ${Prog.DEPTHS[r.newDepth].name}`);
+  for (const v of r.newVows) gains.push(`Vow kept: ${v.name}`);
+  for (const v of r.newVestments) gains.push(`Vestment earned: ${v.name}`);
+  const fresh = new Set(r.newVows.map(v => v.id));
+  const vows = Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
+  box.innerHTML = head + mastery
+    + (gains.length ? `<div class="r-gain">${gains.map(g => `<div>${esc(g)}</div>`).join('')}</div>` : '')
+    + `<div class="r-vows">${vows}</div>`
+    + `<div class="r-next">Next: ${esc(r.next)}</div>`;
+  const descend = $('descend-btn');
+  const canDescend = r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
+  descend.classList.toggle('hidden', !canDescend);
+  if (canDescend) descend.textContent = `Descend · Depth ${Prog.ROMAN[depth + 1]}`;
+}
+
 function resetGame() {
+  clearTimeout(endTimer);
+  audio.stopAll();
+  rollReadyAt = 0;
   hp = MAX_HP;
-  stamina = MAX_ST; exhausted = false;
-  flasks = MAX_FLASKS;
+  staminaPool.reset();
+  flasks = maxFlasks();
+  Object.assign(fight, { t0: gameTime, hits: 0, hitsP2: 0, flasks: 0, ult: false });
   revived = false;
-  projectiles.forEach(pr => scene.remove(pr.mesh));
-  projectiles = [];
-  minions.forEach(m => scene.remove(m.group));
+  projectiles.forEach(retireProjectile);
+  projectiles.length = 0;
+  minions.forEach(retireMinion);
   minions = [];
+  sparkN = glitterN = 0;
   attack = null;
-  buffered = null;
+  actionBuffer.clear();
+  hurtT = hitstop = hurtFlash = shakeAmt = staminaFailT = 0;
   dodgeT = 0;
   healT = 0;
   iframes = 0;
+  airJumpUsed = false;
+  floatT = floatFx = spaceHeldT = ballHitCd = ballFormK = ballSpin = 0;
+  ballForm = false;
+  ballExhausted = false;
+  dodgeRewarded = false;
+  lockedOn = false;
+  lightChain = 0;
+  for (const n of novas) fxDone(n.ring);
+  novas.length = 0;
+  for (const k in keys) delete keys[k];
   ended = false;
   resetUlt();
   boss.reset();
@@ -1462,7 +2108,7 @@ function updateAirAbilities(dt) {
     return;
   }
   // Fairy: holding Space while airborne keeps her drifting gently upward for a short while
-  if (cls.float && keys.Space && floatT < cls.float.time && !ended && dodgeT <= 0) {
+  if (cls.float && keys.Space && floatT < cls.float.time && !ended && dodgeT <= 0 && spendStamina(8 * dt)) {
     floatT += dt;
     const v = player.velocity;
     if (v.y < cls.float.lift) player.setVelocity([v.x, cls.float.lift, v.z]);
@@ -1476,17 +2122,267 @@ function updateAirAbilities(dt) {
 
 // ---------- Ultimates (F) ----------
 const ULT = cls.ult || null;
-// The ultimate charges by landing hits on the boss (ULT_HITS hits fills it)
-const ULT_HITS = 20;
-let ultCharge = 0;
-let ultLock = 0; // hits from the ultimate itself don't recharge it
+
+// ---------- Class sounds ----------
+// light / heavy: the swing or cast; hit: what landing a blow on the boss sounds like; ult: the ultimate
+const CLASS_KEY = Object.keys(CLASSES).find(k => CLASSES[k] === cls);
+const KIT = {
+  knight: { light: 'knight_light', heavy: 'knight_heavy', hit: 'knight_hit', ult: 'knight_ult', strike: 'knight_pillar' },
+  samurai: { light: 'sam_light', heavy: 'sam_heavy', hit: 'sam_hit', ult: 'sam_ult', strike: 'sam_cut' },
+  mage: { light: 'mage_light', heavy: 'mage_heavy', hit: 'mage_impact', ult: 'mage_ult', strike: 'meteor' },
+  necromancer: { light: 'necro_light', heavy: 'necro_heavy', hit: 'necro_impact', ult: 'necro_ult', strike: 'necro_impact' },
+  golem: { light: 'golem_light', heavy: 'golem_roll', hit: 'golem_hit', ult: 'golem_ult', strike: 'golem_ult' },
+  fairy: { light: 'fairy_light', heavy: 'fairy_heavy', hit: 'fairy_impact', ult: 'fairy_ult', strike: 'fairy_impact' },
+  werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
+}[CLASS_KEY] || {};
+const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
+  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase] : [];
+audio.load([...SHARED_SFX, ...Object.values(KIT), ...bossSfx(boss.def)]);
+audio.setRoom(boss.def?.sfx?.room ?? 0.22);
+// The swing or cast of an attack, timed with the motion (see updatePlayer)
+function attackSound(a) {
+  const heavy = a.kind === 'heavy';
+  sfx(KIT[a.kind], { vol: heavy ? 0.9 : 0.6, rate: heavy ? 0.95 : 1, reverb: 0.3,
+    maxDur: a.roll ? a.dur : a.summon ? 1.4 : heavy ? 1.6 : 0.9 });
+}
+
+// ---------- Werewolf: the Blood Moon form ----------
+// The beast plays the werewolf's own animation set: the same source clips, retargeted onto its skeleton the
+// same way (hunched idle, sprint, claw rakes, pounce, howl), under the same names. A follower then keeps
+// its playheads and blend weights on the werewolf's, so hitstop, attack retiming and crossfades match.
+const beastForm = await (async () => {
+  const form = ULT?.form;
+  if (!form || !heroGltf || !heroModel) return null;
+  const gltf = await loadModel(form.model);
+  if (!gltf) return null;
+  const body = gltf.scene;
+  const roar = makeBeastRoar(body); // from its clean bind pose, before anything animates it
+  let clips = [];
+  try {
+    const src = await loadModel(cls.animSource);
+    const swap = cls.clipSwap || {};
+    const role = Object.fromEntries(Object.entries(swap).map(([r, from]) => [from, r]));
+    const wanted = Object.keys(heroClips).map(n => swap[n] || n);
+    clips = retargetClips(src.scene, src.animations.filter(c => wanted.includes(c.name)), body, 30) || [];
+    for (const clip of clips) if (role[clip.name]) clip.name = role[clip.name];
+    clips = clips.filter(c => heroClips[c.name]);
+    for (const clip of clips) {
+      for (const t of clip.tracks) { // the physics controller owns horizontal movement
+        if (!/hips\.position$/i.test(t.name)) continue;
+        const v = t.values;
+        for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+      }
+      if (clip.name === 'Run') dampArmSwing(clip, RUN_ARM);
+    }
+  } catch (e) {
+    console.warn('Blood Moon form: retarget failed', e);
+    return null;
+  }
+  const syncPose = createAnimationFollower(player.mixer, Object.values(heroClips), body, clips);
+  if (!syncPose) return null;
+  const root = fitModel(body, { height: form.height });
+  root.name = 'BloodMoonForm';
+  root.position.copy(heroBasePos);
+  root.visible = false;
+  player.visual.add(root);
+  const mats = [];
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.frustumCulled = false; // skinned: its bind-pose bounds don't follow the animation
+    for (const m of [].concat(o.material)) {
+      mats.push(m);
+      const img = m.map?.image;
+      if (!img || !m.emissive) continue;
+      // The red cracks and eyes glow: an emissive mask from the texture's strongly red pixels
+      const cv = document.createElement('canvas');
+      cv.width = img.width; cv.height = img.height;
+      const g = cv.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const px = g.getImageData(0, 0, cv.width, cv.height), d = px.data;
+      for (let i = 0; i < d.length; i += 4) {
+        // only the bright cracks and eyes, not the dark red fur
+        const k = Math.min(1, Math.max(0, (d[i] - Math.max(d[i + 1], d[i + 2]) * 1.8 - 70) / 70));
+        d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
+      }
+      g.putImageData(px, 0, 0);
+      const glow = new THREE.CanvasTexture(cv);
+      glow.colorSpace = THREE.SRGBColorSpace;
+      glow.flipY = m.map.flipY;
+      m.emissiveMap = glow;
+      m.emissive.setRGB(1, 0.35, 0.25);
+      m.emissiveIntensity = 1.2;
+      m.needsUpdate = true;
+    }
+  });
+  return { root, syncPose, roar, mats, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
+})();
+
+// The transformation roar, authored on the beast's own skeleton (the werewolf's howl clip is made for a
+// slim body and folds the beast's arms in front of it). Key poses are built from the bind pose with
+// rotations in the model's frame (+Y up, +Z forward, +X the beast's left), so they don't depend on
+// each bone's local axes: it bursts out low in a crouch with claws spread, rears up into a roar (chest
+// out, head thrown back, arms flung wide, claws up) and holds it trembling, then eases into the
+// werewolf's own clips. `apply(t, w)` blends it over whatever the follower has just posed.
+const ROAR_TIME = 1.7;
+function makeBeastRoar(body) {
+  const D = THREE.MathUtils.degToRad;
+  const bones = [];
+  body.traverse(o => { if (o.isBone) bones.push(o); }); // parents come before children
+  const byName = Object.fromEntries(bones.map(b => [b.name, b]));
+  const hips = byName.Hips;
+  if (!hips || !byName.LeftArm || !byName.RightArm || !byName.Head) return null;
+  const rest = bones.map(b => b.quaternion.clone());
+  const restHips = hips.position.clone();
+  const legLength = byName.LeftUpLeg && byName.LeftFoot
+    ? byName.LeftUpLeg.getWorldPosition(new THREE.Vector3()).distanceTo(byName.LeftFoot.getWorldPosition(new THREE.Vector3())) : 1;
+  const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qp = new THREE.Quaternion(), qr = new THREE.Quaternion();
+  const bodyQ = body.getWorldQuaternion(new THREE.Quaternion()).invert();
+  // A pose: per bone [pitch (+ leans forward), yaw (+ swings toward its left), roll (+ lifts toward its left)]
+  // in degrees, mirrored for the right side, plus a hip drop as a share of leg length.
+  function build(spec, drop = 0) {
+    bones.forEach((b, i) => b.quaternion.copy(rest[i]));
+    hips.position.copy(restHips);
+    body.updateMatrixWorld(true);
+    for (const b of bones) {
+      const s = spec[b.name] || spec[b.name.replace(/^Right/, 'Left')] && (([p, y, r]) => [p, -y, -r])(spec[b.name.replace(/^Right/, 'Left')]);
+      if (!s) continue;
+      const [p, y, r] = s;
+      qr.setFromAxisAngle(Z, D(r)).multiply(qa.setFromAxisAngle(Y, D(y))).multiply(qb.setFromAxisAngle(X, D(p)));
+      // rotate the bone about its own pivot by qr in the model frame: L' = P⁻¹ · R · P · L
+      b.parent.getWorldQuaternion(qp).premultiply(bodyQ);
+      b.quaternion.premultiply(qp).premultiply(qr).premultiply(qp.invert());
+      b.updateMatrixWorld(true);
+    }
+    const pose = { q: bones.map(b => b.quaternion.clone()), hips: hips.position.clone() };
+    // drop in the model frame, converted into the hips' parent space
+    const down = new THREE.Vector3(0, -drop * legLength, 0).applyQuaternion(hips.parent.getWorldQuaternion(qp).premultiply(bodyQ).invert());
+    pose.hips.add(down.divide(hips.parent.getWorldScale(new THREE.Vector3())));
+    return pose;
+  }
+  // Crouched burst: knees bent, chest low and forward, head up at the foe, arms low and wide, claws forward
+  const crouch = build({
+    LeftUpLeg: [-38, 0, 10], LeftLeg: [62, 0, 0], LeftFoot: [-24, 0, 0],
+    Spine02: [18, 0, 0], Spine01: [12, 0, 0], Spine: [8, 0, 0], neck: [-14, 0, 0], Head: [-18, 0, 0],
+    LeftShoulder: [0, 0, -6], LeftArm: [-20, 8, 22], LeftForeArm: [-50, 0, 0],
+  }, 0.17);
+  // The roar: tall, chest thrown open, head back to the moon, arms flung wide and up, claws raised
+  const howl = build({
+    LeftUpLeg: [-10, 0, 9], LeftLeg: [16, 0, 0], LeftFoot: [-6, 0, 0],
+    Spine02: [-4, 0, 0], Spine01: [-8, 0, 0], Spine: [-10, 0, 0], neck: [-12, 0, 0], Head: [-24, 0, 0],
+    LeftShoulder: [0, 0, 10], LeftArm: [-6, 30, 46], LeftForeArm: [-38, 0, 40],
+  }, 0.03);
+  bones.forEach((b, i) => b.quaternion.copy(rest[i]));
+  hips.position.copy(restHips);
+  const ease = x => x * x * (3 - 2 * x);
+  const shake = new THREE.Quaternion(), hipsAt = new THREE.Vector3();
+  return {
+    // t: seconds since the burst; w: how much of the roar shows over the follower's pose
+    apply(t, w) {
+      if (!(w > 0)) return;
+      // crouch → (0.18 s hold) → explode up into the roar by 0.42 s → hold, trembling, to the end
+      const u = ease(THREE.MathUtils.clamp((t - 0.16) / 0.26, 0, 1));
+      const tremble = u * (1 - THREE.MathUtils.clamp((t - 1.2) / 0.3, 0, 1));
+      bones.forEach((b, i) => {
+        qa.copy(crouch.q[i]).slerp(howl.q[i], u);
+        if (tremble > 0 && /Spine|neck|Head|Arm/.test(b.name)) {
+          const a = D(1.6) * tremble * Math.sin(t * 61 + i * 1.7);
+          qa.multiply(shake.setFromAxisAngle(X, a));
+        }
+        b.quaternion.slerp(qa, w);
+      });
+      hips.position.lerp(hipsAt.lerpVectors(crouch.hips, howl.hips, u), w);
+    },
+  };
+}
+
+// The change: the werewolf swells in a gathering blood mist (half a second), then bursts into the beast,
+// which grows in with a little overshoot while its cracks flare and settle. Reverting is a quicker puff.
+const BLOOD_MIST = [0xff2020, 0xc01010, 0xff5030, 0x901018]; // glitter is additive: bright reds
+function updateBeastForm(dt) {
+  if (!beastForm || !(dt > 0)) return;
+  const want = buff.frenzy > 0;
+  if (!want && !beastForm.active && beastForm.k === 0) return;
+  const p = player.position;
+  const at = (y) => new THREE.Vector3(p.x, p.y + y, p.z);
+  if (want !== beastForm.active) beastForm.active = want;
+  const before = beastForm.k;
+  beastForm.k = want ? Math.min(1, before + dt / 0.5) : Math.max(0, before - dt / 0.35);
+  const k = beastForm.k;
+  if (want && k < 0.5) { // gathering
+    beastForm.mist = (beastForm.mist || 0) - dt;
+    if (beastForm.mist <= 0) {
+      beastForm.mist = 0.03;
+      emitGlitter(at(0.6 + Math.random() * 1.6), BLOOD_MIST, 6, 2.5);
+    }
+  }
+  if (before < 0.5 && k >= 0.5) { // the burst into the beast
+    spawnSparks(at(1.4), 46);
+    emitGlitter(at(1.2), BLOOD_MIST, 110, 6);
+    groundRing(at(0), 6, 0xff2020, 0.7);
+    groundRing(at(0), 3, 0xff6040, 0.4);
+    shakeAmt = Math.max(shakeAmt, 0.7);
+    if (typeof sfx === 'function') sfx(KIT.transform, { vol: 1, jitter: 0, reverb: 0.5 });
+    beastForm.flare = 1;
+    beastForm.roarT = 0;
+    beastForm.roarW = 1;
+  }
+  if (before >= 0.5 && k < 0.5) { // back to the werewolf
+    emitGlitter(at(1.2), BLOOD_MIST, 60, 4);
+    spawnSparks(at(1.2), 16);
+    groundRing(at(0), 3, 0xff2020, 0.45);
+  }
+  const showBeast = k >= 0.5;
+  beastForm.root.visible = showBeast;
+  heroModel.visible = !showBeast;
+  if (showBeast) {
+    const g = (k - 0.5) * 2; // 0 at the burst, 1 when settled
+    const e = 1 - (1 - g) * (1 - g);
+    beastForm.root.scale.setScalar(want ? 0.82 + 0.18 * e + Math.sin(g * Math.PI) * 0.07 : 0.85 + 0.15 * g);
+    beastForm.syncPose();
+    if (beastForm.roarT >= 0) updateBeastRoar(dt, want);
+    beastForm.flare = Math.max(0, (beastForm.flare || 0) - dt * 1.6);
+    const glow = 0.85 + 0.25 * Math.sin(gameTime * 4) + beastForm.flare * 2.5;
+    for (const m of beastForm.mats) m.emissiveIntensity = glow;
+    heroModel.scale.copy(heroBaseScale);
+  } else {
+    heroModel.scale.copy(heroBaseScale).multiplyScalar(1 + k * 0.4); // swells before he turns
+  }
+}
+// The roar plays over the howl right after the burst. Moving, attacking or dodging cuts it short; near
+// its end the howl clip hands over to the idle so the beast eases into its stance, not the howl's pose.
+function updateBeastRoar(dt, want) {
+  const f = beastForm, t = f.roarT;
+  const howling = want && player.animation === f.howlClip;
+  if (!howling) f.roarW = Math.max(0, f.roarW - dt / 0.18);
+  else f.roarW = t < 1.25 ? 1 : Math.max(0, 1 - (t - 1.25) / (ROAR_TIME - 1.25));
+  f.roar?.apply(t, f.roarW);
+  const next = t + dt;
+  const at = (y) => new THREE.Vector3(player.position.x, player.position.y + y, player.position.z);
+  if (t < 0.38 && next >= 0.38 && howling) { // the roar itself: a shockwave off the risen beast
+    groundRing(at(0), 9, 0xff2020, 0.8);
+    emitGlitter(at(2.2), BLOOD_MIST, 70, 7);
+    spawnSparks(at(2.4), 24);
+    shakeAmt = Math.max(shakeAmt, 0.55);
+    f.flare = Math.max(f.flare || 0, 0.8);
+  }
+  if (t < 1.2 && next >= 1.2 && howling && f.howlClip) playClip('Idle', 1, 0.45);
+  f.roarT = next >= ROAR_TIME || f.roarW <= 0 ? -1 : next;
+}
+// Damage is normalized to boss health so equal progress earns equal charge across all classes.
+const ultMeter = new UltimateGauge();
+let ultLock = 0;
 let ultFlash = 0;
-function addUltCharge(n) {
-  if (!ULT || ultLock > 0 || ultCharge >= ULT_HITS) return;
-  const was = ultCharge;
-  ultCharge = Math.min(ULT_HITS, ultCharge + n);
-  if (was < ULT_HITS && ultCharge >= ULT_HITS) {
+function earnUltimate(kind, amount = 0) {
+  if (!ULT || ultLock > 0 || !running || ended) return;
+  const ready = ultMeter.ready;
+  if (kind === 'damage') ultMeter.damage(amount, boss.maxHp);
+  if (kind === 'hurt') ultMeter.hurt(amount, MAX_HP);
+  if (kind === 'evade') ultMeter.evade();
+  if (!ready && ultMeter.ready) {
     ultFlash = 1;
+    sfx('ultready', { vol: 0.7, jitter: 0, reverb: 0.5 });
     showBanner('Ultimate Ready · Press F');
   }
 }
@@ -1500,20 +2396,52 @@ let sleepOrb = null;
 
 function addFx(mesh, life, fn) {
   scene.add(mesh);
-  ultFx.push({ mesh, t: 0, life, fn });
+  const f = { mesh, t: 0, life, fn };
+  fn(0, f); // start in its first pose rather than at full size for a frame
+  ultFx.push(f);
   return mesh;
-}
-function disposeObj(o) {
-  scene.remove(o);
-  o.traverse(c => {
-    c.geometry?.dispose();
-    c.material?.dispose();
-  });
 }
 const glowMat = (color, opacity = 0.9) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 
-function groundRing(pos, radius, color, life, inner = 0.82) {
-  const ring = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 48), glowMat(color));
+// One-shot effect meshes (rings, beams, markers, petals) come from a pool: shared geometry, one material
+// per mesh, never disposed. Building a fresh geometry and material for every effect and disposing them
+// afterwards made the GPU re-create buffers and shader programs in the middle of a fight.
+const FX_GEO = {
+  nova: new THREE.RingGeometry(0.7, 1, 48),
+  ring: new THREE.RingGeometry(0.82, 1, 48),
+  marker: new THREE.RingGeometry(0.85, 1, 40),
+  beam: new THREE.CylinderGeometry(1, 1.3, 30, 20, 1, true),
+  petal: new THREE.CircleGeometry(1, 16),
+  slash: new THREE.PlaneGeometry(6, 0.18),
+  rock: new THREE.SphereGeometry(0.55, 10, 8),
+  orb: new THREE.SphereGeometry(1, 24, 16),
+};
+const fxIdle = {};
+function makeFx(kind, color, opacity) {
+  if (kind !== 'tether') return new THREE.Mesh(FX_GEO[kind], glowMat(color, opacity));
+  // Necromancer's soul tether: a two-point line whose ends are moved every frame
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+    new THREE.LineBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
+  line.frustumCulled = false;
+  return line;
+}
+function fxMesh(kind, color, opacity = 0.9) {
+  const m = (fxIdle[kind] ||= []).pop() || makeFx(kind, color, opacity);
+  m.userData.fxKind = kind;
+  if (m.material.color) m.material.color.setHex(color);
+  m.material.opacity = opacity;
+  m.position.set(0, 0, 0);
+  m.rotation.set(0, 0, 0);
+  m.scale.set(1, 1, 1);
+  return m;
+}
+function fxDone(m) {
+  fxPark.add(m); // out of the scene, GPU resources kept
+  (fxIdle[m.userData.fxKind] ||= []).push(m);
+}
+
+function groundRing(pos, radius, color, life) {
+  const ring = fxMesh('ring', color);
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(pos.x, 0.12, pos.z);
   return addFx(ring, life, (k, f) => {
@@ -1522,10 +2450,11 @@ function groundRing(pos, radius, color, life, inner = 0.82) {
   });
 }
 function beam(pos, radius, color, life) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.3, 30, 20, 1, true), glowMat(color, 0.85));
+  const m = fxMesh('beam', color, 0.85);
   m.position.set(pos.x, 15, pos.z);
   return addFx(m, life, (k, f) => {
-    f.mesh.scale.set(1 - k * 0.7, 1, 1 - k * 0.7);
+    const w = radius * (1 - k * 0.7);
+    f.mesh.scale.set(w, 1, w);
     f.mesh.material.opacity = 0.85 * (1 - k);
   });
 }
@@ -1534,12 +2463,14 @@ function beam(pos, radius, color, life) {
 function spawnStrike(o) {
   const s = { t: 0, track: false, offset: new THREE.Vector3(), poise: 0, ...o };
   s.pos = s.pos ? s.pos.clone() : boss.pos.clone().add(s.offset);
-  s.marker = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), glowMat(s.color, 0.6));
+  s.marker = fxMesh('marker', s.color, 0.6);
   s.marker.rotation.x = -Math.PI / 2;
   s.marker.scale.setScalar(s.radius);
+  s.marker.position.set(s.pos.x, 0.1, s.pos.z);
   scene.add(s.marker);
   if (s.kind === 'meteor') {
-    s.rock = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), glowMat(s.color, 1));
+    s.rock = fxMesh('rock', s.color, 1);
+    s.rock.position.set(s.pos.x + 8, 28.5, s.pos.z - 4);
     scene.add(s.rock);
   }
   strikes.push(s);
@@ -1555,40 +2486,47 @@ function updateStrikes(dt) {
     if (s.rock) s.rock.position.set(s.pos.x + (1 - k) * 8, 0.5 + (1 - k) * 28, s.pos.z - (1 - k) * 4);
     if (s.t < s.delay) continue;
     // Impact
-    disposeObj(s.marker);
-    if (s.rock) disposeObj(s.rock);
+    fxDone(s.marker);
+    if (s.rock) fxDone(s.rock);
     strikes.splice(i, 1);
     if (s.kind === 'beam') beam(s.pos, s.radius * 0.6, s.color, 0.6);
     groundRing(s.pos, s.radius * 1.3, s.color, 0.5);
     spawnSparks(new THREE.Vector3(s.pos.x, 0.8, s.pos.z), 14);
     shakeAmt = Math.max(shakeAmt, s.shake ?? 0.35);
+    sfx(KIT.strike, { at: s.pos, vol: 0.85, gap: 0.06 });
     if (s.onImpact) s.onImpact(s);
     if (boss.alive && Math.hypot(boss.pos.x - s.pos.x, boss.pos.z - s.pos.z) < s.radius + 1.3 && boss.pos.y < 3) {
-      applyBossDamage(s.dmg, s.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), false);
+      applyBossDamage(s.dmg, s.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), false, 'ultimate');
     }
   }
 }
 
+// The aura light is created before the fight (dark) for the classes whose ultimate uses one, so that
+// switching it on mid-fight does not change the number of lights and recompile every shader.
+if (ULT && ['judgment', 'quake', 'frenzy'].includes(ULT.type)) {
+  auraLight = new THREE.PointLight(0xffffff, 0, 9, 1.5);
+  auraLight.position.y = cls.height * 0.6;
+  auraLight.userData.base = 0;
+  player.visual.add(auraLight);
+}
 function setAura(color, intensity) {
-  if (!auraLight) {
-    auraLight = new THREE.PointLight(color, 0, 9, 1.5);
-    auraLight.position.y = cls.height * 0.6;
-    player.visual.add(auraLight);
-  }
+  if (!auraLight) return;
   auraLight.color.setHex(color);
   auraLight.userData.base = intensity;
 }
 
 function tryUlt() {
-  if (!ULT || !running || ended || !player.active || ultCharge < ULT_HITS || dodgeT > 0 || healT > 0) return;
-  ultCharge = 0;
-  ultLock = 5;
+  if (!ULT || !running || ended || !player.active || hitstop > 0 || hurtT > 0 || !recoveryReady(attack, 'attack') || !ultMeter.ready || dodgeT > 0 || healT > 0) return false;
+  ultMeter.reset();
+  fight.ult = true;
+  ultLock = ULT.active;
   attack = null;
-  buffered = null;
+  releaseAttackClip();
   iframes = Math.max(iframes, 0.8);
   if (ULT.clip) playClip(ULT.clip);
   showBanner(ULT.name);
-  sfx('slam');
+  sfx(KIT.ult, { vol: 1, jitter: 0, reverb: 0.6, maxDur: ULT.type === 'starfall' ? 4.5 : ULT.type === 'legion' ? 5 : undefined });
+  if (ULT.type === 'legion') sfx('necro_heavy', { vol: 0.9 });
   const p = player.position;
   const here = new THREE.Vector3(p.x, 0, p.z);
   switch (ULT.type) {
@@ -1596,7 +2534,7 @@ function tryUlt() {
       buff.aegis = 6;
       setAura(0xffe6a0, 18);
       beam(here, 0.9, 0xffe6a0, 0.7);
-      for (let i = 0; i < 3; i++) spawnStrike({ kind: 'beam', delay: 0.6 + i * 0.45, radius: 2.4, dmg: 35, poise: 25, color: 0xffd98a, track: true, shake: 0.5 });
+      for (let i = 0; i < 3; i++) spawnStrike({ kind: 'beam', delay: 0.6 + i * 0.45, radius: 2.4, dmg: 45, poise: 25, color: 0xffd98a, track: true, shake: 0.5 });
       break;
     }
     case 'cuts': { // Samurai
@@ -1605,12 +2543,12 @@ function tryUlt() {
       groundRing(here, 6, 0xff4060, 0.5);
       for (let i = 0; i < 7; i++) {
         spawnStrike({
-          kind: 'slash', delay: 0.25 + i * 0.17, radius: 1.6, dmg: 15, poise: 8, color: 0xff6080, track: true, shake: 0.25,
+          kind: 'slash', delay: 0.25 + i * 0.17, radius: 1.6, dmg: 18, poise: 8, color: 0xff6080, track: true, shake: 0.25,
           onImpact: s => {
             // blink to a new side of the boss and leave a crimson slash streak through him
             const a = Math.random() * Math.PI * 2;
             player.teleport([s.pos.x + Math.cos(a) * 2.4, Math.max(0.2, boss.pos.y + 0.2), s.pos.z + Math.sin(a) * 2.4]);
-            const slash = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.18), glowMat(0xff3355, 1));
+            const slash = fxMesh('slash', 0xff3355, 1);
             slash.position.set(s.pos.x, 1.4 + Math.random(), s.pos.z);
             slash.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
             addFx(slash, 0.35, (k, f) => {
@@ -1621,7 +2559,7 @@ function tryUlt() {
         });
       }
       // Reappear behind the boss with the sheathe
-      spawnStrike({ kind: 'slash', delay: 0.25 + 7 * 0.17 + 0.2, radius: 3, dmg: 25, poise: 30, color: 0xffffff, track: true, shake: 0.7,
+      spawnStrike({ kind: 'slash', delay: 0.25 + 7 * 0.17 + 0.2, radius: 3, dmg: 30, poise: 30, color: 0xffffff, track: true, shake: 0.7,
         onImpact: s => {
           const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
           player.teleport([s.pos.x + bx * 2.6, Math.max(0.2, boss.pos.y + 0.2), s.pos.z + bz * 2.6]);
@@ -1634,19 +2572,18 @@ function tryUlt() {
       beam(here, 0.7, 0xa070ff, 0.8);
       for (let i = 0; i < 10; i++) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * 3.2;
-        spawnStrike({ kind: 'meteor', delay: 0.6 + i * 0.25, radius: 2, dmg: 12, poise: 6, color: i % 2 ? 0x9fd0ff : 0xc090ff,
+        spawnStrike({ kind: 'meteor', delay: 0.6 + i * 0.25, radius: 2, dmg: 18, poise: 6, color: i % 2 ? 0x9fd0ff : 0xc090ff,
           track: true, offset: new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r), shake: 0.3 });
       }
       break;
     }
     case 'legion': { // Necromancer
       const s = cls.heavy?.summon;
-      if (s) summonMinions({ ...s, count: 5, max: 7, life: 18 });
+      if (s) summonMinions({ ...s, count: 5, max: 5, life: 8, dmg: 5, rate: 1.4, heal: 0, ultimate: true });
       groundRing(here, 7, 0x5fffd0, 0.8);
       if (boss.alive) {
         // Soul siphon: a ghostly tether drains the boss
-        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x5fffd0, transparent: true, blending: THREE.AdditiveBlending }));
+        const line = fxMesh('tether', 0x5fffd0, 1);
         addFx(line, 1.4, (k, f) => {
           const pos = f.mesh.geometry.attributes.position;
           pos.setXYZ(0, player.position.x, player.position.y + 1.2, player.position.z);
@@ -1655,7 +2592,7 @@ function tryUlt() {
           f.mesh.material.opacity = 1 - k;
           if (Math.random() < 0.4) spawnSparks(new THREE.Vector3().lerpVectors(player.position, boss.pos, Math.random()).setY(1.5), 1);
         });
-        applyBossDamage(40, 20, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 2, boss.pos.z), false);
+        applyBossDamage(40, 20, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 2, boss.pos.z), false, 'ultimate');
         hp = Math.min(MAX_HP, hp + MAX_HP * 0.25);
       }
       setTimeout(() => showBanner('Rise, Legion'), 50);
@@ -1665,7 +2602,7 @@ function tryUlt() {
       buff.stone = 6;
       setAura(0xff8a30, 22);
       for (let i = 0; i < 3; i++) {
-        spawnStrike({ kind: 'quake', pos: here, delay: 0.3 + i * 0.45, radius: 6 + i * 1.5, dmg: 35, poise: 35, color: 0xff8a30, shake: 0.9,
+        spawnStrike({ kind: 'quake', pos: here, delay: 0.3 + i * 0.45, radius: 6 + i * 1.5, dmg: 45, poise: 35, color: 0xff8a30, shake: 0.9,
           onImpact: () => { playClip(i % 2 ? 'Punch_Jab' : 'Punch_Cross'); spawnSparks(new THREE.Vector3(player.position.x, 0.3, player.position.z), 20); } });
       }
       break;
@@ -1676,7 +2613,7 @@ function tryUlt() {
       bossFreezeT = sleepT = 4;
       groundRing(here, 5, 0xffa8f0, 0.8);
       if (boss.alive) {
-        sleepOrb = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), glowMat(0x9fb8ff, 0.25));
+        sleepOrb = fxMesh('orb', 0x9fb8ff, 0.25);
         scene.add(sleepOrb);
         groundRing(boss.pos, 4, 0x9fb8ff, 1.2);
         // A rain of fairy-stars pelts the sleeping foe
@@ -1693,14 +2630,14 @@ function tryUlt() {
       break;
     }
     case 'frenzy': { // Werewolf
-      buff.frenzy = 8;
+      buff.frenzy = 6;
       setAura(0xff2020, 30);
-      stamina = MAX_ST; exhausted = false;
       groundRing(here, 8, 0xff2020, 0.9);
-      beam(here, 1.2, 0xff2020, 0.9);
+      if (!beastForm) beam(here, 1.2, 0xff2020, 0.9); // the transformation is the effect when the form loaded
       break;
     }
   }
+  return true;
 }
 
 function updateUlt(dt) {
@@ -1710,7 +2647,6 @@ function updateUlt(dt) {
   bossFreezeT = Math.max(0, bossFreezeT - dt);
   sleepT = Math.max(0, sleepT - dt);
   for (const k in buff) buff[k] = Math.max(0, buff[k] - dt);
-  if (buff.frenzy > 0) stamina = MAX_ST;
   updateStrikes(dt);
   for (let i = ultFx.length - 1; i >= 0; i--) {
     const f = ultFx[i];
@@ -1718,7 +2654,7 @@ function updateUlt(dt) {
     const k = Math.min(1, f.t / f.life);
     f.fn(k, f);
     if (k >= 1) {
-      disposeObj(f.mesh);
+      fxDone(f.mesh);
       ultFx.splice(i, 1);
     }
   }
@@ -1727,7 +2663,7 @@ function updateUlt(dt) {
     sleepOrb.scale.setScalar(boss.def.height * 0.6 * (1 + 0.04 * Math.sin(gameTime * 3)));
     if (Math.random() < dt * 6) spawnSparks(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height, boss.pos.z), 1);
     if (sleepT <= 0 || !boss.alive) {
-      disposeObj(sleepOrb);
+      fxDone(sleepOrb);
       sleepOrb = null;
     }
   }
@@ -1739,15 +2675,23 @@ function updateUlt(dt) {
 }
 
 function resetUlt() {
-  ultCharge = 0;
+  if (beastForm) {
+    beastForm.active = false;
+    beastForm.k = 0;
+    beastForm.roarT = -1;
+    beastForm.root.visible = false;
+    heroModel.visible = true;
+    heroModel.scale.copy(heroBaseScale);
+  }
+  ultMeter.reset();
   ultLock = 0;
   bossFreezeT = sleepT = 0;
   for (const k in buff) buff[k] = 0;
-  strikes.forEach(s => { disposeObj(s.marker); if (s.rock) disposeObj(s.rock); });
+  strikes.forEach(s => { fxDone(s.marker); if (s.rock) fxDone(s.rock); });
   strikes.length = 0;
-  ultFx.forEach(f => disposeObj(f.mesh));
+  ultFx.forEach(f => fxDone(f.mesh));
   ultFx.length = 0;
-  if (sleepOrb) { disposeObj(sleepOrb); sleepOrb = null; }
+  if (sleepOrb) { fxDone(sleepOrb); sleepOrb = null; }
 }
 
 function updateUltHud() {
@@ -1760,29 +2704,62 @@ function updateUltHud() {
       <div class="ult-key"></div>`;
     el.querySelector('.ult-name').textContent = ULT.name;
   }
-  const ready = ultCharge >= ULT_HITS;
+  const ready = ultMeter.ready;
+  const flash = ultFlash > 0;
+  const charge = Math.floor(ultMeter.value);
+  if (hudLast.ultReady === ready && hudLast.ultFlash === flash && hudLast.ultCharge === charge) return;
+  hudLast.ultReady = ready;
+  hudLast.ultFlash = flash;
+  hudLast.ultCharge = charge;
   el.classList.toggle('ready', ready);
-  el.classList.toggle('flash', ultFlash > 0);
-  el.querySelector('.ult-fill').style.width = `${(ultCharge / ULT_HITS) * 100}%`;
-  const key = el.querySelector('.ult-key');
-  const txt = ready ? 'PRESS F' : `${Math.floor(ultCharge)} / ${ULT_HITS} HITS`;
-  if (key.textContent !== txt) key.textContent = txt;
+  el.classList.toggle('flash', flash);
+  el.querySelector('.ult-fill').style.width = `${(ultMeter.value / ULTIMATE.max) * 100}%`;
+  el.querySelector('.ult-key').textContent = ready ? 'PRESS F' : `${Math.floor(ultMeter.value)}% · DAMAGE & TIMED EVADES`;
 }
 
 // ---------- Input ----------
-window.addEventListener('keydown', e => {
-  keys[e.code] = true;
-  if (e.code === 'KeyF' && !e.repeat) tryUlt();
-  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
-    if (!tryDodge()) lastDodgePress = gameTime; // buffer it briefly
+function startAction(kind) {
+  if (kind === 'dodge') return tryDodge();
+  if (kind === 'heal') return tryHeal();
+  if (kind === 'ultimate') return tryUlt();
+  return tryAttack(kind);
+}
+function requestAction(kind) {
+  if (!running || ended || !player.active) return false;
+  // Only buffer an action whose full stamina cost is available at the press.
+  // Empty-bar input must not launch later as soon as a few points regenerate.
+  const cost = kind === 'dodge' ? cls.dodge.cost : ATTACKS[kind]?.cost;
+  if (cost !== undefined && !staminaPool.canSpend(actionCost(cost))) {
+    staminaFailT = 0.25;
+    actionBuffer.clear();
+    return false;
   }
-  if (e.code === 'KeyR') tryHeal();
+  actionBuffer.push(kind, gameTime);
+  return actionBuffer.take(gameTime, startAction);
+}
+function clearCombatInput() {
+  actionBuffer.clear();
+  for (const k in keys) delete keys[k];
+}
+window.addEventListener('blur', clearCombatInput);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearCombatInput(); });
+window.addEventListener('keydown', e => {
+  if (e.code === 'Escape') { clearCombatInput(); return; }
+  if (!running || ended || !player.active) return;
+  keys[e.code] = true;
+  if (e.code === 'KeyF' && !e.repeat) requestAction('ultimate');
+  if (e.code === 'Space' && !e.repeat && running && !ended && player.active && player.grounded && dodgeT <= 0) sfx('jump', { vol: 0.45 });
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
+    requestAction('dodge');
+  }
+  if (e.code === 'KeyR' && !e.repeat) requestAction('heal');
   // Samurai: second jump in mid-air
   if (e.code === 'Space' && !e.repeat && running && !ended && cls.doubleJump && !player.grounded && !airJumpUsed && dodgeT <= 0) {
     airJumpUsed = true;
     const v = player.velocity;
     player.setVelocity([v.x, 7, v.z]);
     playClip('Jump_Start');
+    sfx('jump', { vol: 0.6, rate: 1.15 });
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 0.2, player.position.z), 8);
   }
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
@@ -1793,11 +2770,10 @@ window.addEventListener('keyup', e => {
   keys[e.code] = false;
 });
 renderer.domElement.addEventListener('mousedown', e => {
-  if (e.button === 2) tryAttack('heavy');
+  if (e.button === 2) requestAction('heavy');
 });
 
-$('loading').textContent = `${cls.name} is ready.`;
-$('play-btn').classList.remove('hidden');
+$('loading').textContent = 'Preparing the arena...';
 document.querySelectorAll('.change-class').forEach(btn => {
   btn.onclick = () => {
     music.pause(); // back to the title: it restarts with the title music
@@ -1810,16 +2786,29 @@ $('play-btn').onclick = () => {
   ['hud-top', 'boss-hud', 'controls'].forEach(id => $(id).classList.remove('hidden'));
   if (cls.doubleJump && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Space in air: double jump';
   if (cls.float && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: float';
-  if (cls.ballForm && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: boulder form (faster, rams the boss)<br>RMB: boulder charge';
+  if (cls.ballForm && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: boulder form (faster, rams the boss)<br>RMB: boulder charge (4 s cooldown)';
   if (ULT && !$('controls').dataset.extra) $('controls').innerHTML += `<br>F: ultimate (${ULT.name})`;
   $('controls').dataset.extra = '1';
   running = true;
+  fight.t0 = gameTime;
   stopTitleMusic(); // hand over to the boss theme
   music.play().catch(() => {});
   player.start();
-  showBanner(boss.def.name);
+  showBanner(depth ? `${boss.def.short} · Depth ${Prog.ROMAN[depth]}` : boss.def.name);
+  setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 900);
 };
 $('resume-btn').onclick = () => player.start();
+$('descend-btn').onclick = () => {
+  if (depth >= Prog.MAX_DEPTH) return;
+  depth++;
+  profile.lastDepth[boss.def.key] = depth;
+  saveNow();
+  applyDepth();
+  $('won').classList.add('hidden');
+  resetGame();
+  player.start();
+  showBanner(`Depth ${Prog.ROMAN[depth]} · ${Prog.DEPTHS[depth].name}`);
+};
 document.querySelectorAll('.retry').forEach(btn => {
   btn.onclick = () => {
     $('died').classList.add('hidden');
@@ -1830,24 +2819,25 @@ document.querySelectorAll('.retry').forEach(btn => {
 });
 
 // ---------- Update ----------
+function updateStamina(dt) {
+  if (ended) return;
+  staminaFailT = Math.max(0, staminaFailT - dt);
+  // Wind-ups/contact and rolls exert stamina; late swing recovery is a chance
+  // to catch a breath. Flask use and taking a hit don't spend stamina.
+  staminaPool.update(dt, (!!attack && !recoveryReady(attack, 'dodge')) || dodgeT > 0 || ballForm);
+}
+
 function updatePlayer(dt) {
   iframes = Math.max(0, iframes - dt);
   hurtFlash = Math.max(0, hurtFlash - dt * 2);
-  staminaDelay -= dt;
-  if (staminaDelay <= 0 && !attack && dodgeT <= 0) {
-    stamina = Math.min(MAX_ST, stamina + ST_REGEN * (exhausted ? 1.3 : 1) * dt);
-    if (exhausted && stamina >= MAX_ST * ST_RECOVER) exhausted = false;
+  if (hurtT > 0) {
+    hurtT = Math.max(0, hurtT - dt);
+    if (hurtT === 0 && !ended) player.setMoveSpeed(SPEED, SPEED);
   }
-  $('st-fill').classList.toggle('exhausted', exhausted);
+  updateStamina(dt);
   updateProjectiles(dt);
   updateGlitter(dt);
   updateMinions(dt);
-
-  // Buffered dodge input
-  if (lastDodgePress >= 0 && gameTime - lastDodgePress < 0.25 && dodgeT <= 0.08) {
-    if (dodgeT > 0) dodgeT = 0;
-    if (tryDodge()) lastDodgePress = -1;
-  }
 
   // Dodge roll: sustain the burst, then ease out
   if (dodgeT > 0) {
@@ -1886,12 +2876,13 @@ function updatePlayer(dt) {
   if (attack) {
     attack.t += dt;
     const a = attack;
+    if (a.faceDir) faceAttack(a.faceDir);
     const wind = a.hitAt * 0.7;
     if (a.rollDir) updateRollCharge(a, dt);
     if (a.lungeDir) {
       const LT = a.lungeTime || 0.28;
       if (a.t < LT) {
-        if (a.homing && boss.alive) { // keep curving toward the boss during the pounce
+        if (lockedOn && a.homing && boss.alive) { // lock-on permits steering during the pounce
           const tx = boss.pos.x - player.position.x, tz = boss.pos.z - player.position.z;
           const tl = Math.hypot(tx, tz);
           if (tl > 1.7) {
@@ -1931,24 +2922,23 @@ function updatePlayer(dt) {
       swordPivot.rotation.x = THREE.MathUtils.lerp(2.0, REST_X, p);
       swordPivot.rotation.z = THREE.MathUtils.lerp(swordPivot.rotation.z, 0, p);
     }
+    // A swing whooshes as the blade comes through; a spell sounds as it leaves the hand
+    if (!a.swung && a.t >= (a.projectile || a.nova ? a.hitAt : a.hitAt * 0.6)) {
+      a.swung = true;
+      attackSound(a);
+    }
     if (!a.hit && a.t >= a.hitAt) {
-      a.hit = true;
-      if (a.summon) summonMinions(a.summon);
-      else if (a.projectile) castProjectiles(a);
-      else if (a.nova) castNova(a);
-      else checkPlayerHit(a);
+      if (a.summon) { a.hit = true; summonMinions(a.summon); }
+      else if (a.projectile) { a.hit = true; castProjectiles(a); }
+      else if (a.nova) { a.hit = true; castNova(a); }
+      else if (a.t <= a.hitAt + 0.12) a.hit = checkPlayerHit(a);
     }
     if (a.t >= a.dur) {
       attack = null;
+      releaseAttackClip();
       if (!swordInHand) swordPivot.rotation.set(REST_X, 0, 0);
       player.setMoveSpeed(SPEED, SPEED);
-      if (buffered) {
-        const k = buffered;
-        buffered = null;
-        tryAttack(k);
-      } else {
-        lightChain = 0;
-      }
+      if (!actionBuffer.kind) lightChain = 0;
     }
   }
 
@@ -1993,10 +2983,7 @@ function castNova(a) {
   const p = player.position;
   iframes = Math.max(iframes, n.iframes);
   hp = Math.min(MAX_HP, hp + MAX_HP * n.heal);
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.7, 1, 48),
-    new THREE.MeshBasicMaterial({ color: n.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-  );
+  const ring = fxMesh('nova', n.color);
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(p.x, p.y + 0.15, p.z);
   scene.add(ring);
@@ -2017,9 +3004,7 @@ function updateNovas(dt) {
     n.ring.scale.setScalar(0.3 + n.radius * (1 - (1 - k) * (1 - k)));
     n.ring.material.opacity = 0.9 * (1 - k);
     if (k >= 1) {
-      scene.remove(n.ring);
-      n.ring.geometry.dispose();
-      n.ring.material.dispose();
+      fxDone(n.ring);
       novas.splice(i, 1);
     }
   }
@@ -2030,13 +3015,16 @@ let ballForm = false;
 let ballFormK = 0;
 let ballSpin = 0;
 let spaceHeldT = 0;
+let ballExhausted = false;
 let ballHitCd = 0;
 function updateBallForm(dt) {
   const bf = cls.ballForm;
   if (!bf || !ballPivot) return;
   spaceHeldT = keys.Space ? spaceHeldT + dt : 0;
+  if (!keys.Space) ballExhausted = false;
   ballHitCd = Math.max(0, ballHitCd - dt);
-  const want = running && !ended && hp > 0 && player.active && spaceHeldT > bf.holdTime && !attack && dodgeT <= 0 && healT <= 0;
+  let want = running && !ended && hp > 0 && hurtT <= 0 && player.active && !ballExhausted && spaceHeldT > bf.holdTime && !attack && dodgeT <= 0 && healT <= 0;
+  if (want && !spendStamina(ballForm ? 12 * dt : 8)) { want = false; ballExhausted = true; }
   if (want !== ballForm) {
     ballForm = want;
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + ballRadius, player.position.z), want ? 12 : 8);
@@ -2056,7 +3044,8 @@ function updateBallForm(dt) {
       ballHitCd = bf.cooldown;
       applyBossDamage(bf.dmg, bf.poise, 'light', new THREE.Vector3(player.position.x + dx * 0.5, player.position.y + ballRadius, player.position.z + dz * 0.5), true);
       // Knock the boulder back off the boss
-      player.setVelocity([-dx / d * 6, 3, -dz / d * 6]);
+      const safeD = Math.max(0.001, d);
+      player.setVelocity([-dx / safeD * 6, 3, -dz / safeD * 6]);
     }
   }
 }
@@ -2082,10 +3071,10 @@ function updateRollCharge(a, dt) {
     // Curl up in place
     player.setVelocity([0, player.velocity.y, 0]);
   } else if (a.t < chargeEnd && !a.bounced) {
-    // Home gently toward the boss while barreling forward
-    if (boss.alive) {
+    // Curve gently toward the boss while barreling forward, only if launched at him
+    if (lockedOn && boss.alive && a.rollSteer) {
       const want = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
-      if (want.lengthSq() > 0.01) a.rollDir.lerp(want.normalize(), Math.min(1, dt * 3)).normalize();
+      if (want.lengthSq() > 0.01) a.rollDir.lerp(want.normalize(), Math.min(1, dt * (r.steer ?? 3))).normalize();
     }
     player.setVelocity([a.rollDir.x * r.speed, player.velocity.y, a.rollDir.z * r.speed]);
     player.visual.rotation.y = Math.atan2(a.rollDir.x, a.rollDir.z);
@@ -2101,7 +3090,7 @@ function updateRollCharge(a, dt) {
       a.bounced = true;
       applyBossDamage(a.dmg, a.poise, 'heavy', new THREE.Vector3(player.position.x + dx * 0.5, player.position.y + 1.2, player.position.z + dz * 0.5), true);
       shakeAmt = Math.max(shakeAmt, 0.7);
-      sfx('slam');
+      sfx('golem_ult', { vol: 0.8, rate: 1.1 });
       // Bounce off and start unrolling straight away
       player.setVelocity([-a.rollDir.x * 7, 4, -a.rollDir.z * 7]);
       a.t = Math.max(a.t, chargeEnd);
@@ -2331,17 +3320,12 @@ function animateProcedural(dt) {
 }
 
 function checkPlayerHit(a) {
-  if (!boss.alive) return;
+  if (!boss.alive) return false;
   const p = player.position;
   const dx = boss.pos.x - p.x;
   const dz = boss.pos.z - p.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist - 1.5 > a.range) return;
-  if (Math.abs(boss.pos.y - p.y) > 3) return;
-  const f = new THREE.Vector3();
-  camera.getWorldDirection(f);
-  const ang = Math.abs(Math.atan2(f.x * dz - f.z * dx, f.x * dx + f.z * dz));
-  if (ang > 1.4 && dist > 2.2) return;
+  const f = player.forward;
+  if (!meleeInArc(dx, dz, boss.pos.y - p.y, f.x, f.z, a.range)) return false;
   let dmg = a.dmg;
   if (cls.backstab) {
     // behind = player sits outside the boss's front 120° cone
@@ -2350,39 +3334,53 @@ function checkPlayerHit(a) {
     if (bf.dot(toP) < -0.3) {
       dmg *= cls.backstab;
       showBanner('Backstab');
+      sfx('crit', { vol: 0.9 });
     }
   }
   applyBossDamage(dmg, a.poise, a.kind, new THREE.Vector3(p.x + dx * 0.6, p.y + 1.3, p.z + dz * 0.6), true);
+  return true;
 }
 
-function applyBossDamage(dmg, poise, kind, at, melee, charge = 1) {
+function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (!boss.alive) return;
-  addUltCharge(charge);
-  const wasStagger = boss.state === 'stagger';
-  if (buff.frenzy > 0) dmg *= 1.5;
-  if (sleepT > 0) dmg *= 1.5;
-  const dealt = boss.takeDamage(dmg, poise);
+  if (buff.frenzy > 0) dmg *= 1.3;
+  if (sleepT > 0) dmg *= 1.25;
+  const wasStaggered = boss.state === 'stagger';
+  const dealt = boss.takeDamage(dmg, poise, source === 'direct');
+  if (source !== 'ultimate') earnUltimate('damage', dealt);
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
-  if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.35);
-  sfx('hit');
-  hitstop = kind === 'heavy' ? 0.12 : 0.06;
+  if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
+  sfx(KIT.hit, { at, vol: source === 'ultimate' ? 0.45 : kind === 'heavy' ? 1 : 0.75, rate: kind === 'heavy' ? 0.9 : 1, gap: 0.05, reverb: 0.3 });
+  if (boss.lastCritical) sfx('crit', { at, vol: 1 });
+  if (boss.alive && !wasStaggered && boss.state === 'stagger') sfx(boss.def?.sfx?.stagger, { at: boss.pos, vol: 1 });
+  // A short contact pause for both fighters. Ranged volleys and thralls must not repeatedly stop time.
+  if (melee && source === 'direct') hitstop = Math.max(hitstop, kind === 'heavy' ? 0.05 : 0.033);
   shakeAmt = Math.max(shakeAmt, kind === 'heavy' ? 0.45 : 0.2);
   spawnSparks(at, kind === 'heavy' ? 18 : 9);
-  if (wasStagger) showBanner('Critical Hit');
+  if (boss.lastCritical) showBanner('Critical Hit');
   if (!boss.alive) {
     showBanner('');
+    sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
+    audio.say(boss.def?.sfx?.voice.death);
     endGame(true);
   }
 }
 
 const bossCtx = {
   player: new THREE.Vector3(),
-  hurt: hurtPlayer,
+  // The boss sees a flask being drunk and may punish it (boss-ai.js)
+  get healing() { return healT > 0 && !ended; },
+  hurt: (dmg, from) => hurtPlayer(dmg * depthMods().dmgMul, from),
   shake: a => {
     shakeAmt = Math.max(shakeAmt, a);
   },
   sfx,
-  onPhase: () => showBanner('The Warden is Enraged'),
+  // Boss sounds come from where he stands
+  sound: (name, pos, opts) => sfx(name, { at: pos || boss.pos, vol: 0.95, reverb: 0.45, ...opts }),
+  onPhase: () => {
+    showBanner(boss.def.phaseText || `${boss.def.short} is Enraged`);
+    audio.say(boss.def?.sfx?.voice.phase);
+  },
   // Boss attacks shatter thralls caught in them
   area: (center, radius) => {
     for (const m of minions) {
@@ -2397,16 +3395,18 @@ const bossCtx = {
 };
 
 function updateGame(dt) {
+  simSteps++;
+  boss.beginStep();
   if (!running) return;
   gameTime += dt;
   updatePlayer(dt);
   updateUlt(dt);
+  updateAirAbilities(dt);
+  updateBallForm(dt);
   // Keep player inside arena
   const p = player.position;
   bossCtx.player.set(p.x, p.y, p.z);
-  if (hitstop > 0) {
-    hitstop -= dt;
-  } else if (bossFreezeT > 0 && boss.alive) {
+  if (bossFreezeT > 0 && boss.alive) {
     // frozen in time / asleep
   } else if (!ended || !boss.alive) {
     boss.update(dt, bossCtx);
@@ -2415,63 +3415,240 @@ function updateGame(dt) {
 }
 
 function updateEffects(dt) {
-  for (const s of sparks) {
-    s.life -= dt;
-    s.v.y -= 18 * dt;
-    s.m.position.addScaledVector(s.v, dt);
+  if (!sparkN) { sparkMesh.count = 0; return; }
+  const m = sparkMesh.instanceMatrix.array;
+  let n = 0;
+  for (let i = 0; i < sparkN; i++) {
+    const life = sparkLife[i] - dt;
+    if (life <= 0) continue;
+    const a = i * 3, b = n * 3, o = n * 16;
+    const vy = sparkVel[a + 1] - 18 * dt;
+    const x = sparkPos[a] + sparkVel[a] * dt, y = sparkPos[a + 1] + vy * dt, z = sparkPos[a + 2] + sparkVel[a + 2] * dt;
+    // live sparks are packed toward the front of the arrays as dead ones drop out
+    sparkVel[b] = sparkVel[a]; sparkVel[b + 1] = vy; sparkVel[b + 2] = sparkVel[a + 2];
+    sparkPos[b] = x; sparkPos[b + 1] = y; sparkPos[b + 2] = z;
+    sparkLife[n] = life;
+    const size = Math.min(1, life * 5); // shrink away over the last fifth of a second
+    m[o] = size; m[o + 1] = 0; m[o + 2] = 0; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = size; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = size; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    n++;
   }
-  sparks = sparks.filter(s => {
-    if (s.life <= 0) {
-      scene.remove(s.m);
-      return false;
-    }
-    return true;
-  });
+  sparkN = n;
+  sparkMesh.count = n;
+  sparkMesh.instanceMatrix.needsUpdate = true;
 }
 
+// The HUD is written to the page only when a value changes. Setting styles every frame (even to the same
+// value) made the browser redo layout and repaint the full-screen red vignette 60 times a second.
+const hudLast = {};
+const hudEl = {
+  hp: $('hp-fill'), st: $('st-fill'), flasks: $('flask-n'), boss: $('boss-fill'), poise: $('poise-fill'),
+  vignette: $('vignette'), pause: $('pause'),
+};
+function hudSet(key, value, apply) {
+  if (hudLast[key] === value) return;
+  hudLast[key] = value;
+  apply(value);
+}
+const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 10; // tenths of a percent
 function updateHud() {
-  $('hp-fill').style.width = (hp / MAX_HP) * 100 + '%';
-  $('st-fill').style.width = (Math.max(0, stamina) / MAX_ST) * 100 + '%';
-  $('flask-n').textContent = flasks;
-  $('boss-fill').style.width = (boss.hp / boss.maxHp) * 100 + '%';
-  $('poise-fill').style.width = boss.poise + '%';
+  hudSet('hp', pct(hp / MAX_HP), v => { hudEl.hp.style.width = v + '%'; });
+  hudSet('st', pct(staminaPool.value / MAX_ST), v => {
+    hudEl.st.style.width = v + '%';
+    hudEl.st.setAttribute('aria-valuenow', v);
+  });
+  hudSet('exhausted', staminaFailT > 0 || staminaPool.value < actionCost(cls.dodge.cost), v => hudEl.st.classList.toggle('exhausted', v));
+  hudSet('flasks', flasks, v => { hudEl.flasks.textContent = v; });
+  hudSet('boss', pct(boss.hp / boss.maxHp), v => { hudEl.boss.style.width = v + '%'; });
+  hudSet('poise', pct(boss.poise / 100), v => { hudEl.poise.style.width = v + '%'; });
   updateUltHud();
-  $('vignette').style.boxShadow = `inset 0 0 220px rgba(160,0,0,${hurtFlash * 0.8})`;
-  const paused = running && !ended && !player.active;
-  $('pause').classList.toggle('hidden', !paused);
+  hudSet('hurt', Math.round(hurtFlash * 20) / 20, v => { hudEl.vignette.style.opacity = v; });
+  hudSet('paused', running && !ended && !player.active, v => hudEl.pause.classList.toggle('hidden', !v));
 }
 
 // ---------- Loop ----------
+const STEP = 1 / 60; // the simulation's fixed step (roseblox default)
+let simSteps = 0;
+
+// Frame pacing. A display refreshes at a fixed rate, but the frame times the browser reports jitter by a
+// fraction of a millisecond. Fed straight into a fixed-step simulation, that jitter makes it run no step on
+// some frames and two on others, which shows as judder on anything the simulation moves. So each frame's
+// time is snapped to a whole number of display refreshes once the refresh rate is known.
+const REFRESH_RATES = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240];
+const paceSamples = new Float32Array(30);
+let paceCount = 0;
+let refreshInterval = 0;
+function pace(dt) {
+  if (dt <= 0) return 0;
+  paceSamples[paceCount++ % paceSamples.length] = dt;
+  if (paceCount % paceSamples.length === 0) {
+    const sorted = Array.from(paceSamples).sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    refreshInterval = 0;
+    for (const hz of REFRESH_RATES) if (Math.abs(median * hz - 1) < 0.02) refreshInterval = 1 / hz;
+  }
+  if (!refreshInterval) return dt;
+  const frames = Math.round(dt / refreshInterval);
+  return frames >= 1 && Math.abs(dt - frames * refreshInterval) < refreshInterval * 0.25 ? frames * refreshInterval : dt;
+}
+
+// Performance overlay (F3 or `): frame rate, worst frame of the last half second, and scene cost
+const perfEl = document.createElement('div');
+perfEl.id = 'perf';
+perfEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:50;font:11px/1.5 monospace;color:#9fffb0;background:rgba(0,0,0,.6);padding:4px 8px;white-space:pre;pointer-events:none;display:none';
+document.body.appendChild(perfEl);
+let perfOn = false, perfFrames = 0, perfWorst = 0, perfSince = 0;
+window.addEventListener('keydown', e => {
+  if (e.code !== 'F3' && e.code !== 'Backquote') return;
+  e.preventDefault();
+  perfOn = !perfOn;
+  perfFrames = 0;
+  perfWorst = 0;
+  perfSince = performance.now();
+  perfEl.style.display = perfOn ? 'block' : 'none';
+});
+function updatePerf(now, rawDt) {
+  perfFrames++;
+  perfWorst = Math.max(perfWorst, rawDt);
+  if (now - perfSince < 500) return;
+  const r = renderer.info.render;
+  perfEl.textContent = `${Math.round(perfFrames * 1000 / (now - perfSince))} fps   worst ${(perfWorst * 1000).toFixed(1)} ms   display ${refreshInterval ? Math.round(1 / refreshInterval) + ' Hz' : '?'}\n`
+    + `${r.calls} draws   ${Math.round(r.triangles / 1000)}k tris   ${renderer.info.programs.length} shaders`;
+  perfFrames = 0;
+  perfWorst = 0;
+  perfSince = now;
+}
+
 const timer = new THREE.Timer();
 const shakeOffset = new THREE.Vector3();
-renderer.setAnimationLoop(time => {
+// One options object for every frame (a fresh object and closure per frame is avoidable garbage)
+const advanceOptions = {
+  paused: true,
+  beforeStep: () => actionBuffer.take(gameTime, startAction),
+  afterStep: () => updateGame(STEP),
+};
+let simLag = 0;       // simulated time not yet turned into a step (mirrors roseblox's accumulator)
+let stepAlpha = 1;    // how far this frame sits between the last two steps
+let wasPaused = true;
+function frame(time) {
   timer.update(time);
-  const dt = Math.min(0.05, Math.max(0, timer.getDelta()));
-  world.advance(dt, {
-    paused: !player.active,
-    afterStep: step => updateGame(typeof step === 'number' ? step : (step && step.dt) || 1 / 60),
-  });
-  if (player.active || ended) {
-    updateEffects(dt);
+  const rawDt = Math.max(0, timer.getDelta());
+  const frameDt = Math.min(0.05, rawDt);
+  let dt = pace(frameDt);
+  const paused = !player.active;
+  if (paused !== wasPaused) {
+    wasPaused = paused;
+    clearCombatInput();
+    simLag = 0;
+    // roseblox empties its accumulator whenever play resumes. Refill it to just under one step: with the
+    // frame time snapped to the display, the drawn frame then always shows the step that just ran rather
+    // than the one before it, which takes a 60th of a second off what you see after an input.
+    if (!paused) dt += STEP * 0.9;
   }
-  updateLockOn(dt);
-  updateAirAbilities(dt);
-  updateBallForm(dt);
-  updateNovas(dt);
-  updateQuadruped(dt);
-  arena.update(dt, time / 1000, boss.phase === 2);
+  if (!paused && hitstop > 0) {
+    const hold = Math.min(hitstop, frameDt);
+    hitstop = Math.max(0, hitstop - hold);
+    dt = Math.max(0, dt - hold);
+  }
+  advanceOptions.paused = paused;
+  const before = simSteps;
+  world.advance(dt, advanceOptions);
+  if (paused) {
+    stepAlpha = 1;
+  } else {
+    simLag = Math.max(0, simLag + dt - (simSteps - before) * STEP);
+    if (simLag + 1e-10 >= STEP) simLag -= Math.floor((simLag + 1e-10) / STEP) * STEP;
+    stepAlpha = Math.min(1, simLag / STEP);
+  }
+  if (player.active || ended) {
+    updateEffects(frameDt);
+    updateNovas(frameDt);
+    updateQuadruped(dt);
+  }
+  updateCombatCamera();
+  updateLockOn(frameDt);
+  if (lockedOn) updateCombatCamera();
+  boss.present(stepAlpha);
+  presentProjectiles(stepAlpha);
+  { const e = camera.matrixWorld.elements; audio.update(camera.position.x, camera.position.z, e[0], e[2]); }
+  updateBeastForm(paused ? 0 : dt);
+  arena.update(frameDt, time / 1000, boss.phase === 2);
   updateHud();
 
-  shakeAmt = Math.max(0, shakeAmt - dt * 2.5);
+  shakeAmt = Math.max(0, shakeAmt - frameDt * 2.5);
   shakeOffset.set((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(shakeAmt * 0.4);
   camera.position.add(shakeOffset);
   renderer.render(scene, camera);
   camera.position.sub(shakeOffset);
-});
-// __TEMP_DEBUG_HOOK__ (removed before hand-off)
-window.__dbg = {
+  if (perfOn) updatePerf(time, rawDt);
+}
+
+// Warm-up: compile every shader and upload every texture the fight can use while the loading text is
+// still up. Anything left for later compiles in the middle of the fight, and on a cold start that is a
+// freeze of up to a second (first beam, first spell, first hit spark).
+async function warmUp() {
+  // One of each pooled effect, parked in the scene so its shader is part of the compile
+  for (const kind of Object.keys(FX_GEO)) fxDone(fxMesh(kind, 0xffffff));
+  if (ULT?.type === 'legion') fxDone(fxMesh('tether', 0x5fffd0, 1));
+  if (castLights.length) retireProjectile({ mesh: projMesh(0xffffff) });
+  const uploaded = new Set();
+  const visit = o => {
+    if (o.userData.inactiveBoss) return; // the boss that was not picked is never drawn
+    for (const m of [].concat(o.material || [])) {
+      for (const slot of TEXTURE_SLOTS) {
+        const tex = m[slot];
+        if (!tex?.isTexture || !tex.image || uploaded.has(tex)) continue;
+        uploaded.add(tex);
+        try { renderer.initTexture(tex); } catch (e) { /* uploads on first draw instead */ }
+      }
+    }
+    for (const child of o.children) visit(child);
+  };
+  visit(scene);
+  let compileTimeout;
+  try {
+    const compiling = renderer.compileAsync(scene, camera);
+    renderer.getContext().flush();
+    // Some embedded browsers never report parallel compilation complete until a draw submits it.
+    // Finish that draw behind the loading screen instead of waiting forever for the ready button.
+    await Promise.race([compiling, new Promise(resolve => { compileTimeout = setTimeout(resolve, 3000); })]);
+  } catch (e) {
+    try { renderer.compile(scene, camera); } catch (e2) { /* compiles on first draw instead */ }
+  } finally {
+    clearTimeout(compileTimeout);
+  }
+  // Draw two frames behind the loading screen so anything the compile pass missed is paid for now. Pooled
+  // thralls stand under the floor for these frames: the shadow pass only compiles its shader for a caster
+  // it has actually drawn.
+  for (const rig of minionIdle) {
+    rig.group.position.set(0, -4, 0);
+    rig.group.visible = true;
+  }
+  if (beastForm) { beastForm.syncPose(); beastForm.root.visible = true; } // compile its shadow shader too
+  for (let i = 0; i < 2; i++) {
+    boss.present(1);
+    renderer.render(scene, camera);
+    await new Promise(resolve => {
+      const fallback = setTimeout(() => { cancelAnimationFrame(paint); resolve(); }, 100);
+      const paint = requestAnimationFrame(() => { clearTimeout(fallback); resolve(); });
+    });
+  }
+  for (const rig of minionIdle) rig.group.visible = false;
+  if (beastForm) beastForm.root.visible = false;
+}
+await warmUp();
+$('loading').textContent = `${cls.name} is ready.`;
+$('play-btn').classList.remove('hidden');
+renderer.setAnimationLoop(frame);
+
+// Test hook for automated playtests: only present when the page is opened with ?debug
+if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
+  audio,
   THREE, renderer, scene, camera, player, boss, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
+  requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
-  get s() { return { hp, stamina, dodgeT, healT, gameTime, running, ended, flasks }; },
-  setStamina(v) { stamina = v; exhausted = false; }, setHp(v) { hp = v; },
+  get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
+  setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; },
 };

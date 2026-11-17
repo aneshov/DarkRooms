@@ -248,6 +248,9 @@ export const STRIKE = {
   Punch_Jab: [0.12, 0.19], Punch_Cross: [0.16, 0.24], Melee_Hook: [0.46, 0.58],
   // Spell gestures are short: hold the gathered pose, then release at contact
   Spell_Simple_Shoot: [0.12, 0.28], Spell_Simple_Enter: [0.35, 0.62], Spell_Simple_Exit: [0.2, 0.42],
+  // Frost Giant (his own Meshy clips; measured from hand positions): fist drawn back -> fist lands
+  Frost_SwipeL: [0.4, 0.58], Frost_SwipeR: [0.23, 0.37], Frost_Slam: [0.45, 0.6], Frost_Smash: [0.57, 0.86],
+  Frost_Throw: [0.59, 0.83],
 };
 
 // Clips that should play at their own speed and freeze on the last frame when a move lasts longer
@@ -280,4 +283,33 @@ export function strikeClipTime(name, duration, t, hitAt, total, { lead, maxStret
   const from = contact + creep * held;
   const rate = THREE.MathUtils.clamp((duration - from) / Math.max(0.05, total - hitAt), 0.7, 1.5);
   return Math.min(last, from + rate * (t - hitAt));
+}
+
+// Sample separately fitted form clips at the driver's exact playheads and blend weights.
+// A creature transformation needs its own neutral stance: copying the already-retargeted
+// skin's pose compounds bent knees and a twisted sword idle. Bake the form from the
+// original animation source instead, then follow the controller's existing actions.
+export function createAnimationFollower(sourceMixer, sourceClips, targetRoot, targetClips) {
+  if (!sourceMixer || !targetClips?.length) return null;
+  const mixer = new THREE.AnimationMixer(targetRoot);
+  const pairs = [];
+  for (const clip of targetClips) {
+    const source = sourceClips.find(c => c.name === clip.name);
+    if (!source) continue;
+    const driver = sourceMixer.clipAction(source);
+    const action = mixer.clipAction(clip);
+    action.play();
+    action.paused = true;
+    action.setEffectiveWeight(0);
+    pairs.push({ driver, action, ratio: clip.duration / Math.max(1e-6, source.duration) });
+  }
+  if (!pairs.length) { mixer.uncacheRoot(targetRoot); return null; }
+  return function syncPose() {
+    for (const { driver, action, ratio } of pairs) {
+      action.setEffectiveWeight(driver.enabled && driver.isScheduled() ? driver.getEffectiveWeight() : 0);
+      action.time = driver.time * ratio;
+    }
+    // No independent clock: hitstop, attack retiming, crossfades and pause stay identical.
+    mixer.update(0);
+  };
 }
