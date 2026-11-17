@@ -596,7 +596,7 @@ const aura = (() => {
     red: [0xff3a1a, 0xff2a10, 0xff2010, 0xff3010],
     purple: [0xa040ff, 0x9a30ff, 0x8a20ff, 0x9a40ff],
     ice: [0x7ad8ff, 0x9fe6ff, 0x5ac0ff, 0xc8f2ff],
-    eclipse: [0xb8b0ff, 0x8a7aff, 0xe0dcff, 0x6a5aff],
+    eclipse: [0x5a4ac0, 0x3a2a90, 0x7a6ae0, 0x2a1a70],
   };
   let palKey = 'red';
   return {
@@ -647,7 +647,8 @@ const SHOWCASE = {
   warden: { clip: 'Sword_Idle', yaw: 0.35 },
   witch: { clip: 'Spell_Simple_Idle_Loop', yaw: 0.25 },
   frost: { clip: 'Idle', yaw: 0 },
-  duelist: { clip: 'Idle', yaw: 0.2 },
+  // Smaller than the others: a closer camera that frames him above the story text
+  duelist: { clip: 'Idle', yaw: 0.2, cam: { y: 1.7, z: 5.6, look: 0.9 } },
 };
 function showcasePose(b) {
   const look = SHOWCASE[b.def.key] || { clip: 'Idle', yaw: 0 };
@@ -823,13 +824,14 @@ renderer.setAnimationLoop(time => {
   const k = camZoom * camZoom * (3 - 2 * camZoom);
   const bp = boss.pos;
   const big = Math.max(0.62, boss.def.height / 5.2); // stand further back from a bigger foe, closer to a smaller one
+  const sc = SHOWCASE[boss.def.key]?.cam;
   camera.position.set(
     THREE.MathUtils.lerp(0.4, bp.x, k),
-    THREE.MathUtils.lerp(1.6, bp.y + 2.4 * big, k),
-    THREE.MathUtils.lerp(12.6, bp.z + 7.5 * big, k));
+    THREE.MathUtils.lerp(1.6, bp.y + (sc?.y ?? 2.4 * big), k),
+    THREE.MathUtils.lerp(12.6, bp.z + (sc?.z ?? 7.5 * big), k));
   camLook.set(
     THREE.MathUtils.lerp(0.2, bp.x, k),
-    THREE.MathUtils.lerp(1.9, bp.y + 2.2 * big, k),
+    THREE.MathUtils.lerp(1.9, bp.y + (sc?.look ?? 2.2 * big), k),
     THREE.MathUtils.lerp(0, bp.z, k));
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
