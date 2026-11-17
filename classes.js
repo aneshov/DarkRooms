@@ -53,7 +53,7 @@ export const CLASSES = {
       height: 1.8, hp: 95, stamina: 120, speed: 7.5, armor: 0, // EHP 95, safe at range
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 20 },
       light: { cost: 15, dmg: 24, poise: 7, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 32, size: 0.22, color: 0x7fb8ff, homing: 0.9, count: 1 } },
-      heavy: { cost: 36, dmg: 70, poise: 30, range: 0, clips: ['OverhandThrow'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1 } },
+      heavy: { cost: 36, dmg: 70, poise: 30, range: 0, clips: ['OverhandThrow'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1, look: 'void' } },
       // Ultimate (F): pulls dying stars from the sky in a meteor storm around the boss
       ult: { type: 'starfall', name: 'Starfall', active: 3.5, desc: 'Calls a storm of dying stars down upon the foe.', clip: 'Spell_Simple_Enter' },
       bars: { vigor: 2, might: 3, agility: 3 },
@@ -69,7 +69,7 @@ export const CLASSES = {
       height: 1.8, hp: 100, stamina: 110, speed: 7.3, armor: 0, // EHP 100 + thrall healing
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 20 },
       // Light: a straight, fast bone shard (barely homes, so you have to aim)
-      light: { cost: 14, dmg: 20, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 30, size: 0.18, color: 0x5fffd0, homing: 0.5, count: 1 } },
+      light: { cost: 14, dmg: 20, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 30, size: 0.18, color: 0x5fffd0, homing: 0.5, count: 1, look: 'soul' } },
       // Heavy: raise 2 skeleton thralls (max 3 alive, they crumble after a while or when caught in the boss's attacks)
       heavy: { cost: 42, dmg: 0, poise: 0, range: 0, clips: ['Spell_Simple_Enter'], minDuration: 0.85,
         summon: { model: 'assets/models/class-skeleton.glb', count: 2, max: 3, life: 12, dmg: 8, poise: 4, toughness: 3, rate: 1.3, speed: 6.5, height: 1.25, heal: 0.6 } },
@@ -158,7 +158,7 @@ export const CLASSES = {
       // Beast stances from the borrowed set: the hunched sword-ready idle and the forward-leaning sprint read as
       // a predator; the upright idle leaned back and the plain run flung his long arms out like a T
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
-      weapon: null, doubleJump: true,
+      weapon: null, doubleJump: true, hitStyle: 'claw',
       height: 2.2, hp: 105, stamina: 120, speed: 8.2, armor: 0.1, lifesteal: 0.1, atkSpeed: 1.45, // EHP 117 + lifesteal, fast claws
       dodge: { speed: 11.5, time: 0.43, iframes: 0.24, cost: 17 },
       // Light: quick flowing claw swipes that glide forward a little

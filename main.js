@@ -12,6 +12,7 @@ import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
 import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
 import { createAudio } from './audio.js';
+import { createSpells } from './spells.js';
 import * as Prog from './progression.js';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +33,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+const spells = createSpells(scene); // spell projectile looks and hit effects (spells.js)
 scene.fog = new THREE.FogExp2(0x2a2470, 0.014);
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
 
@@ -1821,20 +1823,10 @@ function aimDirection() {
 }
 
 // ---------- Projectiles (mage / necromancer) ----------
-const projGeo = new THREE.SphereGeometry(1, 10, 8);
-const projPool = [];
 // Idle pooled effect meshes wait under this hidden group, so the warm-up before a fight compiles their shaders
 const fxPark = new THREE.Group();
 fxPark.visible = false;
 scene.add(fxPark);
-function projMesh(color) {
-  const mesh = projPool.pop() || new THREE.Mesh(projGeo,
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
-  mesh.material.color.setHex(color);
-  mesh.rotation.set(0, 0, 0);
-  scene.add(mesh);
-  return mesh;
-}
 // Projectile glow. Each projectile used to carry its own light, but every change in the number of lights
 // makes three.js recompile all lit shaders (a visible freeze on each cast). Two lights that always exist
 // follow the newest projectiles instead, and sit at zero intensity when there are none.
@@ -1853,9 +1845,7 @@ function castProjectiles(a) {
   for (let i = 0; i < p.count; i++) {
     const spread = p.count > 1 ? (i - (p.count - 1) / 2) * (p.spread ?? 0.5) : 0;
     const dir = base.clone().applyAxisAngle(UP, spread);
-    const mesh = projMesh(p.color);
-    if (p.knife) mesh.scale.set(p.size * 0.35, p.size * 0.35, p.size * 2.6); // a thin glowing blade
-    else mesh.scale.setScalar(p.size);
+    const mesh = spells.make(p); // a look per caster (spells.js)
     const pos = new THREE.Vector3(player.position.x + dir.x * 0.8, player.position.y + 1.3 * hs, player.position.z + dir.z * 0.8);
     mesh.position.copy(pos);
     mesh.visible = p.dust ? i === 0 : true;
@@ -1960,21 +1950,22 @@ function updateProjectiles(dt) {
       continue;
     }
     pr.mesh.visible = true;
-    if (pr.fx?.dust) {
-      emitGlitter(pr.pos, pr.fx.dust, pr.fx.bloom ? 3 : 1, 0.6);
-      pr.mesh.scale.setScalar(pr.fx.size * (1 + 0.25 * Math.sin(pr.life * 40)));
+    if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, pr.fx.bloom ? 3 : 1, 0.6);
+    else if (pr.fx) {
+      pr.trail ||= spells.trail(spells.lookOf(pr.fx), pr.fx.color) || { n: 0 };
+      if (pr.trail.n) emitGlitter(pr.pos, pr.trail.colors, pr.trail.n, pr.trail.spd);
     }
     if (lockedOn && boss.alive && pr.homing) {
       const want = _projWant.copy(target).sub(pr.pos).normalize().multiplyScalar(pr.speed);
       pr.vel.lerp(want, Math.min(1, pr.homing * dt));
     }
     pr.pos.addScaledVector(pr.vel, dt);
-    if (pr.fx?.knife) pr.mesh.lookAt(_projWant.copy(pr.pos).add(pr.vel)); // point along the flight
-    else pr.mesh.rotation.y += dt * 8;
+    spells.step(pr.mesh, dt, pr.pos, pr.vel);
     if (boss.alive && pr.pos.distanceTo(target) < 2.0) {
       pr.life = 0;
       // Charge comes from actual damage, so splitting a spell into motes grants no extra charge
       applyBossDamage(pr.dmg, pr.poise, pr.kind, pr.pos.clone(), false);
+      spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff, heavy: pr.kind === 'heavy' });
       if (pr.fx?.mark && boss.alive) markBoss(pr.fx.mark);
       if (pr.fx?.bloom) bloomBurst(pr.pos.clone(), pr.fx);
       else if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, 10, 3);
@@ -1988,8 +1979,7 @@ function updateProjectiles(dt) {
   projectiles.length = keep;
 }
 function retireProjectile(pr) {
-  fxPark.add(pr.mesh); // leaves the scene, keeps its GPU resources for the next cast
-  projPool.push(pr.mesh);
+  spells.release(pr.mesh); // leaves the scene, kept for the next cast
 }
 // Per rendered frame: place projectiles between their last two simulation steps, and park the two
 // projectile lights on the newest ones
@@ -2001,7 +1991,7 @@ function presentProjectiles(alpha) {
     if (lit < castLights.length && pr.mesh.visible) {
       const light = castLights[lit++];
       light.position.copy(pr.mesh.position);
-      light.color.copy(pr.mesh.material.color);
+      light.color.setHex(pr.fx?.color ?? 0xffffff);
       light.intensity = 6;
     }
   }
@@ -2320,6 +2310,7 @@ function renderResults(r) {
 
 function resetGame() {
   clearTimeout(endTimer);
+  spells.clear();
   if (gauntlet) {
     clearTimeout(gauntletTimer);
     $('fade').classList.remove('on');
@@ -3730,6 +3721,8 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (boss.alive && !wasStaggered && boss.state === 'stagger') sfx(boss.def?.sfx?.stagger, { at: boss.pos, vol: 1 });
   // A short contact pause for both fighters. Ranged volleys and thralls must not repeatedly stop time.
   if (melee && source === 'direct') hitstop = Math.max(hitstop, kind === 'heavy' ? 0.05 : 0.033);
+  // What landed: a slash and sparks for blades, rakes for claws, a dust shockwave for fists (spells.js)
+  if (melee) spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { heavy: kind === 'heavy' });
   shakeAmt = Math.max(shakeAmt, kind === 'heavy' ? 0.45 : 0.2);
   spawnSparks(at, kind === 'heavy' ? 18 : 9);
   if (boss.lastCritical) showBanner('Critical Hit');
@@ -3951,6 +3944,7 @@ function frame(time) {
   }
   if (player.active || ended) {
     updateEffects(frameDt);
+    spells.update(frameDt);
     updateNovas(frameDt);
     updateQuadruped(dt);
   }
@@ -3979,7 +3973,14 @@ async function warmUp() {
   // One of each pooled effect, parked in the scene so its shader is part of the compile
   for (const kind of Object.keys(FX_GEO)) fxDone(fxMesh(kind, 0xffffff));
   if (ULT?.type === 'legion') fxDone(fxMesh('tether', 0x5fffd0, 1));
-  if (castLights.length) retireProjectile({ mesh: projMesh(0xffffff) });
+  // This class's spell projectiles, and every hit effect, built once and parked (shaders compile with the rest)
+  for (const p of [cls.light?.projectile, cls.heavy?.projectile].filter(Boolean)) {
+    const g = spells.make(p);
+    fxPark.add(g);
+    spells.release(g);
+  }
+  const far = new THREE.Vector3(0, -200, 0);
+  for (const style of ['blade', 'claw', 'fist', 'magic']) spells.hit(style, far, camera);
   const uploaded = new Set();
   const visit = o => {
     if (o.userData.inactiveBoss) return; // the boss that was not picked is never drawn
