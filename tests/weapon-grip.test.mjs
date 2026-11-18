@@ -125,16 +125,13 @@ check('the hilt follows GPU skinning through idle, walking and sword contact pos
   }
 });
 
-check('Morgrath releases straight ember sword cuts while Vesperine retains homing purple curses', () => {
-  for (const key of ['bolt', 'bolt3']) {
-    assert.match(WARDEN.moves[key].clip, /^Sword_/);
-    assert.equal(WARDEN.moves[key].homing, 0);
-    assert.equal(WARDEN.moves[key].dmg, 24);
-  }
+check('Morgrath fights with fire on the ground (no projectiles) while Vesperine retains homing purple curses', () => {
+  assert.ok(!Object.values(WARDEN.moves).some(m => m.type === 'projectile' || m.type === 'beam'));
+  assert.ok(WARDEN.scorch && WARDEN.moves.flamewave.type === 'firewave');
   assert.equal(WARDEN.shotColor, 0xff5a18);
   assert.equal(WITCH.shotColor, 0xb860ff);
   assert.equal(WITCH.moves.orbs.homing, 0.9);
-  boss.fireShots(WARDEN.moves.bolt3, new THREE.Vector3(0, 0, 20));
+  boss.fireShots({ type: 'projectile', count: 3, homing: 0, dmg: 24 }, new THREE.Vector3(0, 0, 20));
   assert.equal(boss.shots.length, 3);
   for (const shot of boss.shots) {
     assert.equal(shot.homing, 0); assert.equal(shot.mesh.material.color.getHex(), WARDEN.shotColor);
@@ -172,7 +169,7 @@ check('the corrected wrist closes the gauntlet on the palm side of the handle', 
 check('retry reuses the ember projectile pool without returning purple effects', () => {
   const meshes = new Set(boss.shots.map(s => s.mesh));
   boss.reset();
-  boss.fireShots(WARDEN.moves.bolt, new THREE.Vector3(0, 0, 20));
+  boss.fireShots({ type: 'projectile', count: 1, homing: 0, dmg: 24 }, new THREE.Vector3(0, 0, 20));
   assert.ok(meshes.has(boss.shots[0].mesh));
   assert.equal(boss.shots[0].mesh.material.color.getHex(), WARDEN.shotColor);
 });

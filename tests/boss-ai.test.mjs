@@ -125,17 +125,17 @@ check('combos branch: the same string plays out at different lengths and with di
   assert.ok(shapes.size >= 3, `twin strings seen: ${[...shapes].join(' / ')}`);
 });
 
-check('the death beam keeps its long cooldown', () => {
+check('the geyser eruption keeps its long cooldown', () => {
   const rng = seeded(5), state = fresh();
   let soon = 0, beams = 0, lastBeam = -Infinity;
   for (let t = 0; t < 4000; t += 2.5) {
     const pick = chooseAttack(WARDEN.ai, { dist: 20, behind: 0, phase: 1, now: t, rng, state });
-    if (pick?.id !== 'beam') continue;
+    if (pick?.id !== 'geysers') continue;
     beams++;
     if (t - lastBeam < 10) soon++;
     lastBeam = t;
   }
-  assert.ok(beams > 10 && soon / beams < 0.1, `beams ${beams}, within 10 s of the last: ${soon}`);
+  assert.ok(beams > 10 && soon / beams < 0.1, `eruptions ${beams}, within 10 s of the last: ${soon}`);
 });
 
 check('Caelum: every guard has a counter move, and the riposte is a real move', () => {
@@ -147,3 +147,15 @@ check('Caelum: every guard has a counter move, and the riposte is a real move', 
   assert.ok(DUELIST.ai.strings.some(s => s.moves.includes('guard')), 'he uses the guard');
 });
 console.log(`${checks} boss attack-selection checks passed.`);
+
+check('every boss has a signature no other boss shares', () => {
+  const types = b => new Set(Object.values(b.moves).map(m => m.type));
+  const own = { warden: ['firewave', 'eruption'], witch: ['beam', 'runes', 'nova'], frost: ['breath', 'quake', 'rupture', 'impale', 'shatter'],
+    duelist: ['guard'], shepherd: ['raise', 'pyre', 'hook', 'toll', 'harvest'] };
+  for (const b of BOSSES) for (const t of own[b.key]) {
+    assert.ok(types(b).has(t), `${b.key} has ${t}`);
+    for (const o of BOSSES) if (o !== b) assert.ok(!types(o).has(t), `${t} is ${b.key}'s alone, not ${o.key}'s`);
+  }
+  for (const b of BOSSES) for (const st of b.ai.strings) for (const mv of st.moves.concat((st.tail || []).map(x => x[0])))
+    for (const id of mv.split('|')) assert.ok(b.moves[id], `${b.key}/${st.id} uses a real move (${id})`);
+});

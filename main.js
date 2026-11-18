@@ -1725,7 +1725,8 @@ let dodgeT = 0;
 let dodgeRewarded = false;
 const DODGE_TIME = cls.dodge.time;
 const DODGE_SPEED = cls.dodge.speed;
-const SPEED = cls.speed;
+const BASE_SPEED = cls.speed;
+let SPEED = BASE_SPEED; // lowered by Ymir's Chill
 const dodgeDir = new THREE.Vector3();
 let lockedOn = false;
 let hurtT = 0;
@@ -2381,7 +2382,7 @@ function hurtPlayer(rawDmg, from) {
     spells.hit('blade', new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), camera);
     sfx(KIT.deflect, { vol: 0.9 });
     showBanner(far ? 'Deflected' : 'Turned Aside');
-    return;
+    return false;
   }
   if (iframes > 0) {
     if (dodgeT > 0 && !dodgeRewarded) {
@@ -2394,7 +2395,7 @@ function hurtPlayer(rawDmg, from) {
       const p = player.position;
       spawnSparks(new THREE.Vector3(p.x, p.y + 1 * hs, p.z), 6);
     }
-    return;
+    return false;
   }
   let dmg = rawDmg * (1 - (cls.armor || 0));
   if (buff.aegis > 0) dmg *= 0.5;   // Knight: holy aegis
@@ -2419,7 +2420,7 @@ function hurtPlayer(rawDmg, from) {
     showBanner('Bones Reassemble');
     sfx('necro_heavy', { vol: 1, rate: 0.85 });
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), 30);
-    return;
+    return true;
   }
   hurtFlash = 1;
   shakeAmt = Math.max(shakeAmt, 0.6);
@@ -2438,7 +2439,37 @@ function hurtPlayer(rawDmg, from) {
   player.setMoveSpeed(0, 0);
   spawnSparks(new THREE.Vector3(p.x, p.y + 1.2, p.z), 10);
   if (hp <= 0) endGame(false);
+  return true;
 }
+// Chip damage with no knockdown (Morgrath's burning ground, Ymir's breath). A roll's i-frames pass it.
+function chipPlayer(rawDmg) {
+  if (ended || iframes > 0 || deflectT > 0 || hp <= 0) return false;
+  let dmg = rawDmg * (1 - (cls.armor || 0));
+  if (buff.aegis > 0) dmg *= 0.5;
+  if (buff.stone > 0) dmg *= 0.4;
+  if (buff.form > 0 && ULT?.dr) dmg *= 1 - ULT.dr;
+  if (dmg >= hp) return hurtPlayer(rawDmg, player.position); // the killing tick is a real blow
+  hp -= dmg;
+  hurtFlash = Math.max(hurtFlash, 0.35);
+  return true;
+}
+// Ymir's Chill: stacks from his ice, each slowing the fighter; they thaw one at a time
+const CHILL_MAX = 3, CHILL_SLOW = 0.14, CHILL_THAW = 2.6;
+let chill = 0, chillT = 0;
+function addChill(n) {
+  if (ended) return;
+  const before = chill;
+  chill = Math.min(CHILL_MAX, chill + n);
+  chillT = CHILL_THAW;
+  if (chill > before) {
+    const p = player.position;
+    emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0xbfefff, 0x6fd8ff, 0xffffff], 10, 1.4);
+    if (chill === CHILL_MAX && before < CHILL_MAX) showBanner('Frozen to the Bone');
+  }
+}
+// Vorhal's crook drags the fighter to his feet over a quarter second
+let pullT = 0;
+const pullFrom = new THREE.Vector3(), pullTo = new THREE.Vector3();
 
 let bannerTimer;
 function showBanner(text) {
@@ -2540,6 +2571,9 @@ function resetGame() {
   }
   audio.stopAll();
   rollReadyAt = 0;
+  chill = 0;
+  pullT = 0;
+  SPEED = BASE_SPEED;
   hp = MAX_HP;
   staminaPool.reset();
   flasks = maxFlasks();
@@ -3593,6 +3627,21 @@ function updateStamina(dt) {
 
 function updatePlayer(dt) {
   iframes = Math.max(0, iframes - dt);
+  if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill);
+  if (chilled !== SPEED) {
+    SPEED = chilled;
+    if (hurtT <= 0 && dodgeT <= 0 && !attack && healT <= 0 && !ballForm) player.setMoveSpeed(SPEED, SPEED);
+  }
+  if (chill > 0 && Math.random() < dt * 3 * chill) {
+    const p = player.position;
+    emitGlitter(new THREE.Vector3(p.x, p.y + 0.4 + Math.random() * 1.2, p.z), [0xbfefff, 0xffffff], 1, 0.5);
+  }
+  if (pullT > 0) {
+    pullT = Math.max(0, pullT - dt);
+    const k = 1 - pullT / 0.25;
+    player.teleport([THREE.MathUtils.lerp(pullFrom.x, pullTo.x, k), Math.max(0.2, player.position.y), THREE.MathUtils.lerp(pullFrom.z, pullTo.z, k)]);
+  }
   hurtFlash = Math.max(0, hurtFlash - dt * 2);
   if (hurtT > 0) {
     hurtT = Math.max(0, hurtT - dt);
@@ -4190,9 +4239,38 @@ const bossCtx = {
   get healing() { return healT > 0 && !ended; },
   hurt: (dmg, from) => {
     // Veiled: his blows land where he last saw you; only standing there gets you hit
-    if (buff.veil > 0 && Math.hypot(player.position.x - veilAnchor.x, player.position.z - veilAnchor.z) > 1.6) return;
-    hurtPlayer(dmg * depthMods().dmgMul, from);
+    if (buff.veil > 0 && Math.hypot(player.position.x - veilAnchor.x, player.position.z - veilAnchor.z) > 1.6) return false;
+    return hurtPlayer(dmg * depthMods().dmgMul, from);
   },
+  // Chip damage (burning ground, frost breath): no knockdown
+  burn: dmg => {
+    if (buff.veil > 0) return false;
+    const hit = chipPlayer(dmg * depthMods().dmgMul);
+    if (hit && gameTime - (bossCtx.burnSfxT || 0) > 0.4) { bossCtx.burnSfxT = gameTime; sfx(boss.def.sfx?.impact.burn || 'hurt', { vol: 0.45, rate: 1.2 }); }
+    return hit;
+  },
+  chill: n => addChill(n),
+  pull: (x, z) => {
+    pullFrom.copy(player.position);
+    pullTo.set(x, 0, z);
+    pullT = 0.25;
+  },
+  breath: (pos, yaw, range, arc, y, color) => {
+    for (let i = 0; i < 5; i++) {
+      const a = yaw + (Math.random() - 0.5) * arc, d = 1.5 + Math.random() * range;
+      const h = y * (1 - d / (range + 2)) + 0.3;
+      emitGlitter(new THREE.Vector3(pos.x + Math.sin(a) * d, h, pos.z + Math.cos(a) * d), [color, 0xffffff, 0xbfefff], 1, 0.9);
+    }
+  },
+  embers: (pos, r, color) => {
+    const a = Math.random() * Math.PI * 2, d = Math.random() * r;
+    emitGlitter(new THREE.Vector3(pos.x + Math.sin(a) * d, 0.2, pos.z + Math.cos(a) * d), [color, 0xffc060, 0xff2a08], 1, 0.7);
+  },
+  soul: (from, to, color) => {
+    const k = Math.random();
+    emitGlitter(new THREE.Vector3(THREE.MathUtils.lerp(from.x, to.x, k), 1 + Math.sin(k * Math.PI) * 2, THREE.MathUtils.lerp(from.z, to.z, k)), [color, 0xd8ffc8], 2, 0.6);
+  },
+  onHarvest: n => showBanner(n > 1 ? `Vorhal Devours ${n} of His Flock` : 'Vorhal Devours His Flock'),
   shake: a => {
     shakeAmt = Math.max(shakeAmt, a);
   },

@@ -16,12 +16,10 @@ const MOVES = {
   spin: { type: 'spin', clip: 'Sword_Regular_C', wind: 0.75, act: 0.55, rec: 0.7, range: 6.5, arc: Math.PI * 2, dmg: 30, lunge: 3 },
   dash: { type: 'dash', clip: 'Sword_Dash', shape: 'line', width: 3, wind: 0.5, act: 0.4, rec: 0.5, range: 10, dmg: 28, lunge: 22 },
   leap: { type: 'leap', clip: 'NinjaJump_Start', wind: 0.55, act: 0.55, rec: 0.7, range: 5.5, dmg: 40 },
-  // Straight ember cuts released by the greatsword; Vesperine owns the homing curses.
-  bolt: { type: 'projectile', clip: 'Sword_Regular_A', shape: 'line', width: 1.4, wind: 0.6, act: 0.15, rec: 0.5, range: 22, dmg: 24, count: 1, homing: 0 },
-  bolt3: { type: 'projectile', clip: 'Sword_Regular_C', shape: 'line', width: 1.4, wind: 0.7, act: 0.15, rec: 0.55, range: 22, dmg: 24, count: 3, homing: 0 },
-  nova: { type: 'nova', clip: 'Spell_Simple_Shoot', windClip: 'Spell_Simple_Enter', wind: 1.3, act: 0.2, rec: 1.0, range: 7, dmg: 45 },
-  // Charged red death beam: long glowing charge-up, then a sweeping beam that ticks damage
-  beam: { type: 'beam', clip: 'Spell_Simple_Shoot', shape: 'line', width: 2.2, wind: 1.6, act: 1.2, rec: 0.9, range: 30, dmg: 16, tick: 0.3 },
+  // His own: fire. The greatsword drags a wall of flame along the floor toward you (low: jump it or roll
+  // through it), and the eruption chases you with geysers that leave the ground burning.
+  flamewave: { type: 'firewave', clip: 'Sword_Attack', shape: 'line', width: 4.2, wind: 0.8, act: 0.2, rec: 0.6, range: 24, dmg: 26, lunge: 2, speed: 15 },
+  eruption: { type: 'eruption', clip: 'Sword_Attack', wind: 1.0, act: 0.2, rec: 0.9, dmg: 28, count: 5, every: 0.42, delay: 0.75, radius: 2.1 },
 };
 
 // Weighted attack strings (see boss-ai.js). w: weight per band (close < bands.close m, mid, far, and
@@ -40,14 +38,14 @@ const WARDEN_AI = {
     { id: 'turn', moves: ['slashL|slashR'], w: { behind: 40 } },
     { id: 'rush', moves: ['dash'], w: { mid: 22, far: 26 }, tail: [['slashL|slashR', 0.55]] },
     { id: 'pounce', moves: ['leap'], w: { mid: 10, far: 24 }, tail: [['slashR|spin', 0.4]] },
-    { id: 'cut', moves: ['bolt'], w: { far: 20 }, tail: [['dash', 0.35]] },
-    { id: 'beam', moves: ['beam'], w: { far: 8 }, cooldown: 20 },
+    { id: 'wave', moves: ['flamewave'], w: { mid: 8, far: 22 }, tail: [['dash', 0.35]] },
+    { id: 'geysers', moves: ['eruption'], w: { mid: 5, far: 9 }, cooldown: 18 },
     // Enraged
     { id: 'flurry', moves: ['slashR', 'slashL', 'slashR'], w: { close: 24 }, tail: [['spin|overhead', 0.6]], phase: 2 },
-    { id: 'quake', moves: ['leap', 'nova'], w: { mid: 16, far: 20 }, phase: 2, cooldown: 10 },
-    { id: 'cut3', moves: ['bolt3'], w: { far: 20 }, tail: [['dash|leap', 0.5]], phase: 2 },
+    { id: 'inferno', moves: ['leap', 'eruption'], w: { mid: 16, far: 20 }, phase: 2, cooldown: 12 },
+    { id: 'wave2', moves: ['flamewave', 'flamewave'], w: { mid: 6, far: 18 }, tail: [['dash|leap', 0.5]], phase: 2 },
     { id: 'mixup', moves: ['delayed', 'slashL', 'overhead'], w: { close: 12, mid: 6 }, phase: 2 },
-    { id: 'spinbeam', moves: ['spin', 'beam'], w: { close: 6 }, phase: 2, cooldown: 25 },
+    { id: 'brand', moves: ['spin', 'flamewave'], w: { close: 6 }, phase: 2, cooldown: 12 },
   ],
 };
 
@@ -58,18 +56,20 @@ export const WARDEN = {
   short: 'Morgrath',
   epithet: 'The Fallen Knight',
   story: 'A knight-king who swore to guard the last flame, and devoured it instead. Now he paces his ruined hall in burning armor, cleaving anything that dares approach his throne.',
-  style: 'Brutal greatsword combos, leaps and a sweeping death beam.',
+  style: 'Brutal greatsword combos that set the floor alight: burning ground, a wall of flame to leap, and geysers that hunt you.',
   height: 5.2, hp: 1400,
   arena: 'inferno', phaseText: 'The Fallen Knight is Enraged',
   // Sounds (assets/audio/sfx): start = as a move begins, whoosh = as a blow comes through, impact = when it lands
   sfx: {
-    start: { leap: 'mg_leap', beam: 'mg_charge', nova: 'mg_charge' },
-    whoosh: { swing: 'mg_swing', overhead: 'mg_swing', dash: 'mg_swing', spin: 'mg_spin', projectile: 'mg_swing' },
-    impact: { overhead: 'mg_slam', leap: 'mg_slam', nova: 'mg_nova', projectile: 'mg_ember' },
+    start: { leap: 'mg_leap', eruption: 'mg_charge' },
+    whoosh: { swing: 'mg_swing', overhead: 'mg_swing', dash: 'mg_swing', spin: 'mg_spin', firewave: 'mg_swing', eruption: 'mg_swing' },
+    impact: { overhead: 'mg_slam', leap: 'mg_slam', firewave: 'mg_ember', eruption: 'mg_slam', geyser: 'mg_nova', burn: 'mg_ember' },
     beam: 'mg_beam', rune: null, stagger: 'mg_stagger', death: 'mg_death', phase: 'mg_phase', room: 0.3,
     voice: { intro: 'vo_mg_intro', phase: 'vo_mg_phase', death: 'vo_mg_death' },
   },
   moves: MOVES, ai: WARDEN_AI,
+  // Burning ground: patches left by his overheads, leaps, flame and (enraged) his dash; standing in one burns
+  scorch: { dmg: 5, tick: 0.45, life: 6, color: 0xff5a14, core: 0xffc060 },
   glow: [1, 0.12, 0.05], color: 0xff3018, shotColor: 0xff5a18, beamColor: 0xff1a0a, beamCore: 0xffe0d0,
   // The greatsword's leather grip (0.32-0.60 m up the fitted prop) is lengthened to 0.44 m so his fist
   // fits between pommel and guard; weaponDrop is the middle of the lengthened grip.
@@ -157,8 +157,8 @@ const FROST_MOVES = {
   // Rips a boulder of ice out of the ground and hurls it; it shatters into three shards
   boulder: { type: 'projectile', clip: 'Frost_Throw', shape: 'line', width: 1.6, wind: 1.55, act: 0.15, rec: 0.55, range: 26, dmg: 30, count: 3, spread: 0.22, speed: 21, homing: 0.25 },
   leap: { type: 'leap', clip: 'Frost_Leap', wind: 0.6, act: 0.6, rec: 0.8, range: 6, dmg: 38 },
-  // Freezing breath: a long charge, then a sweeping blast of frost
-  breath: { type: 'beam', clip: 'Frost_Roar', shape: 'line', width: 2.6, wind: 1.5, act: 1.3, rec: 0.9, range: 24, dmg: 14, tick: 0.3 },
+  // Freezing breath: a short wide cone of frost that chills (slows) whoever stays in it
+  breath: { type: 'breath', clip: 'Frost_Roar', wind: 1.1, act: 1.5, rec: 0.8, range: 12, arc: 80 * DEG, dmg: 7, tick: 0.35 },
 };
 const FROST_AI = {
   bands: { close: 5, far: 10 },
@@ -186,15 +186,17 @@ export const FROST = {
   short: 'Ymir',
   epithet: 'The Frost Giant',
   story: 'The last of the old jotnar, he slept a thousand winters beneath the glacier until the world grew cold enough to wake him. He fights with bare fists and the ice itself: the ground splits, and the frozen dead rise as spikes.',
-  style: 'Crushing fists, rings and ruptures of ice spikes, hurled glacier boulders and a freezing breath.',
+  style: 'Crushing fists and ice that bites: every spike, boulder and breath chills you slower, until you cannot outrun the next.',
   height: 6.4, hp: 1600,
   arena: 'frost', phaseText: 'The Frost Giant Wakes in Fury',
   moves: FROST_MOVES, ai: FROST_AI,
   roarClip: 'Frost_Roar', landClip: null, ice: true, iceShots: true, beamY: 4.6,
+  // His own: Chill. Every ice blow (spikes, boulders, breath) adds a stack; each slows you (main.js)
+  chill: true,
   glow: [0.25, 0.6, 1], color: 0x6fd8ff, shotColor: 0xbfefff, beamColor: 0x5fc8ff, beamCore: 0xf0fdff,
   idleClip: 'Idle',
   sfx: {
-    start: { leap: 'fg_leap', beam: 'fg_breath_charge', impale: 'fg_roar', projectile: 'fg_rip' },
+    start: { leap: 'fg_leap', breath: 'fg_breath_charge', impale: 'fg_roar', projectile: 'fg_rip' },
     whoosh: { swing: 'mg_swing', shatter: 'mg_swing', quake: 'mg_swing', rupture: 'mg_swing' },
     impact: { leap: 'fg_slam', quake: 'fg_slam', shatter: 'fg_slam', rupture: 'fg_slam', projectile: 'fg_throw' },
     beam: 'fg_breath', rune: 'fg_spike', stagger: 'fg_stagger', death: 'fg_death', phase: 'fg_phase', room: 0.26,
@@ -214,14 +216,12 @@ const DUELIST_MOVES = {
   // A long lunging thrust: a narrow line, read the step-in
   thrust: { type: 'dash', clip: 'Duel_Thrust', shape: 'line', width: 1.8, wind: 0.6, act: 0.3, rec: 0.5, range: 9, dmg: 28, lunge: 24 },
   judgment: { type: 'overhead', clip: 'Duel_Judgment', shape: 'line', width: 2.2, wind: 0.85, act: 0.2, rec: 0.7, range: 6.5, dmg: 34, lunge: 5 },
-  // Held back far longer than it looks like it should be: rolling early gets you cut
-  charged: { type: 'overhead', clip: 'Duel_Charged', shape: 'line', width: 2.4, wind: 1.45, act: 0.2, rec: 0.75, range: 7, dmg: 40, lunge: 7 },
+  // Moonlit Draw: he stands utterly still, then crosses the whole line in one cut and ends up behind you
+  draw: { type: 'dash', clip: 'Duel_SlashR', shape: 'line', width: 1.7, wind: 1.3, act: 0.26, rec: 0.9, range: 13, dmg: 38, lunge: 46, through: true, startSfx: 'du_charge' },
   // The counter after a parry: fast and wide, dodgeable only on reaction
   riposte: { type: 'swing', clip: 'Duel_Upward', dir: 1, wind: 0.2, act: 0.2, rec: 0.65, range: 5.6, arc: 210 * DEG, dmg: 32, lunge: 12 },
   upward: { type: 'swing', clip: 'Duel_Upward', dir: 1, wind: 0.5, act: 0.2, rec: 0.6, range: 5.2, arc: 180 * DEG, dmg: 26, lunge: 8 },
   reap: { type: 'spin', clip: 'Duel_Reap', wind: 0.6, act: 0.45, rec: 0.6, range: 5.4, arc: Math.PI * 2, dmg: 26, lunge: 2 },
-  spin: { type: 'spin', clip: 'Duel_Spin', wind: 0.5, act: 0.5, rec: 0.7, range: 5.6, arc: Math.PI * 2, dmg: 28, lunge: 4 },
-  leap: { type: 'leap', clip: 'Duel_Leap', wind: 0.45, act: 0.5, rec: 0.6, range: 4.5, dmg: 32 },
   guard: { type: 'guard', clip: 'Duel_Parry', wind: 0.35, act: 1.5, rec: 0.3, counter: 'riposte' },
   // Vanishes and steps out of the dark right behind you
   shadowstep: { type: 'blink', clip: 'Duel_Step', behind: 3.2, wind: 0.45, act: 0.1, rec: 0.15, range: 1.6 },
@@ -234,16 +234,16 @@ const DUELIST_AI = {
   strings: [
     { id: 'cuts', moves: ['cutR', 'cutL'], w: { close: 30, mid: 6 }, tail: [['cutR|thrust', 0.45]] },
     { id: 'judgment', moves: ['judgment'], w: { close: 14, mid: 10 }, tail: [['cutL', 0.3]] },
-    { id: 'delay', moves: ['charged'], w: { close: 10, mid: 8 }, cooldown: 8 },
+    { id: 'draw', moves: ['draw'], w: { close: 6, mid: 14, far: 12 }, cooldown: 9 },
     { id: 'guard', moves: ['guard', 'thrust'], w: { close: 14, mid: 10 }, cooldown: 7 },
     { id: 'thrust', moves: ['thrust'], w: { mid: 20, far: 16 }, tail: [['cutR', 0.4]] },
     { id: 'crescent', moves: ['crescent'], w: { mid: 8, far: 20 } },
     { id: 'step', moves: ['shadowstep', 'cutR'], w: { mid: 10, far: 14 }, cooldown: 6 },
-    { id: 'leap', moves: ['leap'], w: { mid: 8, far: 12 }, tail: [['reap', 0.4]] },
     { id: 'reap', moves: ['reap'], w: { close: 10, behind: 50 }, cooldown: 5 },
     { id: 'turn', moves: ['cutL|cutR'], w: { behind: 30 } },
     // The eclipse: his shadow repeats every one of these a moment later
-    { id: 'flurry', moves: ['cutR', 'cutL', 'cutR', 'spin'], w: { close: 24 }, phase: 2 },
+    { id: 'flurry', moves: ['cutR', 'cutL', 'cutR', 'reap'], w: { close: 24 }, phase: 2 },
+    { id: 'twodraw', moves: ['draw', 'draw'], w: { mid: 8, far: 10 }, phase: 2, cooldown: 12 },
     { id: 'eclipse', moves: ['crescent3'], w: { mid: 14, far: 20 }, phase: 2, cooldown: 6 },
     { id: 'phantom', moves: ['shadowstep', 'judgment'], w: { mid: 12, far: 14 }, phase: 2, cooldown: 7 },
     { id: 'parry2', moves: ['guard', 'upward', 'thrust'], w: { close: 12, mid: 8 }, phase: 2, cooldown: 8 },
@@ -255,7 +255,7 @@ export const DUELIST = {
   short: 'Caelum',
   epithet: 'The Eclipsed Duelist',
   story: 'The moon\'s sworn champion, he crossed blades with the eclipse itself and lost. The darkness kept his skill and grew his sword arm into black moon-glass. He still salutes before he kills.',
-  style: 'Quick cuts, a lunging thrust, a riposte stance that punishes a careless swing, and a shadow that repeats his every move.',
+  style: 'Quick cuts, a riposte stance that punishes a careless swing, a drawn cut that crosses the arena, and a shadow that repeats his every move.',
   height: 2.9, hp: 1300, speed: 1.45,
   arena: 'cloister', phaseText: 'The Eclipse is Total',
   moves: DUELIST_MOVES, ai: DUELIST_AI,
@@ -264,7 +264,7 @@ export const DUELIST = {
   glow: [0.22, 0.16, 0.5], color: 0xb8b0ff, shotColor: 0xe0dcff, beamColor: 0x8a7aff, beamCore: 0xf4f0ff,
   idleClip: 'Idle',
   sfx: {
-    start: { guard: 'du_guard', projectile: 'du_charge', blink: 'du_step', leap: 'du_step' },
+    start: { guard: 'du_guard', projectile: 'du_charge', blink: 'du_step' },
     whoosh: { swing: 'du_swing', overhead: 'du_swing', spin: 'du_swing', dash: 'du_thrust' },
     impact: { leap: 'du_impact', overhead: 'du_impact', projectile: 'du_crescent' },
     parry: 'du_parry', echo: 'du_echo',
@@ -280,26 +280,29 @@ const SHEPHERD_MOVES = {
   clawL: { type: 'swing', clip: 'Shep_ClawL', dir: -1, wind: 0.55, act: 0.2, rec: 0.45, range: 5.4, arc: 150 * DEG, dmg: 22, lunge: 6 },
   clawR: { type: 'swing', clip: 'Shep_ClawR', dir: 1, wind: 0.5, act: 0.2, rec: 0.5, range: 5.4, arc: 150 * DEG, dmg: 22, lunge: 6 },
   raise: { type: 'raise', clip: 'Shep_Raise', wind: 1.0, act: 0.2, rec: 0.7, count: 3, extra: 2 },
-  bones: { type: 'rupture', clip: 'Shep_Slam', shape: 'line', width: 2, wind: 1.0, act: 0.2, rec: 0.8, range: 22, dmg: 26, fan: [0] },
-  bones3: { type: 'rupture', clip: 'Shep_Slam', shape: 'line', width: 2, wind: 1.1, act: 0.2, rec: 0.8, range: 22, dmg: 24, fan: [-0.4, 0, 0.4] },
-  ossuary: { type: 'quake', clip: 'Shep_Slam', wind: 1.2, act: 0.2, rec: 1.0, range: 7, dmg: 30, rings: [[2.4, 7], [4.2, 11]] },
+  // The crook: a long bone hook flung along a line; it drags whoever it catches to his feet
+  hook: { type: 'hook', clip: 'Shep_ClawR', shape: 'line', width: 1.8, wind: 0.8, act: 0.3, rec: 0.7, range: 14, dmg: 14 },
+  // The grave-bell: rings of sound roll out across the whole field; jump them or roll through
+  toll: { type: 'toll', clip: 'Shep_Toll', wind: 0.9, act: 0.2, rec: 0.9, dmg: 22, count: 2, gap: 0.55 },
+  // He drinks his flock: every living skeleton falls to soul-ash and heals him. Thin the flock first.
+  harvest: { type: 'harvest', clip: 'Shep_Raise', wind: 1.6, act: 0.3, rec: 0.9, heal: 0.025 },
   pyre: { type: 'pyre', clip: 'Shep_Toll', wind: 0.9, act: 0.2, rec: 0.8, dmg: 26, radius: 2.4 },
-  impale: { type: 'impale', clip: 'Shep_Raise', wind: 0.75, act: 0.25, rec: 0.6, dmg: 26, count: 3, spread: 4, delay: 0.95, stagger: 0.2, radius: 1.4 },
 };
 const SHEPHERD_AI = {
   bands: { close: 5, far: 10 },
-  punish: ['bones'],
+  punish: ['hook'],
   strings: [
-    { id: 'claws', moves: ['clawL', 'clawR'], w: { close: 28, mid: 4 }, tail: [['ossuary', 0.25]] },
+    { id: 'claws', moves: ['clawL', 'clawR'], w: { close: 28, mid: 4 }, tail: [['toll', 0.25]] },
     { id: 'turn', moves: ['clawL|clawR'], w: { behind: 30 } },
-    { id: 'quake', moves: ['ossuary'], w: { close: 14, behind: 40 }, cooldown: 7 },
+    { id: 'toll', moves: ['toll'], w: { close: 14, mid: 8, far: 8, behind: 40 }, cooldown: 7 },
     { id: 'raise', moves: ['raise'], w: { close: 8, mid: 26, far: 30 }, cooldown: 8, needs: 'room' },
-    { id: 'bones', moves: ['bones'], w: { mid: 20, far: 18 }, tail: [['impale', 0.3]] },
-    { id: 'impale', moves: ['impale'], w: { mid: 10, far: 14 }, cooldown: 8 },
+    { id: 'hook', moves: ['hook'], w: { mid: 22, far: 18 }, tail: [['clawR', 0.75]] },
+    { id: 'harvest', moves: ['harvest'], w: { close: 4, mid: 12, far: 14 }, cooldown: 16, needs: 'flock' },
     // Enraged: the bell burns the flock
     { id: 'pyre', moves: ['pyre'], w: { close: 18, mid: 30, far: 30 }, phase: 2, cooldown: 9, needs: 'flock' },
-    { id: 'graveyard', moves: ['bones3'], w: { mid: 18, far: 20 }, phase: 2, cooldown: 6 },
-    { id: 'harvest', moves: ['raise', 'bones'], w: { mid: 14, far: 16 }, phase: 2, cooldown: 10, needs: 'room' },
+    { id: 'knell', moves: ['toll', 'hook'], w: { mid: 14, far: 16 }, tail: [['clawL', 0.6]], phase: 2, cooldown: 8 },
+    { id: 'reaping', moves: ['hook', 'clawL', 'clawR'], w: { close: 10, mid: 12 }, phase: 2, cooldown: 6 },
+    { id: 'muster', moves: ['raise', 'toll'], w: { mid: 14, far: 16 }, phase: 2, cooldown: 10, needs: 'room' },
   ],
 };
 export const SHEPHERD = {
@@ -308,19 +311,18 @@ export const SHEPHERD = {
   short: 'Vorhal',
   epithet: 'The Bone Shepherd',
   story: 'He kept the dead of the valley the way a shepherd keeps sheep, and the dead learned to answer his bell. Now nothing in the Field of Cairns stays buried when he rings it.',
-  style: 'Raises a shambling flock out of the graves, tears up bone spikes, and when enraged tolls the bell that burns his flock as soulfire.',
+  style: 'Raises a shambling flock out of the graves, hooks you in with his crook, rolls the grave-bell over the field, feeds on his own dead, and when enraged burns the flock as soulfire.',
   height: 4.2, hp: 1350, speed: 0.85,
   arena: 'cairns', phaseText: 'The Bell Tolls for the Flock',
   moves: SHEPHERD_MOVES, ai: SHEPHERD_AI,
-  roarClip: 'Shep_Scream', landClip: null, ice: true,
-  spikes: { color: 0xd8d0b4, glow: 0x3a8a2a, glowI: 0.5 },
+  roarClip: 'Shep_Scream', landClip: null,
   horde: { height: 1.6, hp: 34, dmg: 9, speed: 2.4, max: 8, pyreTime: 1.4, pyreColor: 0x7aff5a },
   glow: [0.05, 0.16, 0.04], color: 0x8aff6a, shotColor: 0xb8ff9a, beamColor: 0x6aff4a, beamCore: 0xe8ffe0,
   idleClip: 'Idle',
   sfx: {
-    start: { raise: 'sh_toll', pyre: 'sh_toll', impale: 'sh_raise', rupture: 'sh_slam', quake: 'sh_slam' },
-    whoosh: { swing: 'sh_claw' },
-    impact: { quake: 'sh_slam', rupture: 'sh_bones' },
+    start: { raise: 'sh_toll', pyre: 'sh_toll', toll: 'sh_toll', harvest: 'sh_raise' },
+    whoosh: { swing: 'sh_claw', hook: 'sh_claw' },
+    impact: { hook: 'sh_bones', harvest: 'sh_burst' },
     raise: 'sh_raise', toll: 'sh_toll', burst: 'sh_burst',
     rune: 'sh_bones', stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.3,
     voice: { intro: 'vo_sh_intro', phase: 'vo_sh_phase', death: 'vo_sh_death' },
@@ -494,6 +496,14 @@ export class Boss {
     this.shotPool = [];
     this.runePool = [];
     this.waveGeo = new THREE.TorusGeometry(1, 0.15, 6, 64);
+    // Morgrath's burning ground and flame walls, Vorhal's crook (pooled like the rest)
+    this.hazards = [];
+    this.hazardPool = [];
+    this.flames = [];
+    this.flamePool = [];
+    this.erupt = null;
+    this.hazardGeo = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
+    this.flameGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 
     // Ranged crescent slashes
     this.shots = [];
@@ -619,6 +629,12 @@ export class Boss {
     this.arcMat.opacity = 0;
     for (const w of this.waves) { this.scene.remove(w.mesh); this.wavePool.push(w.mesh); }
     this.waves = [];
+    for (const h of this.hazards || []) { this.scene.remove(h.mesh); this.hazardPool.push(h.mesh); }
+    this.hazards = [];
+    for (const f of this.flames || []) { this.scene.remove(f.mesh); this.flamePool.push(f.mesh); }
+    this.flames = [];
+    this.erupt = null;
+    if (this.chain) this.chain.visible = false;
     for (const s of this.shots || []) { this.scene.remove(s.mesh); this.shotPool.push(s.mesh); }
     this.shots = [];
     this.pose.rotation.set(0, 0, 0);
@@ -881,6 +897,8 @@ export class Boss {
     this.updateShots(dt, ctx);
     this.updateRunes(dt, ctx);
     if (this.ice.length) this.updateIce(dt, ctx);
+    if (this.hazards.length || this.flames.length || this.erupt) this.updateHazards(dt, ctx);
+    if (this.chain && !(this.state === 'combo' && this.moves[this.combo?.list[this.combo.index]]?.type === 'hook')) this.chain.visible = false;
     // Beam is only shown while a beam move is running (interrupts hide it)
     this.beam.visible = false;
     this.beamLight.intensity = 0;
@@ -1015,13 +1033,13 @@ export class Boss {
       const startClip = m.windClip && this.clips[m.windClip] ? m.windClip : m.clip;
       this.play(startClip, { dur: isGestureClip(startClip) ? 0 : moveDur, fade: 0.18 });
       c.castPlayed = !m.windClip;
-      const start = this.def.sfx?.start[m.type];
+      const start = m.startSfx || this.def.sfx?.start[m.type];
       if (start) ctx.sound?.(start, this.pos, { maxDur: m.type === 'beam' || m.type === 'nova' ? m.wind / speedMul + 0.3 : moveDur + 0.4 });
     }
     c.t += dt * speedMul;
     const t = c.t;
     // Impact: leap lands exactly at the end of its arc; other moves early in the active window
-    const impactAt = m.type === 'leap' ? m.wind + m.act : m.wind + m.act * 0.35;
+    const impactAt = m.type === 'leap' || m.through ? m.wind + m.act : m.wind + m.act * 0.35;
     const whoosh = this.def.sfx?.whoosh[m.type];
     if (whoosh && !c.whooshed && t >= impactAt - 0.3) {
       c.whooshed = true;
@@ -1059,14 +1077,21 @@ export class Boss {
     }
 
     const forward = _fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    if (inAct && m.lunge && dist > 2.6) {
+    if (inAct && !c.dashFrom) c.dashFrom = this.pos.clone();
+    if (inAct && m.lunge && (dist > 2.6 || m.through)) {
+      const before = this.pos.clone();
       this.pos.addScaledVector(forward, m.lunge * dt);
+      // Enraged, Morgrath's charge leaves a trail of burning ground
+      if (m.type === 'dash' && this.def.scorch && this.phase === 2) {
+        c.trail = (c.trail || 0) + before.distanceTo(this.pos);
+        if (c.trail > 2.2) { c.trail = 0; this.scorch(this.pos.x, this.pos.z, 1.3, { life: 4 }); }
+      }
     }
 
     // Telegraph: fades in during the wind-up so the danger zone is visible before the hit
     this.arcMat.opacity = 0;
     if (m.type === 'swing' || m.type === 'overhead' || m.type === 'spin' || m.type === 'dash' || m.type === 'projectile' || m.type === 'beam'
-      || m.type === 'shatter' || (m.type === 'rupture' && m.fan.length === 1)) {
+      || m.type === 'shatter' || (m.type === 'rupture' && m.fan.length === 1) || m.type === 'firewave' || m.type === 'hook' || m.type === 'breath') {
       if (inWind && pw > 0.15) this.showArc(m, 0.12 + 0.38 * ease((pw - 0.15) / 0.85));
       else if (inAct) this.showArc(m, 0.85);
       else if (!inWind) this.showArc(m, Math.max(0, 0.5 - pr * 2.5));
@@ -1084,7 +1109,7 @@ export class Boss {
         this.pose.rotation.y = d * -1.2 * (1 - ease(pr));
         this.pose.rotation.x = 0.2 * (1 - pr);
       }
-    } else if (m.type === 'overhead' || m.type === 'dash' || m.type === 'shatter' || m.type === 'rupture') {
+    } else if (m.type === 'overhead' || m.type === 'dash' || m.type === 'shatter' || m.type === 'rupture' || m.type === 'firewave' || m.type === 'eruption' || m.type === 'hook') {
       this.pose.rotation.y = THREE.MathUtils.damp(this.pose.rotation.y, 0, 10, dt);
       if (inWind) {
         const tremble = m.wind > 1.2 && pw > 0.5 ? Math.sin(t * 40) * 0.02 : 0;
@@ -1215,6 +1240,35 @@ export class Boss {
         this.pose.rotation.y = (1 - g) * 6;
         this.circleMat.opacity = 0.5 * (1 - g);
       }
+    } else if (m.type === 'breath') {
+      // Frost breath: a cone, slowly swept toward the player; it chills rather than knocks down
+      this.glow.intensity = inWind ? 20 + 60 * pw : inAct ? 70 : 50 * (1 - pr);
+      if (inAct) {
+        this.faceToward(player, dt, 0.8);
+        if (t - dt * speedMul < m.wind) {
+          ctx.shake(0.6);
+          ctx.sound?.(this.def.sfx?.beam, this.pos, { vol: 1, maxDur: m.act / speedMul + 0.3 });
+        }
+        this.showArc(m, 0.5 + 0.25 * Math.sin(t * 30));
+        ctx.breath?.(this.pos, this.yaw, m.range, m.arc, this.def.beamY || 3, this.def.color);
+        c.tickT = (c.tickT || 0) - dt;
+        if (c.tickT <= 0 && this.hitTest(player, m)) {
+          c.tickT = m.tick;
+          ctx.burn?.(m.dmg, this.pos);
+          ctx.chill?.(1);
+        }
+      }
+    } else if (m.type === 'toll' || m.type === 'harvest') {
+      // The bell's ring gathers around him / the flock's souls are called in
+      this.glow.intensity = inWind ? 20 + 90 * pw : 50 * (1 - pr);
+      this.circle.position.set(this.pos.x, 0.07, this.pos.z);
+      if (inWind) {
+        this.circle.scale.setScalar(m.type === 'toll' ? 2 + 4 * ease(pw) : 3 + Math.sin(t * 9) * 0.4);
+        this.circleMat.opacity = 0.2 + 0.4 * pw;
+      } else this.circleMat.opacity = Math.max(0, 0.5 - pr * 3);
+      if (m.type === 'harvest' && inWind && this.horde) {
+        for (const mm of this.horde.list) if ((mm.state === 'walk' || mm.state === 'attack' || mm.state === 'rise' || mm.state === 'idle') && Math.random() < dt * 6) ctx.soul?.(mm.pos, this.pos, this.def.horde.pyreColor);
+      }
     } else if (m.type === 'raise' || m.type === 'pyre') {
       // Tolling the grave-bell: the glow swells through the wind-up
       this.glow.intensity = inWind ? 20 + 70 * pw : 40 * (1 - pr);
@@ -1267,7 +1321,8 @@ export class Boss {
       }
     }
 
-    if (m.type !== 'beam' && m.type !== 'blink' && t >= impactAt && !c.hit) {
+    if (m.type === 'hook') this.updateChain(m, t, pa, pr, inWind, inAct, c);
+    if (m.type !== 'beam' && m.type !== 'blink' && m.type !== 'breath' && t >= impactAt && !c.hit) {
       c.hit = true;
       if (m.type === 'leap') {
         this.pos.set(c.leapTo.x, 0, c.leapTo.z);
@@ -1276,8 +1331,15 @@ export class Boss {
       if (m.type === 'leap' || m.type === 'nova') {
         ctx.shake(m.type === 'nova' ? 1.3 : 1);
         ctx.sound?.(this.def.sfx?.impact[m.type], this.pos, { vol: 1 });
-        if (this.phase === 2) this.spawnWave(0);
         if (m.type === 'leap' && this.def.ice) this.iceRing(3.4, 9, 0.1, m.dmg * 0.6, 1.15);
+        if (m.type === 'leap' && this.def.scorch) {
+          this.scorch(this.pos.x, this.pos.z, 3.2);
+          // Enraged, the landing splashes fire outward: a ring of geysers a beat later
+          if (this.phase === 2) for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + this.time;
+            this.scorch(this.pos.x + Math.sin(a) * 5.5, this.pos.z + Math.cos(a) * 5.5, 1.8, { delay: 0.55, burst: m.dmg * 0.5 });
+          }
+        }
         if (Math.hypot(player.x - this.pos.x, player.z - this.pos.z) < m.range + 0.45 && player.y < 2) {
           ctx.hurt(m.dmg, this.pos);
         }
@@ -1288,24 +1350,50 @@ export class Boss {
         this.castRunes(m, player);
       } else if (m.type === 'quake' || m.type === 'rupture' || m.type === 'shatter' || m.type === 'impale') {
         this.iceStrike(m, player, ctx);
+      } else if (m.type === 'firewave') {
+        this.spawnFlame(m);
+        ctx.shake(0.6);
+        ctx.sound?.(this.def.sfx?.impact.firewave, this.pos, { vol: 1 });
+      } else if (m.type === 'eruption') {
+        ctx.shake(0.8);
+        ctx.sound?.(this.def.sfx?.impact.eruption, this.pos, { vol: 1 });
+        this.scorch(this.pos.x + Math.sin(this.yaw) * 2.2, this.pos.z + Math.cos(this.yaw) * 2.2, 2);
+        this.erupt = { m, n: m.count + (this.phase === 2 ? 2 : 0), t: 0 };
+      } else if (m.type === 'hook') {
+        if (this.hitTest(player, m) && ctx.hurt(m.dmg, this.pos)) {
+          c.hooked = 2.6; // reeled in with the player on the end
+          ctx.pull?.(this.pos.x + Math.sin(this.yaw) * 2.6, this.pos.z + Math.cos(this.yaw) * 2.6);
+          ctx.sound?.(this.def.sfx?.impact.hook, player, { vol: 1 });
+        }
+      } else if (m.type === 'toll') {
+        ctx.shake(0.7);
+        const n = m.count + (this.phase === 2 ? 1 : 0);
+        for (let i = 0; i < n; i++) this.spawnWave(i * m.gap, m.dmg);
+      } else if (m.type === 'harvest') {
+        this.harvestFlock(m, ctx);
       } else if (m.type === 'raise') {
         this.raiseHorde(m.count + (this.phase === 2 ? m.extra || 0 : 0), player, ctx);
       } else if (m.type === 'pyre') {
         this.lightPyres(m, ctx);
-      } else if (m.type !== 'guard' && m.type !== 'raise' && m.type !== 'pyre' && this.hitTest(player, m)) {
+      } else if (m.through) {
+        // The drawn cut: everything along the line he crossed
+        if (this.hitTestAt(player, m, c.dashFrom.x, c.dashFrom.z, this.yaw)) ctx.hurt(m.dmg, this.pos);
+      } else if (m.type !== 'guard' && this.hitTest(player, m)) {
         ctx.hurt(m.dmg, this.pos);
       }
       if (this.echo && this.phase === 2 && m.type !== 'guard' && m.type !== 'blink') {
         this.echo.hits.push({ t: this.time, m, x: this.pos.x, z: this.pos.z, yaw: this.yaw, at: m.type === 'leap' ? c.leapTo.clone() : null });
       }
       // Attacks also smash any summoned thralls nearby
-      if (m.type !== 'projectile' && m.type !== 'runes' && m.type !== 'impale' && m.type !== 'rupture') {
+      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre'].includes(m.type)) {
         const big = m.type === 'leap' || m.type === 'nova' || m.type === 'spin';
         ctx.area?.(this.pos, big ? m.range + 0.5 : 4);
       }
       if (m.type === 'overhead') {
         ctx.shake(0.5);
         ctx.sound?.(this.def.sfx?.impact.overhead, this.pos, { vol: 1 });
+        // The greatsword's edge leaves the floor burning where it lands
+        if (this.def.scorch) this.scorch(this.pos.x + Math.sin(this.yaw) * m.range * 0.6, this.pos.z + Math.cos(this.yaw) * m.range * 0.6, 2.1);
       }
     }
 
@@ -1316,6 +1404,9 @@ export class Boss {
       c.whooshed = false;
       c.tickT = 0;
       c.leapFrom = null;
+      c.dashFrom = null;
+      c.trail = 0;
+      c.hooked = 0;
       c.blinkTo = null;
       c.blinked = false;
       this.guarding = false;
@@ -1626,7 +1717,7 @@ export class Boss {
       if (!s.hit && Math.hypot(pl.x - s.p.x, pl.z - s.p.z) < 1.3 && pl.y < 2.4) {
         s.hit = true;
         s.life = Math.min(s.life, 0.1);
-        ctx.hurt(s.dmg, s.p);
+        if (ctx.hurt(s.dmg, s.p) && this.def.chill) ctx.chill?.(1);
       }
     }
     let keep = 0;
@@ -1807,7 +1898,7 @@ export class Boss {
       if (!sp.hit) {
         sp.hit = true;
         sp.crystal.visible = true;
-        if (Math.hypot(pl.x - sp.p.x, pl.z - sp.p.z) < sp.r + 0.4 && pl.y < 3) ctx.hurt(sp.dmg, sp.p);
+        if (Math.hypot(pl.x - sp.p.x, pl.z - sp.p.z) < sp.r + 0.4 && pl.y < 3 && ctx.hurt(sp.dmg, sp.p) && this.def.chill) ctx.chill?.(1);
         ctx.area?.(sp.p, sp.r);
         ctx.sound?.(this.def.sfx?.rune, sp.p, { vol: sp.loud ? 1 : 0.55, gap: 0.05 });
         if (sp.loud) ctx.shake(0.35);
@@ -1844,7 +1935,6 @@ export class Boss {
     const fwd = this.yaw;
     if (m.type === 'quake') {
       ctx.shake(1.1);
-      this.spawnWave(0);
       // The fist itself, then rings rippling outward
       if (Math.hypot(player.x - this.pos.x, player.z - this.pos.z) < 2.6 && player.y < 2.5) ctx.hurt(m.dmg, this.pos);
       m.rings.forEach(([radius, count], i) => this.iceRing(radius, count, 0.12 + i * 0.17, m.dmg, 1 + i * 0.12));
@@ -1883,7 +1973,7 @@ export class Boss {
     }
   }
 
-  spawnWave(delay) {
+  spawnWave(delay, dmg = 20) {
     const mesh = this.wavePool.pop() || new THREE.Mesh(this.waveGeo,
       new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     mesh.material.opacity = 0.9;
@@ -1892,7 +1982,7 @@ export class Boss {
     mesh.position.set(this.pos.x, 0.3, this.pos.z);
     mesh.visible = false;
     this.scene.add(mesh);
-    this.waves.push({ mesh, r: 1, delay, center: this.pos.clone(), hit: false });
+    this.waves.push({ mesh, r: 1, delay, dmg, center: this.pos.clone(), hit: false });
   }
 
   updateWaves(dt, ctx) {
@@ -1908,7 +1998,7 @@ export class Boss {
       const d = Math.hypot(ctx.player.x - w.center.x, ctx.player.z - w.center.z);
       if (!w.hit && Math.abs(d - w.r) < 0.7 && ctx.player.y < 0.5) {
         w.hit = true;
-        ctx.hurt(20, w.center);
+        ctx.hurt(w.dmg, w.center);
       }
     }
     let keep = 0;
@@ -1918,5 +2008,179 @@ export class Boss {
       this.wavePool.push(w.mesh);
     }
     this.waves.length = keep;
+  }
+
+  // ---------- Burning ground (Morgrath) ----------
+  // A patch: a warning ring for `delay` seconds (if any), then a burst (`burst`: a full hit) and fire that
+  // burns whoever stands in it (small ticks, no knockdown) until it gutters out.
+  scorch(x, z, r, { delay = 0, burst = 0, life } = {}) {
+    const sc = this.def.scorch;
+    if (!sc) return;
+    const d = Math.hypot(x, z);
+    if (d > 27.5) { x *= 27.5 / d; z *= 27.5 / d; }
+    // Never more than 18 at once: the oldest gutters out early
+    const lit = this.hazards.filter(h => !h.dying);
+    if (lit.length >= 18) lit[0].dying = true;
+    let mesh = this.hazardPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Group();
+      const mat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      const outer = new THREE.Mesh(this.hazardGeo, mat(sc.color));
+      const core = new THREE.Mesh(this.hazardGeo, mat(sc.core));
+      core.position.y = 0.01;
+      const ring = new THREE.Mesh(this.scorchRingGeo || (this.scorchRingGeo = new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2)), mat(sc.color));
+      ring.position.y = 0.02;
+      mesh.add(outer, core, ring);
+    }
+    mesh.position.set(x, 0.09 + Math.random() * 0.02, z);
+    mesh.scale.setScalar(r);
+    for (const ch of mesh.children) ch.material.opacity = 0;
+    this.scene.add(mesh);
+    this.hazards.push({ mesh, x, z, r, delay, burst, life: life ?? sc.life, t: 0, tick: 0, lit: false, dying: false, seed: Math.random() * 10 });
+  }
+
+  // A low wall of flame dragged along the floor toward the player
+  spawnFlame(m) {
+    let mesh = this.flamePool.pop();
+    if (!mesh) {
+      mesh = new THREE.Group();
+      const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const wall = new THREE.Mesh(this.flameGeo, mat(this.def.scorch.color, 0.75));
+      const core = new THREE.Mesh(this.flameGeo, mat(this.def.scorch.core, 0.6));
+      core.scale.set(0.9, 0.55, 1);
+      core.position.z = 0.05;
+      const floor = new THREE.Mesh(this.hazardGeo, mat(this.def.scorch.color, 0.35));
+      floor.scale.set(0.5, 1, 0.12);
+      mesh.add(wall, core, floor);
+    }
+    const yaw = this.yaw;
+    mesh.rotation.y = yaw;
+    mesh.scale.set(m.width, 1.3, 1);
+    this.scene.add(mesh);
+    this.flames.push({ mesh, x0: this.pos.x + Math.sin(yaw) * 1.6, z0: this.pos.z + Math.cos(yaw) * 1.6, yaw, d: 0, m, hit: false, scorched: 0 });
+  }
+
+  updateHazards(dt, ctx) {
+    const pl = ctx.player, sc = this.def.scorch;
+    // Geysers that hunt the player: each opens under where they stand now, a beat before it bursts
+    if (this.erupt) {
+      const e = this.erupt;
+      e.t -= dt;
+      if (e.t <= 0) {
+        e.t = e.m.every;
+        e.n--;
+        this.scorch(pl.x, pl.z, e.m.radius, { delay: e.m.delay, burst: e.m.dmg, life: 4.5 });
+        if (e.n <= 0) this.erupt = null;
+      }
+    }
+    for (const h of this.hazards) {
+      h.t += dt;
+      const [outer, core, ring] = h.mesh.children;
+      if (h.t < h.delay) {
+        const p = h.t / h.delay;
+        ring.material.opacity = 0.35 + 0.6 * p * (0.75 + 0.25 * Math.sin(h.t * 30));
+        outer.material.opacity = 0.08 + 0.2 * p;
+        core.material.opacity = 0;
+        continue;
+      }
+      const age = h.t - h.delay;
+      if (!h.lit) {
+        h.lit = true;
+        if (h.burst) {
+          if (Math.hypot(pl.x - h.x, pl.z - h.z) < h.r + 0.4 && pl.y < 2.5) ctx.hurt(h.burst, h.mesh.position);
+          ctx.burst?.(h.mesh.position, sc.color);
+          ctx.shake(0.35);
+          ctx.sound?.(this.def.sfx?.impact.geyser, h.mesh.position, { vol: 0.8, gap: 0.05 });
+        }
+      }
+      if (h.dying) h.life = Math.min(h.life, age + 0.4);
+      const fade = Math.min(1, age / 0.15) * THREE.MathUtils.clamp((h.life - age) / 0.7, 0, 1);
+      const fl = 0.8 + 0.2 * Math.sin(h.t * 13 + h.seed) * Math.sin(h.t * 7.3 + h.seed * 2);
+      outer.material.opacity = 0.42 * fade * fl;
+      core.material.opacity = 0.32 * fade * (1.2 - fl);
+      core.scale.setScalar(0.55 + 0.08 * Math.sin(h.t * 5 + h.seed));
+      ring.material.opacity = Math.max(0, 0.6 * (1 - age / 0.35)) + 0.2 * fade;
+      if (Math.random() < dt * 4 * fade) ctx.embers?.(h.mesh.position, h.r, sc.color);
+      h.tick -= dt;
+      if (h.tick <= 0 && fade > 0.3 && Math.hypot(pl.x - h.x, pl.z - h.z) < h.r && pl.y < 0.8) {
+        h.tick = sc.tick;
+        ctx.burn?.(sc.dmg, h.mesh.position);
+      }
+    }
+    let keep = 0;
+    for (const h of this.hazards) {
+      if (h.t - h.delay > h.life) { this.scene.remove(h.mesh); this.hazardPool.push(h.mesh); }
+      else this.hazards[keep++] = h;
+    }
+    this.hazards.length = keep;
+    for (const f of this.flames) {
+      const prevD = f.d;
+      f.d += f.m.speed * dt;
+      const x = f.x0 + Math.sin(f.yaw) * f.d, z = f.z0 + Math.cos(f.yaw) * f.d;
+      f.mesh.position.set(x, 0.05, z);
+      const end = THREE.MathUtils.clamp((f.m.range - f.d) / 3, 0, 1);
+      const fl = 0.85 + 0.15 * Math.sin(f.d * 3.1) * Math.sin(this.time * 23);
+      f.mesh.children[0].scale.y = fl;
+      f.mesh.children[1].scale.y = 0.55 * (1.4 - fl);
+      f.mesh.children[0].material.opacity = 0.75 * end;
+      f.mesh.children[1].material.opacity = 0.6 * end;
+      if (Math.random() < dt * 30) ctx.embers?.(f.mesh.position, f.m.width / 2, sc.color);
+      // Low: only what is standing on the floor is caught; a jump clears it, a roll's i-frames pass it
+      const dx = pl.x - x, dz = pl.z - z;
+      const along = dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw), lat = dx * Math.cos(f.yaw) - dz * Math.sin(f.yaw);
+      if (!f.hit && along > -0.9 - (prevD === 0 ? 1.6 : f.d - prevD) && along < 0.9 && Math.abs(lat) < f.m.width / 2 + 0.3 && pl.y < 0.9) {
+        f.hit = true;
+        ctx.hurt(f.m.dmg, f.mesh.position);
+      }
+      // Enraged, the wall leaves a line of embers burning behind it
+      if (this.phase === 2 && f.d - f.scorched > 5) { f.scorched = f.d; this.scorch(x, z, 1.4, { life: 3.5 }); }
+    }
+    keep = 0;
+    for (const f of this.flames) {
+      if (f.d >= f.m.range) { this.scene.remove(f.mesh); this.flamePool.push(f.mesh); }
+      else this.flames[keep++] = f;
+    }
+    this.flames.length = keep;
+  }
+
+  // Vorhal's crook: a bone shaft flung out along the line, then reeled back (with the player if caught)
+  updateChain(m, t, pa, pr, inWind, inAct, c) {
+    if (!this.chain) {
+      const g = new THREE.CylinderGeometry(0.07, 0.11, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xd8d0b4 });
+      this.chain = new THREE.Mesh(g, mat);
+      const head = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 5, 10, Math.PI * 1.2), new THREE.MeshBasicMaterial({ color: this.def.color }));
+      head.position.z = 1;
+      head.rotation.y = Math.PI / 2;
+      head.scale.set(1, 1, 1);
+      this.chain.add(head);
+      this.chain.userData.head = head;
+      this.scene.add(this.chain);
+    }
+    const reach = inWind ? 0 : inAct ? m.range * ease(pa) : (c.hooked || m.range) * (1 - ease(pr));
+    this.chain.visible = reach > 0.2;
+    this.chain.position.set(this.pos.x + Math.cos(this.yaw) * 0.6, 2.1, this.pos.z - Math.sin(this.yaw) * 0.6);
+    this.chain.rotation.set(0, this.yaw, 0);
+    this.chain.scale.set(1, 1, Math.max(0.01, reach));
+    this.chain.userData.head.scale.set(1, 1, 1 / Math.max(0.01, reach));
+  }
+
+  // Vorhal feeds on his flock: every living skeleton collapses into soul-ash that heals him
+  harvestFlock(m, ctx) {
+    if (!this.horde) return;
+    let n = 0;
+    for (const mm of this.horde.list) {
+      if (mm.state === 'dead' || mm.state === 'gone' || mm.state === 'pyre') continue;
+      n++;
+      ctx.burst?.(mm.pos, this.def.horde.pyreColor);
+      this.killMinion(mm);
+    }
+    if (!n) return;
+    const heal = Math.round(this.maxHp * m.heal * n);
+    this.hp = Math.min(this.maxHp, this.hp + heal);
+    this.flash = 1;
+    ctx.burst?.(this.pos, this.def.horde.pyreColor);
+    ctx.sound?.(this.def.sfx?.impact.harvest, this.pos, { vol: 1 });
+    ctx.onHarvest?.(n, heal);
   }
 }
