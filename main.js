@@ -453,7 +453,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v4';
+const MODEL_CACHE = 'dark-rooms-models-v5';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
