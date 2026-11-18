@@ -126,6 +126,7 @@ export function normalize(p) {
   p.bosses ||= {};
   p.equipped ||= {};
   p.lastDepth = p.lastDepth && typeof p.lastDepth === 'object' ? p.lastDepth : {};
+  p.howtoSeen = !!p.howtoSeen;
   const g = (p.gauntlet = p.gauntlet && typeof p.gauntlet === 'object' ? p.gauntlet : {});
   g.clears = Math.max(0, Math.floor(num(g.clears)));
   g.runs = Math.max(0, Math.floor(num(g.runs)));

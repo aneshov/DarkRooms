@@ -1675,7 +1675,7 @@ function tryAttack(kind) {
     aim.dir.set(-bx, 0, -bz);
     emitGlitter(new THREE.Vector3(from.x, from.y + 1, from.z), [0xa040ff, 0xff3060, 0x200830], 24, 2.4);
     emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [0xa040ff, 0xff3060], 24, 2.4);
-    sfx('du_step', { vol: 0.9 });
+    sfx(KIT.step || 'du_step', { vol: 0.9 });
   }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
@@ -2534,7 +2534,7 @@ function gauntletNext() {
       player.teleport(SPAWN);
       lockedOn = false;
       $('fade').classList.remove('on');
-      showBanner(`${Prog.ROMAN[gStage + 1]} · ${boss.def.name}`);
+      startIntro();
       setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
     }, 750);
   }, 3600);
@@ -2577,8 +2577,8 @@ const KIT = {
   golem: { light: 'golem_light', heavy: 'golem_roll', hit: 'golem_hit', ult: 'golem_ult', strike: 'golem_ult' },
   fairy: { light: 'fairy_light', heavy: 'fairy_heavy', hit: 'fairy_impact', ult: 'fairy_ult', strike: 'fairy_impact' },
   shade: { light: 'shade_light', heavy: 'shade_heavy', hit: 'shade_hit', ult: 'shade_veil', strike: 'shade_hit' },
-  riftblade: { light: 'mg_swing', heavy: 'du_thrust', hit: 'knight_hit', ult: 'mg_charge', strike: 'mg_slam', wave: 'du_crescent' },
-  shinobi: { light: 'shade_light', heavy: 'shade_heavy', hit: 'sam_hit', ult: 'sam_ult', strike: 'sam_cut', deflect: 'du_parry', dash: 'du_step' },
+  riftblade: { light: 'rift_swing', heavy: 'rift_lunge', hit: 'rift_hit', ult: 'rift_ult', strike: 'rift_hit', wave: 'rift_wave', step: 'rift_step' },
+  shinobi: { light: 'shin_throw', heavy: 'shin_fan', hit: 'shin_hit', ult: 'shin_ult', strike: 'shin_dash', deflect: 'shin_deflect', dash: 'shin_dash' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
@@ -2628,6 +2628,7 @@ const beastForm = await (async () => {
   if (!syncPose) return null;
   const root = fitModel(body, { height: form.height });
   root.name = 'BloodMoonForm';
+  queueMicrotask(() => vfx.attach(root, Prog.equippedVestment(profile, keyOfClass(cls)).id, form.height, player.visual));
   root.position.copy(heroBasePos);
   root.visible = false;
   player.visual.add(root);
@@ -3234,6 +3235,27 @@ function resetUlt() {
   if (sleepOrb) { fxDone(sleepOrb); sleepOrb = null; }
 }
 
+// Abilities with cooldowns (Deflect, the boulder charge): a small bar each under the ultimate
+const ABILITIES = [
+  cls.deflect && { key: 'E', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
+  cls.heavy?.roll?.cooldown && { key: 'RMB', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
+].filter(Boolean);
+let abilityEls = null;
+function updateAbilityHud() {
+  if (!ABILITIES.length) return;
+  if (!abilityEls) {
+    const box = $('abilities');
+    box.innerHTML = ABILITIES.map(a => `<div class="ab"><span class="ab-key">${a.key}</span><span class="ab-name">${a.name}</span><div class="ab-bar"><i></i></div></div>`).join('');
+    abilityEls = [...box.querySelectorAll('.ab')];
+  }
+  ABILITIES.forEach((a, i) => {
+    const left = a.left(), ready = left <= 0;
+    const el = abilityEls[i];
+    el.classList.toggle('ready', ready);
+    el.classList.toggle('live', !!a.live?.());
+    el.querySelector('i').style.width = `${Math.round((1 - left / a.max) * 100)}%`;
+  });
+}
 function updateUltHud() {
   const el = $('ult');
   if (!el || !ULT) return;
@@ -3302,6 +3324,7 @@ window.addEventListener('keydown', e => {
     sfx('jump', { vol: 0.6, rate: 1.15 });
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 0.2, player.position.z), 8);
   }
+  if (introT > 0.8 && !e.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) introT = 0.8; // skip the intro
   if (e.code === 'KeyE' && !e.repeat) tryDeflect();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
     lockedOn = !lockedOn && boss.alive;
@@ -3321,7 +3344,75 @@ document.querySelectorAll('.change-class').forEach(btn => {
     location.reload();
   };
 });
+// The first fight ever opens with a short how-to card
 $('play-btn').onclick = () => {
+  if (!profile.howtoSeen) {
+    $('title').classList.add('hidden');
+    $('howto-extra').innerHTML = [cls.doubleJump && 'Space in the air: double jump', cls.float && 'Hold Space: float',
+      cls.ballForm && 'Hold Space: boulder form', cls.deflect && 'E: deflect, sending projectiles back',
+      cls.dodge.strike && 'Shift: swift strike, a dash that cuts through him', ULT && `F when charged: ${ULT.name}`]
+      .filter(Boolean).map(t => `<div>${t}</div>`).join('');
+    $('howto').classList.remove('hidden');
+    return;
+  }
+  beginFight();
+};
+$('howto-go').onclick = () => {
+  profile.howtoSeen = true;
+  saveNow();
+  $('howto').classList.add('hidden');
+  beginFight();
+};
+// The fight opens on the boss: the camera sweeps around him under his title card, then hands over
+const INTRO_TIME = 3.4;
+let introT = 0;
+function titleCard(main, sub, cls = '') {
+  const el = $('intro-card');
+  el.className = cls;
+  el.querySelector('.ic-main').textContent = main;
+  el.querySelector('.ic-sub').textContent = sub;
+  void el.offsetWidth;
+  el.classList.add('show');
+  clearTimeout(titleCard.t);
+  titleCard.t = setTimeout(() => el.classList.remove('show'), cls === 'felled' ? 3200 : 2600);
+}
+function startIntro() {
+  introT = INTRO_TIME;
+  const [name, ...rest] = boss.def.name.split(', ');
+  titleCard(name, (rest.join(', ') || boss.def.epithet) + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : ''));
+}
+const introCam = new THREE.Vector3(), introLook = new THREE.Vector3();
+function introCamera(dt) {
+  if (introT > 0) introT = Math.max(0, introT - dt);
+}
+// Applied right before the frame is drawn: the third-person controller places the camera during its own
+// update, after the game's, so an earlier override would be overwritten
+{
+  const draw = renderer.render.bind(renderer);
+  renderer.render = (s, cam) => {
+    if (introT > 0 && cam === camera) applyIntroCamera();
+    draw(s, cam);
+  };
+}
+function applyIntroCamera() {
+  const k = 1 - introT / INTRO_TIME;
+  const h = boss.def.height;
+  const a = boss.yaw + 0.9 - k * 1.5; // sweep across his front
+  const d = h * 0.95 + 2.6;
+  // A low angle looking up at him, rising a little as it sweeps
+  introCam.set(boss.pos.x + Math.sin(a) * d, h * (0.22 + 0.18 * k) + 0.4, boss.pos.z + Math.cos(a) * d);
+  introLook.set(boss.pos.x, h * 0.62, boss.pos.z);
+  // Ease back into the fight camera over the last 0.8 s
+  const w = Math.min(1, introT / 0.8);
+  const e = w * w * (3 - 2 * w);
+  camera.position.lerp(introCam, e);
+  camera.updateMatrixWorld();
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  const normalLook = camera.position.clone().add(fwd.multiplyScalar(10));
+  camera.lookAt(normalLook.lerp(introLook, e));
+}
+function beginFight() {
   $('title').classList.add('hidden');
   $('hp-bar').style.width = Math.min(100, 55 + (MAX_HP / 170) * 45) + '%';
   ['hud-top', 'boss-hud', 'controls'].forEach(id => $(id).classList.remove('hidden'));
@@ -3338,9 +3429,9 @@ $('play-btn').onclick = () => {
   stopTitleMusic(); // hand over to the boss theme
   music.play().catch(() => {});
   player.start();
-  showBanner(depth ? `${boss.def.short} · Depth ${Prog.ROMAN[depth]}` : boss.def.name);
+  startIntro();
   setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 900);
-};
+}
 $('resume-btn').onclick = () => player.start();
 $('descend-btn').onclick = () => {
   if (depth >= Prog.MAX_DEPTH) return;
@@ -3351,7 +3442,7 @@ $('descend-btn').onclick = () => {
   $('won').classList.add('hidden');
   resetGame();
   player.start();
-  showBanner(`Depth ${Prog.ROMAN[depth]} · ${Prog.DEPTHS[depth].name}`);
+  startIntro();
 };
 document.querySelectorAll('.retry').forEach(btn => {
   btn.onclick = () => {
@@ -3359,6 +3450,7 @@ document.querySelectorAll('.retry').forEach(btn => {
     $('won').classList.add('hidden');
     resetGame();
     player.start();
+    startIntro();
   };
 });
 
@@ -3958,6 +4050,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
     showBanner('');
     sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
     audio.say(boss.def?.sfx?.voice.death);
+    setTimeout(() => titleCard(gauntlet && gStage < gauntletOrder.length - 1 ? 'Foe Felled' : 'Great Foe Vanquished', boss.def.name, 'felled'), 900);
     if (gauntlet && gStage < gauntletOrder.length - 1) gauntletNext();
     else endGame(true);
   }
@@ -4023,6 +4116,8 @@ function updateGame(dt) {
   else bossCtx.player.set(p.x, p.y, p.z);
   if (bossFreezeT > 0 && boss.alive) {
     // frozen in time / asleep
+  } else if (introT > 0.8) {
+    boss.mixer?.update(dt); // he waits, breathing, under his title
   } else if (!ended || !boss.alive) {
     boss.update(dt, bossCtx);
   }
@@ -4187,6 +4282,8 @@ function frame(time) {
   updateCombatCamera();
   updateLockOn(frameDt);
   if (lockedOn) updateCombatCamera();
+  introCamera(frameDt);
+  updateAbilityHud();
   boss.present(stepAlpha);
   presentProjectiles(stepAlpha);
   { const e = camera.matrixWorld.elements; audio.update(camera.position.x, camera.position.z, e[0], e[2]); }
@@ -4271,7 +4368,7 @@ renderer.setAnimationLoop(frame);
 if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   audio,
   THREE, renderer, scene, camera, player, get boss() { return boss; }, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
-  requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; },
+  requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,

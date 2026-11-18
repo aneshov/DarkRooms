@@ -228,6 +228,31 @@
       @keyframes vestPop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
       @keyframes vestShine { from { left: -60%; } to { left: 120%; } }
       #prog-body .perk { color: #ffe08a; }
+      /* Boss title card (Souls-style) and the felled card */
+      #intro-card { position: absolute; left: 0; right: 0; top: 62%; display: flex; flex-direction: column; align-items: center; gap: 8px; opacity: 0; transition: opacity .7s; pointer-events: none; z-index: 3; }
+      #intro-card.show { opacity: 1; }
+      #intro-card .ic-main { font-size: clamp(22px, 3.2vw, 40px); color: #fff; letter-spacing: 4px; text-transform: uppercase; text-shadow: 3px 3px 0 #000, 0 0 24px rgba(180,190,255,.45); }
+      #intro-card .ic-sub { font-size: 10px; color: #b8c8ff; letter-spacing: 3px; text-transform: uppercase; text-shadow: 2px 2px 0 #000; }
+      #intro-card .ic-line { width: min(520px, 70vw); height: 2px; background: linear-gradient(90deg, transparent, rgba(184,200,255,.8), transparent); }
+      #intro-card.felled { top: 40%; }
+      #intro-card.felled .ic-main { color: #ffe08a; font-size: clamp(26px, 4vw, 52px); text-shadow: 3px 3px 0 #000, 0 0 30px rgba(255,200,90,.6); }
+      #intro-card.felled .ic-line { background: linear-gradient(90deg, transparent, rgba(255,220,140,.9), transparent); }
+      /* Ability cooldowns under the ultimate */
+      #abilities { margin-top: 10px; display: flex; gap: 10px; font-family: 'Press Start 2P', monospace; }
+      #abilities .ab { width: 140px; font-size: 7px; color: #6a76b8; }
+      #abilities .ab-key { color: #9fd8ff; margin-right: 6px; }
+      #abilities .ab-bar { height: 6px; margin-top: 4px; background: #0a0a24; box-shadow: 0 0 0 2px #2a3070; }
+      #abilities .ab-bar i { display: block; height: 100%; width: 0; background: #4a5290; }
+      #abilities .ab.ready { color: #c8f8e0; }
+      #abilities .ab.ready .ab-bar i { background: #3affa0; box-shadow: 0 0 8px #3affa0; }
+      #abilities .ab.live .ab-bar { box-shadow: 0 0 0 2px #3affa0, 0 0 10px #3affa0; }
+      /* First-fight how-to */
+      #howto { z-index: 6; background: rgba(5,5,25,.9) !important; }
+      #howto .panel { width: min(640px, 94vw); padding: 18px 22px; box-sizing: border-box; background: rgba(10,10,36,.94); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-size: 9px; line-height: 2; color: #c8d0f0; }
+      #howto .howto-lead { font-size: 9px !important; color: #ffe08a; text-align: left; max-width: none; margin: 4px 0 10px; }
+      #howto .howto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; }
+      #howto b { color: #9fd8ff; font-weight: normal; }
+      #howto .howto-extra { margin-top: 10px; color: #c9b0ff; }
     </style>
   </head>
   <body>
@@ -239,6 +264,7 @@
         <div class="bar" style="width:75%"><div id="st-fill" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div></div>
         <div id="flask">⚱ Flasks: <span id="flask-n">3</span></div>
         <div id="ult"></div>
+        <div id="abilities"></div>
       </div>
       <div id="controls" class="hidden">LMB light · RMB heavy<br>Shift dodge · Space jump · Q lock-on<br>R drink flask · Esc pause</div>
       <div id="boss-hud" class="hidden">
@@ -316,6 +342,22 @@
       </div>
       <div id="progress" class="screen hidden"><h1 id="prog-title">Progress</h1><div class="panel" id="prog-body"></div><button id="progress-close">Back</button></div>
       <div id="fade"></div>
+      <div id="intro-card"><div class="ic-line"></div><div class="ic-main"></div><div class="ic-sub"></div><div class="ic-line"></div></div>
+      <div id="howto" class="screen hidden">
+        <h1>How to Survive</h1>
+        <div class="panel">
+          <p class="howto-lead">Every foe telegraphs: watch the glowing ground and the wind-up, roll <b>through</b> the blow, then punish the recovery.</p>
+          <div class="howto-grid">
+            <div><b>WASD</b> move · <b>Mouse</b> look</div><div><b>LMB</b> light · <b>RMB</b> heavy</div>
+            <div><b>Shift</b> dodge (invincible for a moment)</div><div><b>Space</b> jump</div>
+            <div><b>Q</b> lock on</div><div><b>R</b> drink a flask (he may punish it)</div>
+            <div><b>F</b> ultimate when the bar is full</div><div><b>Esc</b> pause</div>
+          </div>
+          <div class="howto-extra" id="howto-extra"></div>
+          <p class="howto-lead">Stamina runs every swing and roll: never empty it next to him. At half health he enrages.</p>
+        </div>
+        <button id="howto-go">Begin</button>
+      </div>
       <div id="toast"></div>
     </div>
     <!-- Local build: the Rosebud host scripts (sdk/v1/rosebud.js, ProgressLogger.js, OGP.js) were removed.
