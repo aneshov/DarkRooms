@@ -68,20 +68,41 @@ const VOW_XP = 25;
 
 // ---------- Vestments (fighter colour palettes) ----------
 // mul multiplies the model's own colours; glow adds a faint uniform emissive.
+// tone: a gradient map over the fighter's own shading (shadow, middle and highlight colours, sRGB) and how
+// strongly it replaces the original (strongly coloured details such as eyes and gems keep theirs); rim: a soft
+// edge light in the vestment's colour, its strength, and whether it breathes. See vestment-fx.js.
 export const VESTMENTS = [
   { id: 'default', name: 'Original', how: 'Always yours.', mul: [1, 1, 1] },
-  { id: 'midnight', name: 'Midnight', how: 'Reach mastery rank I with this fighter.', mul: [0.62, 0.68, 1.05], glow: [0.02, 0.03, 0.09] },
-  { id: 'bone', name: 'Bleached Bone', how: 'Reach mastery rank III with this fighter.', mul: [1.22, 1.16, 1.02], glow: [0.05, 0.05, 0.04] },
-  { id: 'gilded', name: 'Gilded', how: 'Reach mastery rank V with this fighter.', mul: [1.3, 1.02, 0.5], glow: [0.12, 0.08, 0.01] },
-  { id: 'ember', name: 'Ashen Ember', how: 'Defeat Morgrath with any fighter.', mul: [1.15, 0.72, 0.55], glow: [0.1, 0.03, 0.0] },
-  { id: 'void', name: 'Hollow Void', how: 'Defeat Vesperine with any fighter.', mul: [0.82, 0.6, 1.15], glow: [0.06, 0.0, 0.1] },
-  { id: 'rime', name: 'Rime', how: 'Defeat Ymir with any fighter.', mul: [0.75, 0.95, 1.22], glow: [0.02, 0.07, 0.11] },
-  { id: 'eclipse', name: 'Eclipse', how: 'Defeat Caelum with any fighter.', mul: [0.5, 0.46, 0.78], glow: [0.07, 0.04, 0.14] },
-  { id: 'barrow', name: 'Barrow', how: 'Defeat Vorhal with any fighter.', mul: [0.7, 0.9, 0.62], glow: [0.04, 0.1, 0.03] },
-  { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25], glow: [0.08, 0.09, 0.13] },
-  { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98], glow: [0.04, 0.2, 0.17] },
-  { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48], glow: [0.1, 0.02, 0.16] },
+  { id: 'midnight', name: 'Midnight', how: 'Reach mastery rank I with this fighter.', mul: [0.62, 0.68, 1.05],
+    tone: [0x0a0c1e, 0x2e3a78, 0xa8b6f0, 0.72], rim: [0x4a5aff, 0.35] },
+  { id: 'bone', name: 'Bleached Bone', how: 'Reach mastery rank III with this fighter.', mul: [1.22, 1.16, 1.02],
+    tone: [0x4a4134, 0xa89e86, 0xfaf3e2, 0.82, 0.22], rim: [0xfff2d0, 0.25] },
+  { id: 'gilded', name: 'Gilded', how: 'Reach mastery rank V with this fighter.', mul: [1.3, 1.02, 0.5],
+    tone: [0x2e1804, 0xa8741a, 0xffe8a8, 0.85, 0.1], rim: [0xffb840, 0.55, 1] },
+  { id: 'ember', name: 'Ashen Ember', how: 'Defeat Morgrath with any fighter.', mul: [1.15, 0.72, 0.55],
+    tone: [0x160504, 0x6e2a14, 0xffa868, 0.7], rim: [0xff4a14, 0.6, 1] },
+  { id: 'void', name: 'Hollow Void', how: 'Defeat Vesperine with any fighter.', mul: [0.82, 0.6, 1.15],
+    tone: [0x0c0418, 0x4e2088, 0xdcb0ff, 0.74], rim: [0xa048ff, 0.55] },
+  { id: 'rime', name: 'Rime', how: 'Defeat Ymir with any fighter.', mul: [0.75, 0.95, 1.22],
+    tone: [0x081826, 0x3f82aa, 0xecfbff, 0.74, 0.1], rim: [0x8adcff, 0.5] },
+  { id: 'eclipse', name: 'Eclipse', how: 'Defeat Caelum with any fighter.', mul: [0.5, 0.46, 0.78],
+    tone: [0x06050e, 0x2c2656, 0xcac2ff, 0.8], rim: [0x9a8aff, 0.65] },
+  { id: 'barrow', name: 'Barrow', how: 'Defeat Vorhal with any fighter.', mul: [0.7, 0.9, 0.62],
+    tone: [0x0c1208, 0x4c5c34, 0xd4dcac, 0.72, 0.08], rim: [0x7aff5a, 0.45] },
+  { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25],
+    tone: [0x181c2a, 0x8090ac, 0xf6f9ff, 0.85, 0.16], rim: [0xd0dcff, 0.6, 1] },
+  { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98],
+    tone: [0x031614, 0x1c8478, 0xd0fff6, 0.8], rim: [0x48ffda, 0.9, 1] },
+  { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48],
+    tone: [0x030106, 0x200c34, 0x8a56b4, 0.86], rim: [0xc040ff, 0.85, 1] },
 ];
+// How a vestment shows in the wardrobe: its three tones as a CSS gradient (Original: the model's own greys)
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+export const vestmentSwatch = v => {
+  const [d, m, l] = v.tone || [0x2a2a34, 0x7a7a88, 0xd8d8e0];
+  return `linear-gradient(135deg, ${hex(l)} 0%, ${hex(m)} 45%, ${hex(d)} 100%)`;
+};
+export const vestmentRim = v => (v.rim ? hex(v.rim[0]) : null);
 const RANK_VESTMENT = { midnight: 1, bone: 3, gilded: 5 };
 const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist', barrow: 'shepherd' };
 

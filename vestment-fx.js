@@ -23,15 +23,141 @@ export const VESTMENT_FX = {
   abyssal: { prop: 'horns', motes: { colors: [0x6a1aa0, 0x2a0a40, 0xb040ff], rate: 30, rise: 1.2, spread: 0.45, size: 0.065, life: 1.0 }, light: 0x8a2aff },
 };
 
+// ---------- The vestment's look on the fighter ----------
+// A gradient map over the model's own shading instead of a flat multiply: the texture's brightness picks a
+// colour between the vestment's shadow, middle and highlight tones, so folds, seams and highlights survive
+// and nothing turns muddy. Strongly coloured details (eyes, gems, glowing cracks) keep their own colour. A
+// soft rim light in the vestment's colour lifts the silhouette; no flat glow is laid over the whole body.
+// Uniforms are per material, so switching vestments on the select screen never recompiles a shader.
+const vestTime = { value: 0 };
+const _c = new THREE.Color();
+// How much to brighten a texture's tones so its average lands mid-gradient: a near-black knight and a pale
+// fairy both get the whole range from shadow to highlight. Measured once per texture on a tiny canvas.
+const gainCache = new WeakMap();
+function textureGain(m) {
+  const img = m.map?.image;
+  if (!img || typeof document === 'undefined') return 1.15;
+  if (gainCache.has(img)) return gainCache.get(img);
+  let gain = 1.15;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 32;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 32, 32);
+    const d = g.getImageData(0, 0, 32, 32).data;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      n++;
+    }
+    const mean = n ? sum / n : 0.4;
+    gain = Math.min(3.6, Math.max(0.9, 0.5 / Math.max(0.05, mean)));
+  } catch { /* a texture the canvas cannot read keeps the default */ }
+  gainCache.set(img, gain);
+  return gain;
+}
+function vestUniforms(m) {
+  if (m.userData.vestU) return m.userData.vestU;
+  const u = m.userData.vestU = {
+    vestDark: { value: new THREE.Color() }, vestMid: { value: new THREE.Color() }, vestLight: { value: new THREE.Color() },
+    vestAmount: { value: 0 }, vestLift: { value: 0 }, vestGain: { value: textureGain(m) }, vestRim: { value: new THREE.Color(0, 0, 0) }, vestPulse: { value: 0 }, vestTime,
+  };
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 vestDark; uniform vec3 vestMid; uniform vec3 vestLight; uniform float vestAmount; uniform float vestGain; uniform float vestLift;
+uniform vec3 vestRim; uniform float vestPulse; uniform float vestTime;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+if (vestAmount > 0.0) {
+  vec3 c0 = diffuseColor.rgb;
+  float lum = dot(c0, vec3(0.2126, 0.7152, 0.0722));
+  float l = clamp(pow(lum, 0.4545) * vestGain, 0.0, 1.0);
+  vec3 g = l < 0.5 ? mix(vestDark, vestMid, l * 2.0) : mix(vestMid, vestLight, l * 2.0 - 1.0);
+  float sat = max(c0.r, max(c0.g, c0.b)) - min(c0.r, min(c0.g, c0.b));
+  // Keep only details that are both strongly coloured and bright (eyes, gems, glowing cracks)
+  float keep = smoothstep(0.35, 0.65, sat / max(0.05, max(c0.r, max(c0.g, c0.b)))) * smoothstep(0.5, 0.85, pow(lum, 0.4545) * vestGain);
+  diffuseColor.rgb = mix(c0, g, vestAmount * (1.0 - 0.85 * keep));
+}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  float rimK = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+  float breathe = 1.0 + vestPulse * 0.35 * sin(vestTime * 2.4);
+  totalEmissiveRadiance += vestRim * pow(rimK, 2.6) * breathe;
+  // A little self-light that follows the recoloured texture, so pale vestments still read by moonlight
+  totalEmissiveRadiance += diffuseColor.rgb * vestLift;
+}`);
+  };
+  const key = m.customProgramCacheKey?.bind(m);
+  m.customProgramCacheKey = () => (key ? key() : '') + '|vest';
+  m.needsUpdate = true;
+  return u;
+}
+// vest: an entry of VESTMENTS in progression.js (tone, rim)
+export function applyVestmentLook(root, vest) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (!m || !m.isMeshStandardMaterial) continue;
+      // Undo the old flat-multiply recolour if a material still carries it
+      if (m.userData.vestBase) { m.color.copy(m.userData.vestBase.color); delete m.userData.vestBase; }
+      const u = vestUniforms(m);
+      const [d, mid, l, amt] = vest.tone || [0, 0, 0, 0];
+      u.vestDark.value.setHex(d); u.vestMid.value.setHex(mid); u.vestLight.value.setHex(l);
+      u.vestAmount.value = amt;
+      u.vestLift.value = vest.tone?.[4] ?? 0.05;
+      if (vest.rim) u.vestRim.value.setHex(vest.rim[0]).multiplyScalar(vest.rim[1]);
+      else u.vestRim.value.setRGB(0, 0, 0);
+      u.vestPulse.value = vest.rim?.[2] ? 1 : 0;
+    }
+  });
+}
+
 const add = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const solid = (color, emissive = 0x000000, ei = 0) => new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: ei, roughness: 0.45, metalness: 0.6, flatShading: true });
+
+// A tapered horn/tine along a curve: rings shrinking from r0 to r1, closed at the tip
+function taper(points, r0, r1, radial = 7, seg = 14) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  const frames = curve.computeFrenetFrames(seg, false);
+  const pos = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg, c = curve.getPointAt(t), r = THREE.MathUtils.lerp(r0, r1, Math.pow(t, 0.8));
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * TAU;
+      const n = frames.normals[i].clone().multiplyScalar(Math.cos(a)).add(frames.binormals[i].clone().multiplyScalar(Math.sin(a)));
+      pos.push(c.x + n.x * r, c.y + n.y * r, c.z + n.z * r);
+    }
+  }
+  const tip = curve.getPointAt(1);
+  pos.push(tip.x, tip.y, tip.z);
+  for (let i = 0; i < seg; i++) for (let j = 0; j < radial; j++) {
+    const a = i * radial + j, b = i * radial + (j + 1) % radial, c = a + radial, d = b + radial;
+    idx.push(a, c, b, b, c, d);
+  }
+  const top = (seg + 1) * radial, last = seg * radial;
+  for (let j = 0; j < radial; j++) idx.push(last + j, top, last + (j + 1) % radial);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
 
 // Props are built about 1 m wide for a 1.8 m fighter and scaled per fighter. Origin: the top of the head.
 function buildProp(kind) {
   const g = new THREE.Group();
   if (kind === 'crown') {
     const gold = solid(0xd8a830, 0x5a3a00, 0.6);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.07, 10, 1, true), gold);
+    gold.flatShading = false;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.07, 18, 1, true), gold);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.01, 4, 24), gold);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = -0.035;
+    g.add(lip);
     g.add(band);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * TAU;
@@ -91,35 +217,32 @@ function buildProp(kind) {
     g.userData.bob = true;
   } else if (kind === 'horns' || kind === 'voidHorns') {
     const voidH = kind === 'voidHorns';
-    const mat = voidH ? solid(0x2a0a50, 0x8a3aff, 0.8) : solid(0x1a0a20, 0x6a1aa0, 0.5);
+    const mat = voidH ? solid(0x2a0a50, 0x8a3aff, 0.9) : solid(0x140818, 0x7a20c0, 0.6);
+    mat.flatShading = false;
+    const tipMat = add(voidH ? 0xc890ff : 0xb040ff, 0.9);
     for (const side of [-1, 1]) {
-      // A curved horn from three tapering segments
-      let x = side * 0.09, y = 0, r = 0.035, ang = side * 0.5;
-      for (let k = 0; k < 3; k++) {
-        const len = 0.1 - k * 0.012;
-        const seg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r, len, 6), mat);
-        seg.position.set(x + Math.sin(-ang) * -len * 0.5, y + len * 0.5, -0.02 - k * 0.02);
-        seg.rotation.z = -ang;
-        g.add(seg);
-        x += Math.sin(ang) * len; y += Math.cos(ang) * len; r *= 0.7; ang += side * (voidH ? -0.55 : 0.45);
-      }
+      // Abyssal: ram horns sweeping back and out; void: thin horns curling up and inward
+      const pts = voidH
+        ? [[0.07, 0, 0], [0.12, 0.1, -0.02], [0.13, 0.22, -0.05], [0.08, 0.32, -0.06]]
+        : [[0.08, 0, 0], [0.16, 0.06, -0.04], [0.22, 0.04, -0.12], [0.21, -0.04, -0.17], [0.16, -0.06, -0.12]];
+      const horn = new THREE.Mesh(taper(pts.map(([x, y, z]) => [x * side, y, z]), voidH ? 0.026 : 0.04, 0.003), mat);
+      g.add(horn);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(voidH ? 0.016 : 0.012, 6, 4), tipMat);
+      const tip = pts[pts.length - 1];
+      glint.position.set(tip[0] * side, tip[1], tip[2]);
+      g.add(glint);
     }
-    g.position.y = -0.04;
+    g.position.y = -0.05;
   } else if (kind === 'antlers') {
-    const bone = solid(0xe8e0c8, 0x403828, 0.2);
+    const bone = solid(0xe8e0c8, 0x403828, 0.25);
+    bone.flatShading = false;
     for (const side of [-1, 1]) {
-      const main = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.24, 5), bone);
-      main.position.set(side * 0.1, 0.1, -0.02);
-      main.rotation.z = -side * 0.55;
-      g.add(main);
-      for (let t = 0; t < 2; t++) {
-        const tine = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.012, 0.09, 4), bone);
-        tine.position.set(side * (0.13 + t * 0.04), 0.13 + t * 0.06, -0.02);
-        tine.rotation.z = side * 0.4;
-        g.add(tine);
-      }
+      const S = ([x, y, z]) => [x * side, y, z];
+      g.add(new THREE.Mesh(taper([[0.07, 0, 0], [0.12, 0.08, -0.02], [0.2, 0.17, -0.04], [0.26, 0.28, -0.03]].map(S), 0.02, 0.004), bone));
+      g.add(new THREE.Mesh(taper([[0.12, 0.08, -0.02], [0.1, 0.16, 0.01], [0.09, 0.23, 0.02]].map(S), 0.011, 0.003), bone));
+      g.add(new THREE.Mesh(taper([[0.2, 0.17, -0.04], [0.25, 0.2, 0.0], [0.31, 0.22, 0.02]].map(S), 0.01, 0.003), bone));
     }
-    g.position.y = -0.04;
+    g.position.y = -0.05;
   } else if (kind === 'candles') {
     // Three soul-candles circling the head, each with a green flame
     const wax = solid(0xe8e0c8, 0x202010, 0.2);
@@ -186,6 +309,7 @@ export function createVestmentFx(scene) {
   mesh.count = 0;
   scene.add(mesh);
   const attached = [];
+  const _fade = new THREE.Color();
   const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
   function visible(o) {
@@ -225,7 +349,10 @@ export function createVestmentFx(scene) {
     const k = n * 3, ang = Math.random() * TAU, r = m.spread * (0.4 + Math.random() * 0.6) * (a.height / 1.8);
     const hy = m.from === 'top' ? a.height * 1.05 : Math.random() * a.height * 0.9;
     pos[k] = origin.x + Math.cos(ang) * r; pos[k + 1] = origin.y + hy; pos[k + 2] = origin.z + Math.sin(ang) * r;
-    vel[k] = (Math.random() - 0.5) * 0.3; vel[k + 1] = m.rise * (0.6 + Math.random() * 0.8); vel[k + 2] = (Math.random() - 0.5) * 0.3;
+    // A slow spiral around the fighter rather than a random jitter
+    const swirl = (m.swirl ?? 0.35) * (Math.random() < 0.5 ? 1 : 0.6);
+    vel[k] = -Math.sin(ang) * swirl + (Math.random() - 0.5) * 0.1; vel[k + 1] = m.rise * (0.6 + Math.random() * 0.8);
+    vel[k + 2] = Math.cos(ang) * swirl + (Math.random() - 0.5) * 0.1;
     life[n] = max[n] = m.life * (0.6 + Math.random() * 0.6);
     size[n] = m.size * (0.6 + Math.random() * 0.8);
     col[n] = (col[n] || new THREE.Color()).setHex(m.colors[(Math.random() * m.colors.length) | 0]);
@@ -233,6 +360,7 @@ export function createVestmentFx(scene) {
   }
 
   function update(dt) {
+    vestTime.value += dt;
     for (const a of attached) {
       const on = visible(a.root);
       a.t += dt;
@@ -270,7 +398,8 @@ export function createVestmentFx(scene) {
       const k = i * 3;
       pos[k] += vel[k] * dt; pos[k + 1] += vel[k + 1] * dt; pos[k + 2] += vel[k + 2] * dt;
       const f = life[i] / max[i];
-      const s = size[i] * Math.min(1, f * 3) ;
+      // Grow in, twinkle, shrink and fade out (additive: a darker colour is a fainter mote)
+      const s = size[i] * Math.min(1, f * 3, (1 - f) * 8 + 0.3) * (0.85 + 0.15 * Math.sin(life[i] * 18 + i));
       if (w !== i) {
         const kw = w * 3;
         pos[kw] = pos[k]; pos[kw + 1] = pos[k + 1]; pos[kw + 2] = pos[k + 2];
@@ -281,7 +410,7 @@ export function createVestmentFx(scene) {
       _m.makeScale(s, s, s);
       _m.setPosition(pos[w * 3], pos[w * 3 + 1], pos[w * 3 + 2]);
       _m.toArray(arr, w * 16);
-      mesh.setColorAt(w, col[w]);
+      mesh.setColorAt(w, _fade.copy(col[w]).multiplyScalar(Math.min(1, f * 2.2, (1 - f) * 6)));
       w++;
     }
     n = w;

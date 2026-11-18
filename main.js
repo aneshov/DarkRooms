@@ -13,7 +13,7 @@ import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
 import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
 import { createAudio } from './audio.js';
 import { createSpells } from './spells.js';
-import { createVestmentFx, vestmentPerks } from './vestment-fx.js';
+import { createVestmentFx, vestmentPerks, applyVestmentLook } from './vestment-fx.js';
 import * as Prog from './progression.js';
 import { createGamepad, PAD } from './gamepad.js';
 
@@ -967,18 +967,7 @@ function tintModel(root, hex) {
 // matters because the preview and the fight share materials.
 const keyOfClass = c => Object.keys(CLASSES).find(k => CLASSES[k] === c);
 function applyVestment(root, vest) {
-  const mul = new THREE.Color(...vest.mul);
-  root.traverse(o => {
-    if (!o.isMesh) return;
-    for (const m of [].concat(o.material)) {
-      if (!m?.color) continue;
-      const base = (m.userData.vestBase ||= { color: m.color.clone(), emissive: m.emissive?.clone(), ei: m.emissiveIntensity });
-      m.color.copy(base.color).multiply(mul);
-      if (!m.emissive) continue;
-      if (vest.glow) { m.emissive.setRGB(...vest.glow); m.emissiveIntensity = 1; }
-      else { m.emissive.copy(base.emissive); m.emissiveIntensity = base.ei; }
-    }
-  });
+  applyVestmentLook(root, vest);
 }
 
 // The Gauntlet on boss select: every foe on a slowly turning ring, each under a shaft of its own light.
@@ -1235,7 +1224,7 @@ const cls = await new Promise(resolve => {
         + `<div class="pv-head">Vestments</div><div class="pv-grid">`
         + Prog.VESTMENTS.map(v => {
           const own = Prog.vestmentUnlocked(profile, k, v.id);
-          const sw = `rgb(${v.mul.map(x => Math.round(Math.min(1, x * 0.62) * 255)).join(',')})`;
+          const sw = Prog.vestmentSwatch(v) + (Prog.vestmentRim(v) ? `;box-shadow:0 0 0 2px #0a0a24,0 0 8px ${Prog.vestmentRim(v)}` : '');
           const perks = vestmentPerks(v.id);
           return `<button class="pv-item${own ? '' : ' locked'}${v.id === cur ? ' on' : ''}" data-vest="${v.id}" title="${v.how}"><i style="background:${sw}"></i>${v.name}<small>${own ? (v.id === cur ? 'Worn' : 'Wear') : v.how}${perks ? `<br><span class="perk">+ ${perks}</span>` : ''}</small></button>`;
         }).join('') + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S on this screen</div>',
@@ -2544,7 +2533,7 @@ function renderResults(r) {
   for (const v of r.newVows) gains.push(`Vow kept: ${v.name}`);
   const vestBadges = r.newVestments.map(v => {
     const perks = vestmentPerks(v.id);
-    const sw = `rgb(${v.mul.map(x => Math.round(Math.min(1, x * 0.62) * 255)).join(',')})`;
+    const sw = Prog.vestmentSwatch(v) + (Prog.vestmentRim(v) ? `;box-shadow:0 0 0 2px #0a0a24,0 0 8px ${Prog.vestmentRim(v)}` : '');
     return `<div class="r-vest"><i style="background:${sw}"></i><b>${esc(v.name)}</b> vestment earned${perks ? `<small>with ${esc(perks)}</small>` : ''}</div>`;
   }).join('');
   const fresh = new Set(r.newVows.map(v => v.id));
@@ -4577,5 +4566,6 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
+  vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };
