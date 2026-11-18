@@ -220,6 +220,14 @@
       #credits-body { width: min(560px, 92vw); max-height: 60vh; overflow-y: auto; padding: 18px 22px; box-sizing: border-box; background: rgba(10,10,36,.94); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-size: 9px; line-height: 2; text-align: center; color: #c8d0f0; }
       #credits-body h3 { font-size: 9px; color: #9fd8ff; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: 2px; }
       #credits-body h3:first-child { margin-top: 0; }
+      /* An earned vestment: a badge that shines */
+      .result .r-vest { position: relative; overflow: hidden; margin-top: 8px; padding: 8px 10px; background: rgba(60,40,140,.35); box-shadow: 0 0 0 2px #ffe08a, 0 0 18px rgba(255,200,90,.35); color: #ffe08a; animation: vestPop .5s cubic-bezier(.2,1.6,.4,1) both .6s; }
+      .result .r-vest i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; box-shadow: 0 0 0 2px #0a0a24, 0 0 10px #ffe08a; }
+      .result .r-vest small { display: block; font-size: 7px; color: #f4e8c0; margin-top: 4px; }
+      .result .r-vest::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation: vestShine 1.6s ease-in-out infinite 1.1s; }
+      @keyframes vestPop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+      @keyframes vestShine { from { left: -60%; } to { left: 120%; } }
+      #prog-body .perk { color: #ffe08a; }
     </style>
   </head>
   <body>

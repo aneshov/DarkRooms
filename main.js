@@ -13,6 +13,7 @@ import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
 import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
 import { createAudio } from './audio.js';
 import { createSpells } from './spells.js';
+import { createVestmentFx, vestmentPerks } from './vestment-fx.js';
 import * as Prog from './progression.js';
 
 const $ = id => document.getElementById(id);
@@ -34,6 +35,7 @@ container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const spells = createSpells(scene); // spell projectile looks and hit effects (spells.js)
+const vfx = createVestmentFx(scene); // vestment auras and headgear (vestment-fx.js)
 scene.fog = new THREE.FogExp2(0x2a2470, 0.014);
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
 
@@ -1021,6 +1023,7 @@ renderer.setAnimationLoop(time => {
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
   aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
+  vfx.update(dt);
   if (preview) {
     preview.obj.visible = !menuOpen;
     preview.obj.rotation.y += dt * 0.5;
@@ -1090,7 +1093,12 @@ const cls = await new Promise(resolve => {
     const c = list[idx], k = keyOfClass(c);
     const r = Prog.rankOf(profile.fighters[k]?.xp || 0);
     $('progress-open').textContent = r ? `Progress · Rank ${Prog.ROMAN[r]}` : 'Progress';
-    buildPreview(c).then(p => { if (p) applyVestment(p.obj, Prog.equippedVestment(profile, k)); });
+    buildPreview(c).then(p => {
+      if (!p) return;
+      const v = Prog.equippedVestment(profile, k);
+      applyVestment(p.obj, v);
+      vfx.attach(p.obj, v.id, c.height || 1.8);
+    });
     if (progressOpen()) renderProgress();
   };
   const equip = id => {
@@ -1124,7 +1132,8 @@ const cls = await new Promise(resolve => {
         + Prog.VESTMENTS.map(v => {
           const own = Prog.vestmentUnlocked(profile, k, v.id);
           const sw = `rgb(${v.mul.map(x => Math.round(Math.min(1, x * 0.62) * 255)).join(',')})`;
-          return `<button class="pv-item${own ? '' : ' locked'}${v.id === cur ? ' on' : ''}" data-vest="${v.id}" title="${v.how}"><i style="background:${sw}"></i>${v.name}<small>${own ? (v.id === cur ? 'Worn' : 'Wear') : v.how}</small></button>`;
+          const perks = vestmentPerks(v.id);
+          return `<button class="pv-item${own ? '' : ' locked'}${v.id === cur ? ' on' : ''}" data-vest="${v.id}" title="${v.how}"><i style="background:${sw}"></i>${v.name}<small>${own ? (v.id === cur ? 'Worn' : 'Wear') : v.how}${perks ? `<br><span class="perk">+ ${perks}</span>` : ''}</small></button>`;
         }).join('') + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S on this screen</div>',
       bind: body => body.querySelectorAll('[data-vest]').forEach(b => { b.onclick = () => equip(b.dataset.vest); }),
     };
@@ -1168,7 +1177,7 @@ const cls = await new Promise(resolve => {
 previewToken++;
 preview = null;
 for (const p of Object.values(builtPreviews)) {
-  p.then(b => { if (b) { scene.remove(b.obj); b.mixer?.stopAllAction(); } });
+  p.then(b => { if (b) { vfx.detach(b.obj); scene.remove(b.obj); b.mixer?.stopAllAction(); } });
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
@@ -1488,6 +1497,7 @@ player.root.traverse(o => {
 // The equipped vestment (before the weapon is attached, so only the body is recoloured)
 applyVestment(player.visual, Prog.equippedVestment(profile, keyOfClass(cls)));
 const heroModel = player.visual.children[0] || null;
+if (heroModel) vfx.attach(heroModel, Prog.equippedVestment(profile, keyOfClass(cls)).id, cls.height, player.visual);
 const heroBasePos = heroModel ? heroModel.position.clone() : new THREE.Vector3();
 const heroBaseScale = heroModel ? heroModel.scale.clone() : new THREE.Vector3(1, 1, 1);
 
@@ -2353,11 +2363,16 @@ function renderResults(r) {
   if (r.firstWin) gains.push(`First victory over ${Prog.BOSS_SHORT[r.boss]} with the ${esc(cls.name)}`);
   if (r.newDepth) gains.push(`Depth ${Prog.ROMAN[r.newDepth]} unlocked: ${Prog.DEPTHS[r.newDepth].name}`);
   for (const v of r.newVows) gains.push(`Vow kept: ${v.name}`);
-  for (const v of r.newVestments) gains.push(`Vestment earned: ${v.name}`);
+  const vestBadges = r.newVestments.map(v => {
+    const perks = vestmentPerks(v.id);
+    const sw = `rgb(${v.mul.map(x => Math.round(Math.min(1, x * 0.62) * 255)).join(',')})`;
+    return `<div class="r-vest"><i style="background:${sw}"></i><b>${esc(v.name)}</b> vestment earned${perks ? `<small>with ${esc(perks)}</small>` : ''}</div>`;
+  }).join('');
   const fresh = new Set(r.newVows.map(v => v.id));
   const vows = r.gauntlet ? Prog.GAUNTLET_ORDER.map((k, i) => `<span class="${i < r.felled ? 'done' : ''}">${i < r.felled ? '✦' : '✧'} ${Prog.BOSS_SHORT[k]}</span>`).join('') : Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
   box.innerHTML = head + mastery
     + (gains.length ? `<div class="r-gain">${gains.map(g => `<div>${esc(g)}</div>`).join('')}</div>` : '')
+    + vestBadges
     + `<div class="r-vows">${vows}</div>`
     + `<div class="r-next">Next: ${esc(r.next)}</div>`;
   const descend = $('descend-btn');
@@ -4003,6 +4018,7 @@ function frame(time) {
   if (player.active || ended) {
     updateEffects(frameDt);
     spells.update(frameDt);
+    vfx.update(frameDt);
     updateNovas(frameDt);
     updateQuadruped(dt);
   }
