@@ -1939,27 +1939,30 @@ function buildLamplight(kit, renderer) {
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 0.9 });
   const winMat = new THREE.MeshBasicMaterial({ color: 0xffb860 });
   const darkWinMat = new THREE.MeshBasicMaterial({ color: 0x0a0a12 });
-  const houses = [];
+  // Batched: every wall, roof and window in the ring becomes one of four meshes (four draw calls, not ~150)
+  const wallGeos = [], roofGeos = [], litWins = [], darkWins = [];
+  const place = new THREE.Object3D();
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * TAU + rand() * 0.08;
     const r = 35 + rand() * 6, w = 5 + rand() * 3, h = 6 + rand() * 6;
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 5), wallMat);
-    body.position.y = h / 2;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.75, 3 + rand() * 2, 4).rotateY(Math.PI / 4), roofMat);
-    roof.scale.set(1, 1, 0.7);
-    roof.position.y = h + 1.4;
-    g.add(body, roof);
+    place.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    place.rotation.set(0, -a - Math.PI / 2, (rand() - 0.5) * 0.05); // old, leaning
+    place.updateMatrix();
+    wallGeos.push(new THREE.BoxGeometry(w, h, 5).translate(0, h / 2, 0).applyMatrix4(place.matrix).toNonIndexed());
+    const roof = new THREE.ConeGeometry(w * 0.75, 3 + rand() * 2, 4).rotateY(Math.PI / 4).scale(1, 1, 0.7).translate(0, h + 1.4, 0);
+    roofGeos.push(roof.applyMatrix4(place.matrix).toNonIndexed());
     for (let fy = 0; fy < Math.floor(h / 3); fy++) for (let fx = -1; fx <= 1; fx += 2) {
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), rand() < 0.18 ? winMat : darkWinMat);
-      win.position.set(fx * w * 0.25, 2 + fy * 3, 2.52);
-      g.add(win);
+      const win = new THREE.PlaneGeometry(0.8, 1.2).translate(fx * w * 0.25, 2 + fy * 3, 2.52).applyMatrix4(place.matrix);
+      (rand() < 0.18 ? litWins : darkWins).push(win.toNonIndexed());
     }
-    g.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    g.rotation.y = -a - Math.PI / 2;
-    g.rotation.z = (rand() - 0.5) * 0.05; // old, leaning
-    kit.add(g);
-    houses.push(g);
+  }
+  for (const [geos, mat] of [[wallGeos, wallMat], [roofGeos, roofMat], [litWins, winMat], [darkWins, darkWinMat]]) {
+    const g = mergeGeometries(geos);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = mat === wallMat || mat === roofMat;
+    m.receiveShadow = true;
+    kit.add(m);
   }
   // The church spire behind where he waits
   const church = new THREE.Group();
