@@ -157,7 +157,7 @@ check('camera ignores the boss while retaining scenery collision', () => {
 check('only an incoming hit evaded during a roll grants its once-per-roll bonus', () => {
   let earned = 0;
   const c = context(['hurtPlayer'], { ended: false, iframes: 0.2, dodgeT: 0.15,
-    dodgeRewarded: false, gameTime: 1, lastEvadeFx: -1, hs: 1,
+    dodgeRewarded: false, gameTime: 1, lastEvadeFx: -1, hs: 1, cls: {}, counterT: 0, flow: 0, emitGlitter() {},
     player: { position: new THREE.Vector3() }, spawnSparks() {}, earnUltimate: kind => { if (kind === 'evade') earned++; },
   });
   assert.equal(earned, 0);

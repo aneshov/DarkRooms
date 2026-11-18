@@ -13,12 +13,14 @@ export const CLASSES = {
     knight: {
       name: 'Knight',
       desc: 'A wandering knight in moonlit steel. Balanced offense, defense and a reliable roll.',
-      trait: 'Bulwark: takes 15% less damage.',
+      trait: 'Bulwark: takes 15% less damage. Oathbound: a perfect dodge readies a riposte that hits 60% harder.',
       story: 'Once sworn to a king who no longer breathes, he was cast out for refusing to burn a village. Now he walks the dark rooms alone, seeking an oath worth dying for.',
       model: 'assets/models/Meshy_AI_ps2_knight_rigged_compact_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/blue-knight.glb', // borrow the original knight's animations
       weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 1.2, grip: 0.2,
       height: 1.8, hp: 110, stamina: 110, speed: 7.5, armor: 0.15, atkSpeed: 0.95, // EHP 129, steady swings
+      // Oathbound: a roll that a blow passes through readies a counter (the next melee hit within the window)
+      counter: { mul: 1.6, window: 1.6 },
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 18 },
       light: { cost: 14, dmg: 35, poise: 14, range: 2.9, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
       heavy: { cost: 28, dmg: 82, poise: 42, range: 3.3, clips: ['Sword_Attack'] },
@@ -29,12 +31,13 @@ export const CLASSES = {
     samurai: {
       name: 'Samurai',
       desc: 'A masked ronin. Lightning-fast katana chains; heavy is a dashing iaijutsu strike.',
-      trait: 'Iai Dash: heavy attack lunges forward with brief invincibility.',
+      trait: 'Flow: every clean hit quickens his blade (up to 30% faster); a hit taken breaks the Flow. Iai Dash: the heavy lunges with brief invincibility.',
       story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
       model: 'assets/models/ps2_ronin_samurai_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
       weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.18, doubleJump: true,
-      height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.35, // EHP 105, fastest blade, deep stamina
+      height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.2, // EHP 105, fastest blade, deep stamina
+      flow: { max: 5, per: 0.06, hold: 3 }, // +6% swing speed per stack; stacks fade one at a time after 3 s
       dodge: { speed: 12, time: 0.42, iframes: 0.25, cost: 15 },
       light: { cost: 10, dmg: 23, poise: 9, range: 3.0, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
       heavy: { cost: 28, dmg: 68, poise: 34, range: 3.4, clips: ['Sword_Dash', 'Sword_Attack'], lunge: 16 },
@@ -45,12 +48,12 @@ export const CLASSES = {
     mage: {
       name: 'Mage',
       desc: 'A star-touched sorcerer. Fires arcane bolts from range; heavy hurls a devastating orb.',
-      trait: 'Arcane Reserve: larger stamina pool fuels spells.',
+      trait: 'Arcane Echo: every third bolt splits into three. A larger stamina pool fuels his spells.',
       story: 'He read the forbidden star-charts and saw the night sky going out, one light at a time. The trail of dying stars leads here, to the throne of the Fallen Knight.',
       model: 'assets/models/Meshy_AI_ps2_mage_rigged_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/mage-rig.glb', // borrow the original mage's animations
       weapon: 'assets/models/Meshy_AI_ps2_staff_game_ready_1114115447_texture.glb', weaponH: 1.7, grip: 0.62, gripAim: [0, 1, 0.3],
-      height: 1.8, hp: 95, stamina: 120, speed: 7.5, armor: 0, // EHP 95, safe at range
+      height: 1.8, hp: 95, stamina: 120, speed: 7.5, armor: 0, echoEvery: 3, // EHP 95, safe at range
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 20 },
       light: { cost: 15, dmg: 24, poise: 7, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 32, size: 0.22, color: 0x7fb8ff, homing: 0.9, count: 1 } },
       heavy: { cost: 36, dmg: 70, poise: 30, range: 0, clips: ['OverhandThrow'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1, look: 'void' } },
@@ -148,41 +151,44 @@ export const CLASSES = {
     },
     riftblade: {
       name: 'Riftblade',
-      desc: 'A girl who walked out of a rift with a greatsword taller than she is. Wide, heavy swings; a lunge that commits everything.',
-      trait: 'Committed: the Rift Lunge hits like a falling tower, then leaves her rooted while she wrenches the blade free.',
-      story: 'She fell through a crack in the world as a child and spent seven years in the place between. She came back with the blade, and with the rift still open behind her eyes.',
-      model: 'assets/models/ps2_riftblade_rigged.glb',
+      desc: 'She fell through a crack in the world and came back half crystal. A greatsword swung fast and wide, and a leap that brings it down like a meteor.',
+      trait: 'Rift Leap: the heavy is a high leap that crashes down in an overhead slam, hitting all around where she lands. Airborne, blows pass under her.',
+      story: 'She fell through a crack in the world as a child and spent seven years in the place between. She came back with the blade, and the rift came back in her: her left arm is crystal now, and the dark between the stars shows through.',
+      model: 'assets/models/ps2_riftblade_v2_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
+      // Her own clips, made on her own rig (trimmed so each strike falls where the game deals damage)
       extraAnims: {
-        src: 'assets/models/ps2_riftblade_moves.glb',
+        src: 'assets/models/ps2_riftblade_v2_moves.glb',
         map: {
           Combat_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
-          Left_Slash: ['Rift_SwingA', 0.25, 1.3], Right_Hand_Sword_Slash: ['Rift_SwingB', 0.05, 1.15],
-          Heavy_Hammer_Swing: ['Rift_Smash', 0.4, 1.83], Thrust_Slash: ['Rift_Lunge', 0.35, 1.25],
+          Left_Slash: ['Rift_SwingA', 0.3, 1.3], Right_Hand_Sword_Slash: ['Rift_SwingB', 0.12, 1.1],
+          Heavy_Hammer_Swing: ['Rift_Smash', 0.55, 1.83], Basic_Jump: ['Rift_Leap', 1.35, 3.35],
         },
+        flatHips: ['Rift_Leap'], // the leap's height comes from the game's arc, not the clip
       },
-      // Morgrath's greatsword, at her scale
-      weapon: 'assets/models/ps2_boss_greatsword.glb', weaponH: 1.65, grip: 0.12, weaponTint: 0xd8c0ff,
-      height: 1.75, hp: 112, stamina: 115, speed: 7.4, armor: 0.1, atkSpeed: 0.85, // EHP 124, slow wide arcs
-      dodge: { speed: 11, time: 0.44, iframes: 0.23, cost: 18 },
-      // The third swing of the chain is a two-handed smash whose blade lands late (hitFracs: contact frame per clip)
-      light: { cost: 15, dmg: 32, poise: 13, range: 3.6, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_Smash: 0.78 } },
-      // Heavy: the Rift Lunge. Huge reach and damage, then a long committed recovery (no dodging out of it)
-      heavy: { cost: 30, dmg: 88, poise: 50, range: 3.8, clips: ['Rift_Lunge'], lunge: 23, lungeTime: 0.34, minDuration: 1.75 },
+      // Her own greatsword: dark steel split by a glowing rift crack, crystal guard (Meshy)
+      weapon: 'assets/models/ps2_rift_greatsword.glb', weaponH: 1.7, grip: 0.3,
+      height: 1.75, hp: 112, stamina: 115, speed: 7.6, armor: 0.1, atkSpeed: 1.15, // EHP 124
+      dodge: { speed: 11.5, time: 0.44, iframes: 0.24, cost: 17 },
+      // A fast two-swing chain into a two-handed smash finisher whose blade lands late
+      light: { cost: 14, dmg: 30, poise: 12, range: 3.6, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_SwingA: 0.42, Rift_SwingB: 0.42, Rift_Smash: 0.76 } },
+      // Heavy: the Rift Leap. Up and over, then down in an overhead slam that hits all around the landing
+      heavy: { cost: 30, dmg: 84, poise: 48, range: 0, clips: ['Rift_Leap'],
+        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.4 } },
       // Ultimate (F): Riftborn. 7 s: the greatsword grows and burns, swings throw rift waves, the heavy steps
       // through the rift to cleave him from behind, and she takes a quarter less damage
       ult: { type: 'riftborn', name: 'Riftborn', active: 7, dr: 0.25, glow: 0xa040ff, clip: 'Rift_Smash',
         desc: 'Tear open the rift: a burst around you, then 7s with a burning greatsword. Swings hurl rift waves; the heavy steps through the rift behind the foe; you take 25% less damage.',
         attacks: {
           light: { wave: { speed: 26, size: 1.1, color: 0xb050ff, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
-          heavy: { blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.1 },
+          heavy: { leap: null, blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.0, clips: ['Rift_Smash'] },
         } },
-      bars: { vigor: 4, might: 5, agility: 2 },
+      bars: { vigor: 4, might: 5, agility: 3 },
     },
     shinobi: {
       name: 'Shinobi',
-      desc: 'A fox-masked spirit ninja. Shuriken at range, a dash that cuts straight through the foe, and a ward that sends his spells back.',
-      trait: 'Ninja: double jump, an air dash, and Deflect (E) to return projectiles to their sender.',
+      desc: 'A fox-masked spirit ninja who fights in the air: shuriken at range, an uppercut that launches him, a dash that cuts straight through the foe, and a ward that sends spells back.',
+      trait: 'Ninja: double jump, an air dash, a launching Rising Fang, and Deflect (E) to return projectiles to their sender.',
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
@@ -197,8 +203,8 @@ export const CLASSES = {
       deflect: { time: 1.1, cooldown: 7 },
       light: { cost: 10, dmg: 9, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'],
         projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
-      heavy: { cost: 20, dmg: 11, poise: 5, range: 0, clips: ['OverhandThrow'],
-        projectile: { speed: 36, size: 0.36, color: 0x5affb0, homing: 0.3, count: 3, spread: 0.2, look: 'shuriken' } },
+      // Rising Fang: a spirit-blade uppercut that launches him into the air, ready for an air dash
+      heavy: { cost: 22, dmg: 34, poise: 16, range: 3.3, clips: ['Sword_Regular_C'], lunge: 5, lungeTime: 0.18, hop: 9.5, fx: 'jade', minDuration: 0.6 },
       // Ultimate (F): Spirit Blade. 6 s with the katana drawn: wide heavy slashes, and Swift Strike costs nothing
       ult: { type: 'spiritblade', name: 'Spirit Blade', active: 6, glow: 0x3affa0, clip: 'Sword_Regular_C',
         desc: 'Draw the spirit katana for 6s: your attacks become wide jade slashes and Swift Strike is free and hits harder.',

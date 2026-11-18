@@ -31,10 +31,10 @@ check('wind-up cannot be cancelled by dodge or another swing', () => {
   assert.equal(recoveryReady(swing, 'attack'), false);
 });
 check('dodge opens before a follow-up in light recovery', () => {
-  const a = { ...swing, t: 0.4 };
+  const a = { ...swing, t: 0.36 };
   assert.equal(recoveryReady(a, 'dodge'), true);
   assert.equal(recoveryReady(a, 'attack'), false);
-  assert.equal(recoveryReady({ ...a, t: 0.48 }, 'attack'), true);
+  assert.equal(recoveryReady({ ...a, t: 0.4 }, 'attack'), true);
 });
 check('heavy recovery and roll charges keep their commitment', () => {
   assert.equal(recoveryReady({ kind: 'heavy', t: 0.65, hitAt: 0.4, dur: 1 }, 'dodge'), false);

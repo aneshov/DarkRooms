@@ -19,8 +19,9 @@ export class ActionBuffer {
 export function recoveryReady(attack, next) {
   if (!attack) return true;
   if (attack.rollDir || (attack.lungeDir && attack.kind === 'heavy')) return attack.t >= attack.dur;
-  const fraction = next === 'dodge' ? (attack.kind === 'heavy' ? 0.78 : 0.65)
-    : (attack.kind === 'heavy' ? 0.88 : 0.78);
+  // Light swings flow: a roll opens a little after contact, the next swing soon after (combos chain)
+  const fraction = next === 'dodge' ? (attack.kind === 'heavy' ? 0.74 : 0.55)
+    : (attack.kind === 'heavy' ? 0.84 : 0.66);
   return attack.t >= Math.max(attack.hitAt + 0.08, attack.dur * fraction);
 }
 

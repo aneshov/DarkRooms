@@ -1504,6 +1504,11 @@ if (cls.animSource && heroGltf) {
           let c = own[i];
           if (spec.length === 3) c = THREE.AnimationUtils.subclip(c, spec[0], Math.round(spec[1] * 30), Math.round(spec[2] * 30), 30);
           c.name = spec[0];
+          // flatHips: drop the clip's own rise (the game moves the body, e.g. the Rift Leap's arc)
+          if (cls.extraAnims.flatHips?.includes(c.name)) for (const t of c.tracks) {
+            if (!/hips\.position$/i.test(t.name)) continue;
+            for (let k = 0; k < t.values.length; k += 3) t.values[k + 1] = t.values[1];
+          }
           const old = clips.findIndex(k => k.name === c.name);
           if (old >= 0) clips.splice(old, 1);
           clips.push(c);
@@ -1716,6 +1721,13 @@ const DODGE_TIME = cls.dodge.time;
 const DODGE_SPEED = cls.dodge.speed;
 const BASE_SPEED = cls.speed;
 let SPEED = BASE_SPEED; // lowered by Ymir's Chill
+const SPRINT = 1.32; // holding the dodge key (or B) after a roll runs this much faster
+let RUN = SPEED * SPRINT;
+// Feel: every player attack runs a little quicker than its clip, swings step in, chains flow
+const PLAYER_TEMPO = 1.12;
+let counterT = 0;   // Knight: a perfect dodge readies an Oathbound counter for this long
+let flow = 0, flowT = 0; // Samurai: clean hits build Flow (faster swings); a hit taken breaks it
+let castCount = 0;  // Mage: every third bolt splits
 const dodgeDir = new THREE.Vector3();
 let lockedOn = false;
 let hurtT = 0;
@@ -1731,13 +1743,16 @@ const padMove = new THREE.Vector2(); // left stick (x right, y back), for the do
 
 function tryAttack(kind) {
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0) return false;
-  if (dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'attack')) return false;
+  // The tail of a roll flows straight into a rolling slash (melee) instead of waiting for the roll to end
+  const fromRoll = dodgeT > 0 && dodgeT < DODGE_TIME * 0.45 && !ATTACKS[kind]?.projectile && !ATTACKS[kind]?.summon && !ATTACKS[kind]?.roll && !cls.dodge.strike;
+  if ((dodgeT > 0 && !fromRoll) || healT > 0 || !recoveryReady(attack, 'attack')) return false;
   // A transforming ultimate (Riftborn, Spirit Blade) swaps in its own light / heavy while it lasts
   const formAtk = buff.form > 0 && ULT?.attacks?.[kind];
   const cfg = formAtk ? { ...ATTACKS[kind], ...formAtk } : ATTACKS[kind];
   if (!cfg) return false;
   if (cfg.roll && gameTime < rollReadyAt) return false; // the boulder charge is on cooldown
   if (!spendStamina(cfg.cost)) return false;
+  if (fromRoll) { dodgeT = 0; iframes = Math.min(iframes, 0.06); }
   const aim = attackDirection();
   // Rift Step: tear through the dark and come out behind him, already swinging
   if (cfg.blinkBehind && boss.alive) {
@@ -1751,6 +1766,19 @@ function tryAttack(kind) {
   }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
+  const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
+  // Every third light swing of a chain is a finisher: harder, more poise, a heavier contact
+  if (melee && kind === 'light' && cls.light.clips.length > 1 && lightChain % 3 === 0) {
+    attack.finisher = true;
+    attack.dmg *= 1.3;
+    attack.poise *= 1.4;
+  }
+  if (fromRoll) { attack.rolling = true; attack.dmg *= 1.1; }
+  // Mage: Arcane Echo, every third bolt splits into three
+  if (cls.echoEvery && kind === 'light' && cfg.projectile && ++castCount % cls.echoEvery === 0) {
+    attack.projectile = { ...cfg.projectile, count: 3, spread: 0.16, size: cfg.projectile.size * 1.25 };
+    attack.echo = true;
+  }
   attack.swung = !!(cfg.lunge || cfg.roll || cfg.summon); // these sound from the first frame
   let clip;
   if (kind === 'light') {
@@ -1764,7 +1792,7 @@ function tryAttack(kind) {
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
-  const spd = cls.atkSpeed || 1;
+  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (cls.flow ? 1 + cls.flow.per * flow : 1);
   attack.dur /= spd;
   attack.hitAt /= spd;
   if (cfg.minDuration && attack.dur < cfg.minDuration) {
@@ -1788,6 +1816,33 @@ function tryAttack(kind) {
     if (ballFormK > 0.8) { attack.t = r.tuck; attack.spin = ballSpin; } // already a boulder: launch straight away
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), 10);
   }
+  // Plain melee steps into the swing (a rolling slash dashes), closing on him if locked on and near
+  if (melee && !cfg.lunge && !cfg.leap && !cfg.blinkBehind) {
+    attack.stepDir = aim.dir.clone();
+    attack.stepSpeed = attack.rolling ? 10 : kind === 'heavy' ? 6.5 : 5;
+    attack.stepTime = attack.rolling ? 0.2 : 0.13;
+    if (lockedOn && boss.alive) {
+      const d = Math.hypot(boss.pos.x - player.position.x, boss.pos.z - player.position.z);
+      attack.stepLeft = Math.max(0, d - 1.9);
+    }
+  }
+  // Rift Leap (Riftblade heavy): a high arcing jump that crashes down in an overhead slam
+  if (cfg.leap) {
+    const L = cfg.leap, from = player.position.clone();
+    let dist = L.dist;
+    if (aim.onBoss && boss.alive) dist = THREE.MathUtils.clamp(Math.hypot(boss.pos.x - from.x, boss.pos.z - from.z) - 1.7, 2, L.maxDist);
+    const to = from.clone().addScaledVector(aim.dir, dist);
+    const r = Math.hypot(to.x, to.z);
+    if (r > 29) to.multiplyScalar(29 / r);
+    attack.leapFrom = from;
+    attack.leapTo = to.setY(from.y);
+    attack.leapT = L.time;
+    attack.hitAt = L.time;
+    attack.dur = L.time + L.recover;
+    iframes = Math.max(iframes, L.time * 0.7); // up and over whatever he swings
+    emitGlitter(new THREE.Vector3(from.x, from.y + 0.3, from.z), [0xa040ff, 0xff3060, 0xe0c8ff], 16, 2.6);
+    sfx('jump', { vol: 0.7, rate: 0.8 });
+  }
   if (cfg.lunge) {
     attack.lungeDir = aim.dir.clone();
     attack.lungeTime = cfg.lungeTime || 0.28;
@@ -1806,7 +1861,7 @@ function tryAttack(kind) {
   }
   // Commit the body to the attack: casts face their aim, lunges their (possibly homing) line, swings the aim
   if (!attack.rollDir) {
-    attack.faceDir = attack.lungeDir || (cfg.projectile || cfg.summon ? aimDirection() : aim.dir);
+    attack.faceDir = attack.lungeDir || (cfg.projectile || cfg.summon ? aimDirection() : aim.dir.clone());
     faceAttack(attack.faceDir);
   }
   if (attack.swung) attackSound(attack);
@@ -2376,6 +2431,11 @@ function hurtPlayer(rawDmg, from) {
   if (iframes > 0) {
     if (dodgeT > 0 && !dodgeRewarded) {
       dodgeRewarded = true;
+      if (cls.counter) {
+        counterT = cls.counter.window;
+        const pp = player.position;
+        emitGlitter(new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), [0xd8e4ff, 0xffffff, 0x8ab0ff], 14, 2);
+      }
       earnUltimate('evade');
     }
     // Hit landed inside the roll's i-frames: show a small "evaded" glint so the timing reads clearly
@@ -2386,6 +2446,7 @@ function hurtPlayer(rawDmg, from) {
     }
     return false;
   }
+  if (flow > 0) flow = 0; // Samurai: a hit taken breaks Flow
   let dmg = rawDmg * (1 - (cls.armor || 0));
   if (buff.aegis > 0) dmg *= 0.5;   // Knight: holy aegis
   if (buff.stone > 0) dmg *= 0.4;   // Golem: rune-hardened skin
@@ -2404,7 +2465,7 @@ function hurtPlayer(rawDmg, from) {
     releaseAttackClip();
     actionBuffer.clear();
     hurtT = healT = dodgeT = hitstop = 0;
-    player.setMoveSpeed(SPEED, SPEED);
+    player.setMoveSpeed(SPEED, RUN);
     shakeAmt = Math.max(shakeAmt, 0.8);
     showBanner('Bones Reassemble');
     sfx('necro_heavy', { vol: 1, rate: 0.85 });
@@ -2563,6 +2624,8 @@ function resetGame() {
   chill = 0;
   pullT = 0;
   SPEED = BASE_SPEED;
+  RUN = SPEED * SPRINT;
+  counterT = 0; flow = 0; flowT = 0; castCount = 0;
   hp = MAX_HP;
   staminaPool.reset();
   flasks = maxFlasks();
@@ -2596,7 +2659,7 @@ function resetGame() {
   actionAnim = null;
   player.stopAnimation(); // get up off the floor
   player.teleport(SPAWN);
-  player.setMoveSpeed(SPEED, SPEED);
+  player.setMoveSpeed(SPEED, RUN);
 }
 
 // ---------- The Gauntlet: carry on to the next foe ----------
@@ -3344,6 +3407,8 @@ function resetUlt() {
 // Abilities with cooldowns (Deflect, the boulder charge): a small bar each under the ultimate
 const ABILITIES = [
   cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
+  cls.flow && { key: '', padKey: '', name: 'Flow', left: () => cls.flow.max - flow, max: cls.flow.max, live: () => flow >= cls.flow.max },
+  cls.counter && { key: '', padKey: '', name: 'Riposte', left: () => counterT > 0 ? 0 : 1, max: 1, live: () => counterT > 0 },
   cls.heavy?.roll?.cooldown && { key: 'RMB', padKey: 'RT', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
 ].filter(Boolean);
 let abilityEls = null;
@@ -3616,11 +3681,18 @@ function updateStamina(dt) {
 
 function updatePlayer(dt) {
   iframes = Math.max(0, iframes - dt);
+  counterT = Math.max(0, counterT - dt);
+  if (flow > 0 && (flowT -= dt) <= 0) { flow--; flowT = 0.8; }
+  if (counterT > 0 && Math.random() < dt * 14) {
+    const pp = player.position;
+    emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.6, pp.y + 0.6 + Math.random() * 1.2, pp.z + (Math.random() - 0.5) * 0.6), [0xd8e4ff, 0x8ab0ff], 1, 0.4);
+  }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
   const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill);
   if (chilled !== SPEED) {
     SPEED = chilled;
-    if (hurtT <= 0 && dodgeT <= 0 && !attack && healT <= 0 && !ballForm) player.setMoveSpeed(SPEED, SPEED);
+    RUN = SPEED * SPRINT;
+    if (hurtT <= 0 && dodgeT <= 0 && !attack && healT <= 0 && !ballForm) player.setMoveSpeed(SPEED, RUN);
   }
   if (chill > 0 && Math.random() < dt * 3 * chill) {
     const p = player.position;
@@ -3634,7 +3706,7 @@ function updatePlayer(dt) {
   hurtFlash = Math.max(0, hurtFlash - dt * 2);
   if (hurtT > 0) {
     hurtT = Math.max(0, hurtT - dt);
-    if (hurtT === 0 && !ended) player.setMoveSpeed(SPEED, SPEED);
+    if (hurtT === 0 && !ended) player.setMoveSpeed(SPEED, RUN);
   }
   updateStamina(dt);
   updateProjectiles(dt);
@@ -3649,7 +3721,7 @@ function updatePlayer(dt) {
       const s = DODGE_SPEED * (1 - elapsed * 1.2);
       player.setVelocity([dodgeDir.x * s, player.velocity.y, dodgeDir.z * s]);
     }
-    if (dodgeT <= 0 && !attack && healT <= 0) player.setMoveSpeed(SPEED, SPEED);
+    if (dodgeT <= 0 && !attack && healT <= 0) player.setMoveSpeed(SPEED, RUN);
     // Swift Strike: the dash cuts whatever it passes through, once
     const st = cls.dodge.strike;
     if (st && !dodgeStruck && boss.alive && Math.hypot(player.position.x - boss.pos.x, player.position.z - boss.pos.z) < 2.8) {
@@ -3678,7 +3750,7 @@ function updatePlayer(dt) {
       hp = Math.min(MAX_HP, hp + MAX_HP * 0.45);
       spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), 6);
     }
-    if (healT <= 0) player.setMoveSpeed(SPEED, SPEED);
+    if (healT <= 0) player.setMoveSpeed(SPEED, RUN);
   }
 
   // Attacks
@@ -3689,6 +3761,18 @@ function updatePlayer(dt) {
     if (a.faceDir) faceAttack(a.faceDir);
     const wind = a.hitAt * 0.7;
     if (a.rollDir) updateRollCharge(a, dt);
+    if (a.stepDir && a.t < a.stepTime) {
+      let v = a.stepSpeed * (1 - a.t / a.stepTime * 0.6);
+      if (a.stepLeft !== undefined) { v = Math.min(v, a.stepLeft / dt); a.stepLeft = Math.max(0, a.stepLeft - v * dt); }
+      player.setVelocity([a.stepDir.x * v, player.velocity.y, a.stepDir.z * v]);
+    }
+    if (a.leapFrom) {
+      const p = Math.min(1, a.t / a.leapT);
+      const e = p < 1 ? p * (2 - p) * 0.35 + p * 0.65 : 1; // eases a touch at take-off, hammers down at the end
+      const h = a.leap.height * 4 * p * (1 - p);
+      if (!a.landed) player.teleport([THREE.MathUtils.lerp(a.leapFrom.x, a.leapTo.x, e), a.leapFrom.y + h, THREE.MathUtils.lerp(a.leapFrom.z, a.leapTo.z, e)]);
+      if (p > 0.3 && p < 1 && Math.random() < dt * 40) emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [0xa040ff, 0xe0c8ff], 1, 0.4);
+    }
     if (a.lungeDir) {
       const LT = a.lungeTime || 0.28;
       if (a.t < LT) {
@@ -3747,13 +3831,14 @@ function updatePlayer(dt) {
       if (a.summon) { a.hit = true; summonMinions(a.summon); }
       else if (a.projectile) { a.hit = true; castProjectiles(a); }
       else if (a.nova) { a.hit = true; castNova(a); }
+      else if (a.leapFrom) { a.hit = true; a.landed = true; riftLand(a); }
       else if (a.t <= a.hitAt + 0.12) a.hit = checkPlayerHit(a);
     }
     if (a.t >= a.dur) {
       attack = null;
       releaseAttackClip();
       if (!swordInHand) swordPivot.rotation.set(REST_X, 0, 0);
-      player.setMoveSpeed(SPEED, SPEED);
+      player.setMoveSpeed(SPEED, RUN);
       if (!actionBuffer.kind) lightChain = 0;
     }
   }
@@ -3844,7 +3929,7 @@ function updateBallForm(dt) {
   if (want !== ballForm) {
     ballForm = want;
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + ballRadius, player.position.z), want ? 12 : 8);
-    if (!want && !attack && dodgeT <= 0 && healT <= 0) player.setMoveSpeed(SPEED, SPEED);
+    if (!want && !attack && dodgeT <= 0 && healT <= 0) player.setMoveSpeed(SPEED, RUN);
   }
   ballFormK = THREE.MathUtils.damp(ballFormK, ballForm ? 1 : 0, 12, dt);
   if (!ballForm) return;
@@ -4163,6 +4248,24 @@ function markBoss(t) {
   }
   markT = t;
 }
+// The Rift Leap comes down: a ring of damage around the landing (any facing), a fissure and a shockwave
+function riftLand(a) {
+  const p = player.position, R = a.leap.radius;
+  player.teleport([a.leapTo.x, a.leapFrom.y, a.leapTo.z]);
+  shakeAmt = Math.max(shakeAmt, 0.9);
+  hitstop = Math.max(hitstop, 0.07);
+  groundRing(new THREE.Vector3(p.x, 0, p.z), R, 0xb050ff, 0.5);
+  groundRing(new THREE.Vector3(p.x, 0, p.z), R * 0.55, 0xffffff, 0.3);
+  spells.hit('magic', new THREE.Vector3(p.x, 0.6, p.z), camera, { color: 0xb050ff, heavy: true });
+  emitGlitter(new THREE.Vector3(p.x, 0.3, p.z), [0xa040ff, 0xff3060, 0xe0c8ff, 0x200830], 40, 4.5);
+  sfx(KIT.hit, { vol: 1, rate: 0.7, reverb: 0.4 });
+  boss.hitMinionAt?.(p, R, a.dmg);
+  if (!boss.alive) return;
+  const dx = boss.pos.x - p.x, dz = boss.pos.z - p.z;
+  if (Math.hypot(dx, dz) < R + 1.2 && Math.abs(boss.pos.y - p.y) < 3) {
+    applyBossDamage(a.dmg, a.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.2, boss.pos.z), true);
+  }
+}
 function checkPlayerHit(a) {
   const p = player.position;
   const f = player.forward;
@@ -4189,7 +4292,23 @@ function checkPlayerHit(a) {
       sfx('crit', { vol: 0.9 });
     }
   }
-  applyBossDamage(dmg, a.poise, a.kind, new THREE.Vector3(p.x + dx * 0.6, p.y + 1.3, p.z + dz * 0.6), true);
+  if (counterT > 0 && cls.counter) {
+    // Oathbound: the blow after a perfect dodge
+    counterT = 0;
+    dmg *= cls.counter.mul;
+    showBanner('Oathbound Riposte');
+    sfx('crit', { vol: 1 });
+    hitstop = Math.max(hitstop, 0.08);
+  }
+  if (a.finisher) { hitstop = Math.max(hitstop, 0.065); shakeAmt = Math.max(shakeAmt, 0.4); }
+  if (a.fx === 'jade') spells.hit('blade', new THREE.Vector3(p.x + dx * 0.6, p.y + 1.3, p.z + dz * 0.6), camera, { color: 0x5affb0, heavy: true });
+  applyBossDamage(dmg, a.poise, a.finisher ? 'heavy' : a.kind, new THREE.Vector3(p.x + dx * 0.6, p.y + 1.3, p.z + dz * 0.6), true);
+  if (cls.flow && boss.alive) {
+    const before = flow;
+    flow = Math.min(cls.flow.max, flow + 1);
+    flowT = cls.flow.hold;
+    if (flow === cls.flow.max && before < flow) showBanner('Flow State');
+  }
   return true;
 }
 
