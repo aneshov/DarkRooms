@@ -11,7 +11,7 @@ const source = await readFile(new URL('../main.js', import.meta.url), 'utf8');
 const sourceBoss = await readFile(new URL('../boss.js', import.meta.url), 'utf8');
 function context(names, globals) {
   // Sound is a side effect these checks ignore
-  const ctx = vm.createContext({ THREE, setTimeout: () => 0, titleCard() {}, introT: 0, ABILITIES: [], introCamera() {}, updateAbilityHud() {}, startIntro() {}, deflectT: 0, deflectCd: 0, formK: 0, dodgeStruck: false, vfx: { update() {}, attach() {}, detach() {} }, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, sfx() {}, attackSound() {}, KIT: {}, audio: { say() {}, stopAll() {}, play() {}, update() {} }, fight: { t0: 0, hits: 0, hitsP2: 0, flasks: 0, ult: false }, gauntlet: false, gStage: 0, gauntletOrder: [], ...globals });
+  const ctx = vm.createContext({ THREE, setTimeout: () => 0, titleCard() {}, introT: 0, ABILITIES: [], introCamera() {}, updateAbilityHud() {}, startIntro() {}, deflectT: 0, deflectCd: 0, formK: 0, dodgeStruck: false, vfx: { update() {}, attach() {}, detach() {} }, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, sfx() {}, attackSound() {}, KIT: {}, audio: { say() {}, stopAll() {}, play() {}, update() {} }, fight: { t0: 0, hits: 0, hitsP2: 0, flasks: 0, ult: false }, gauntlet: false, gStage: 0, gauntletOrder: [], MUT: new Set(), momentum: 0, trialRun: false, ...globals });
   for (const name of names) {
     const start = source.indexOf(`function ${name}(`);
     assert.ok(start >= 0, name);

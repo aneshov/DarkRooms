@@ -1286,12 +1286,28 @@ const GAUNTLET = {
   style: 'Four arenas, one life.',
 };
 let gauntlet = false;
-const ENTRIES = [...BOSSES, GAUNTLET];
+// The Daily Trial: today's seeded foe, depth and two mutators (progression.js), the same for everyone today
+const todayTrial = Prog.dailyTrial();
+const trialBoss = BOSSES.find(b => b.key === todayTrial.boss);
+const TRIAL = {
+  key: 'trial', epithet: 'Daily Trial', short: `Today's Trial`, arena: trialBoss.arena,
+  story: `Today: ${trialBoss.short} at Depth ${Prog.ROMAN[todayTrial.depth]}. ${todayTrial.mutators.map(m => `${m.name}: ${m.desc}`).join(' ')}`,
+  style: 'A new trial every day, the same for everyone. Win it on consecutive days to build a streak.',
+};
+let trialRun = false;
+const ENTRIES = [...BOSSES, GAUNTLET, TRIAL];
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
   let bossToken = 0;
   const bossMeta = () => {
+    if (ENTRIES[idx] === TRIAL) {
+      depth = todayTrial.depth;
+      const t = profile.trials, day = t.days[todayTrial.key];
+      $('progress-open').textContent = day?.won ? 'Progress · Cleared today' : t.streak ? `Progress · Streak ${t.streak}` : 'Progress';
+      if (progressOpen()) renderProgress();
+      return;
+    }
     if (ENTRIES[idx] === GAUNTLET) {
       depth = 0;
       $('progress-open').textContent = profile.gauntlet.clears ? `Progress · ${profile.gauntlet.clears} cleared` : 'Progress';
@@ -1310,6 +1326,19 @@ await new Promise(resolve => {
     bossMeta();
   };
   progressView = () => {
+    if (ENTRIES[idx] === TRIAL) {
+      const t = profile.trials, day = t.days[todayTrial.key];
+      const recent = Object.keys(t.days).sort().slice(-7);
+      return {
+        title: 'Daily Trial',
+        html: `<div class="pv-line">${trialBoss.short} · Depth ${Prog.ROMAN[todayTrial.depth]}<span class="pv-dim">${todayTrial.key}</span></div>`
+          + `<div class="pv-head">Mutators</div><div class="pv-vows">${todayTrial.mutators.map(m => `<div class="done">✦ ${m.name}<small>${m.desc}</small></div>`).join('')}</div>`
+          + `<div class="pv-head">Today</div><div class="pv-line pv-dim">${day ? `${day.tries} ${day.tries === 1 ? 'attempt' : 'attempts'}${day.won ? ` · cleared · best ${Prog.formatTime(day.best)}` : ' · not cleared yet'}` : 'Not attempted yet'}</div>`
+          + `<div class="pv-head">Streak</div><div class="pv-line pv-dim">${t.streak} ${t.streak === 1 ? 'day' : 'days'} · best ${t.bestStreak} · ${t.clears} trials cleared</div>`
+          + (recent.length ? `<div class="pv-vows">${recent.map(k => `<div class="${t.days[k].won ? 'done' : ''}">${t.days[k].won ? '✦' : '✧'} ${k}</div>`).join('')}</div>` : '')
+          + `<div class="pv-head">Reward</div><div class="pv-line pv-dim">150 mastery XP for the first clear each day, +25 for every day of your streak (up to +250).</div>`,
+      };
+    }
     if (ENTRIES[idx] === GAUNTLET) {
       const g = profile.gauntlet;
       return {
@@ -1337,6 +1366,7 @@ await new Promise(resolve => {
   const cycleDepth = dlt => {
     if (done) return;
     if (ENTRIES[idx] === GAUNTLET) { toast('The Gauntlet has no depths: it is deep enough.'); return; }
+    if (ENTRIES[idx] === TRIAL) { toast(`Today's trial is fixed at Depth ${Prog.ROMAN[todayTrial.depth]}.`); return; }
     const key = BOSSES[idx].key, max = Prog.maxDepthFor(profile, key);
     if (max === 0) { toast(`Defeat ${BOSSES[idx].short} to unlock Depth I.`); return; }
     pickDepth(((profile.lastDepth[key] || 0) + dlt + max + 1) % (max + 1));
@@ -1349,16 +1379,17 @@ await new Promise(resolve => {
   const update = async () => {
     const def = ENTRIES[idx];
     const g = def === GAUNTLET;
+    const tr = def === TRIAL;
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
     $('sel-count').textContent = `${idx + 1} / ${ENTRIES.length}`;
     $('sel-story').textContent = g ? `${def.story} — ${def.style}` : `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
     bossMeta();
-    arena.setMood(g ? 'gauntlet' : def.key); // the hub leans toward this foe's arena
+    arena.setMood(g ? 'gauntlet' : tr ? todayTrial.boss : def.key); // the hub leans toward this foe's arena
     $('sel-go').disabled = true;
     const spinner = setTimeout(() => $('sel-loading').classList.remove('hidden'), 120);
     // The Gauntlet needs every boss ready; it shows the first of them
-    const next = g ? (await Promise.all(Object.values(bossObjs)), await bossObjs.warden) : await bossObjs[def.key];
+    const next = g ? (await Promise.all(Object.values(bossObjs)), await bossObjs.warden) : await bossObjs[tr ? todayTrial.boss : def.key];
     clearTimeout(spinner);
     if (token !== bossToken) return;
     $('sel-loading').classList.add('hidden');
@@ -1394,6 +1425,8 @@ await new Promise(resolve => {
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
     gauntlet = ENTRIES[idx] === GAUNTLET;
+    trialRun = ENTRIES[idx] === TRIAL;
+    if (trialRun) depth = todayTrial.depth;
     if (ring.members.length) {
       // Into the fight: the Gauntlet opens with Morgrath; a single foe keeps his place at the front
       if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
@@ -1424,11 +1457,15 @@ await new Promise(resolve => {
 // The boss that was not picked is never drawn again: keep it out of the pre-fight texture upload
 fightChosen = true;
 const depthMods = () => Prog.DEPTHS[depth];
+// Daily Trial mutators in force this fight (empty outside a trial)
+const MUT = new Set(trialRun ? todayTrial.mutators.map(m => m.id) : []);
+let momentum = 0; // Momentum mutator: consecutive hits landed
+let stormT = 4;   // Storm mutator: seconds to the next strike
 function applyDepth() {
-  boss.setDepth(depthMods());
-  boss.maxHp = Math.round(boss.def.hp * depthMods().hpMul);
+  boss.setDepth(MUT.has('haste') ? { ...depthMods(), tempo: (depthMods().tempo || 1) * 1.2 } : depthMods());
+  boss.maxHp = Math.round(boss.def.hp * depthMods().hpMul * (MUT.has('iron') ? 1.3 : 1));
   boss.hp = boss.maxHp;
-  const tag = depth ? ` · Depth ${Prog.ROMAN[depth]}` : '';
+  const tag = (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
   $('boss-name').textContent = boss.def.name + tag;
 }
 applyDepth();
@@ -1441,7 +1478,7 @@ const gauntletOrder = gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => 
 let gStage = 0;
 let gauntletT0 = 0;
 const stageTag = () => (gauntlet ? `${Prog.ROMAN[gStage + 1]} / ${Prog.ROMAN[gauntletOrder.length]} · ` : '');
-$('boss-name').textContent = stageTag() + boss.def.name + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
+$('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = gauntlet ? 'The Gauntlet is conquered. Four names, taken.' : `${boss.def.name} has fallen.`;
 
 // Remove backdrop effects before the fight, and swap the hub for this boss's own arena
@@ -1707,11 +1744,12 @@ const ATTACKS = {
 const MAX_HP = cls.hp;
 const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
-const maxFlasks = () => Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks);
+const maxFlasks = () => (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks));
 let running = false;
 let ended = false;
 let hp = MAX_HP;
 const staminaPool = new StaminaPool(MAX_ST);
+if (MUT.has('frail')) staminaPool.regenMul = 0.65; // Frail mutator
 let staminaFailT = 0;
 function actionCost(cost) { return cost * (buff.frenzy > 0 ? STAMINA.frenzyCost : 1); }
 function spendStamina(cost) {
@@ -1806,7 +1844,7 @@ function tryAttack(kind) {
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
-  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1);
+  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (MUT.has('haste') ? 1.15 : 1) * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1);
   attack.dur /= spd;
   attack.hitAt /= spd;
   if (cfg.minDuration && attack.dur < cfg.minDuration) {
@@ -2579,6 +2617,12 @@ function endGame(won) {
       renderResults(report);
       throw null; // recorded: skip the single-fight path below
     }
+    if (trialRun) {
+      report = Prog.recordTrial(profile, todayTrial, { fighter: CLASS_KEY, won, time: gameTime - fight.t0, dealt: 1 - boss.hp / boss.maxHp }).report;
+      saveNow();
+      renderResults(report);
+      throw null;
+    }
     report = Prog.recordFight(profile, {
       fighter: CLASS_KEY, boss: boss.def.key, depth, won,
       time: gameTime - fight.t0, dmgFrac: 1 - boss.hp / boss.maxHp,
@@ -2603,10 +2647,12 @@ function endGame(won) {
 function renderResults(r) {
   const box = document.querySelector(`#${r.won ? 'won' : 'died'} .result`);
   if (!box) return;
-  const b = r.gauntlet ? null : profile.bosses[r.boss];
+  const b = r.gauntlet || r.trial ? null : profile.bosses[r.boss];
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const dlabel = r.depth ? `Depth ${Prog.ROMAN[r.depth]} · ${Prog.DEPTHS[r.depth].name}` : '';
-  const head = r.gauntlet
+  const head = r.trial
+    ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Dealt ${Math.round((r.dealt || 0) * 100)}% of his health`}</span><span>Daily Trial · ${todayTrial.mutators.map(m => m.name).join(' + ')}</span></div>`
+    : r.gauntlet
     ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Felled ${r.felled} of ${Prog.GAUNTLET_ORDER.length}${r.bestReach ? ' <b class="r-new">Furthest yet</b>' : ''}`}</span><span>The Gauntlet</span></div>`
     : r.won
     ? `<div class="r-head"><span>Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}</span><span>${dlabel}</span></div>`
@@ -2615,7 +2661,7 @@ function renderResults(r) {
   const from = up ? 0 : Prog.rankProgress(r.xpBefore) * 100;
   const to = Prog.rankProgress(r.xpAfter) * 100;
   const mastery = `<div class="r-mastery">${esc(cls.name)} · Rank ${Prog.ROMAN[r.rankAfter]} ${Prog.RANKS[r.rankAfter].title}`
-    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ' <span style="color:#6a76b8">(no XP: deal 10% to earn some)</span>'}`
+    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ` <span style="color:#6a76b8">${r.trial ? (r.won ? '(XP is for the first clear of the day)' : '(clear the trial to earn XP)') : '(no XP: deal 10% to earn some)'}</span>`}`
     + `<div class="r-bar"><i style="width:${from.toFixed(1)}%" data-to="${to.toFixed(1)}"></i></div>`
     + `${up ? `<div class="r-up">Rank up: ${Prog.RANKS[r.rankAfter].title}</div>` : ''}</div>`;
   const gains = [];
@@ -2628,14 +2674,16 @@ function renderResults(r) {
     return `<div class="r-vest"><i style="background:${sw}"></i><b>${esc(v.name)}</b> vestment earned${perks ? `<small>with ${esc(perks)}</small>` : ''}</div>`;
   }).join('');
   const fresh = new Set(r.newVows.map(v => v.id));
-  const vows = r.gauntlet ? Prog.GAUNTLET_ORDER.map((k, i) => `<span class="${i < r.felled ? 'done' : ''}">${i < r.felled ? '✦' : '✧'} ${Prog.BOSS_SHORT[k]}</span>`).join('') : Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
+  const vows = r.trial
+    ? todayTrial.mutators.map(m => `<span class="done" title="${esc(m.desc)}">✦ ${m.name}</span>`).join('') + `<span class="${r.streak ? 'fresh' : ''}">Streak ${r.streak}</span>`
+    : r.gauntlet ? Prog.GAUNTLET_ORDER.map((k, i) => `<span class="${i < r.felled ? 'done' : ''}">${i < r.felled ? '✦' : '✧'} ${Prog.BOSS_SHORT[k]}</span>`).join('') : Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
   box.innerHTML = head + mastery
     + (gains.length ? `<div class="r-gain">${gains.map(g => `<div>${esc(g)}</div>`).join('')}</div>` : '')
     + vestBadges
     + `<div class="r-vows">${vows}</div>`
     + `<div class="r-next">Next: ${esc(r.next)}</div>`;
   const descend = $('descend-btn');
-  const canDescend = !r.gauntlet && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
+  const canDescend = !r.gauntlet && !r.trial && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
   descend.classList.toggle('hidden', !canDescend);
   if (canDescend) descend.textContent = `Descend · Depth ${Prog.ROMAN[depth + 1]}`;
 }
@@ -2651,6 +2699,7 @@ function resetGame() {
   }
   audio.stopAll();
   rollReadyAt = 0;
+  momentum = 0; stormT = 4;
   chill = 0;
   pullT = 0;
   SPEED = BASE_SPEED;
@@ -3850,8 +3899,33 @@ function updateStamina(dt) {
   staminaPool.update(dt, (!!attack && !recoveryReady(attack, 'dodge')) || dodgeT > 0 || ballForm);
 }
 
+// Storm mutator: a strike telegraphed under the fighter every few seconds; keep moving
+const storms = [];
+function updateStorm(dt) {
+  if (!MUT.has('storm') || ended || !boss.alive) return;
+  if ((stormT -= dt) <= 0) {
+    stormT = 3.6 + Math.random() * 1.6;
+    const p = player.position;
+    storms.push({ x: p.x, z: p.z, t: 1.1 });
+    groundRing(new THREE.Vector3(p.x, 0, p.z), 2.2, 0xbfd8ff, 1.1);
+  }
+  for (const s of storms) {
+    s.t -= dt;
+    if (s.t <= 0 && !s.done) {
+      s.done = true;
+      const at = new THREE.Vector3(s.x, 0, s.z);
+      beam(at, 0.5, 0xd8e8ff, 0.35);
+      spells.hit('magic', new THREE.Vector3(s.x, 1, s.z), camera, { color: 0xbfd8ff, heavy: true });
+      shakeAmt = Math.max(shakeAmt, 0.5);
+      sfx('crit', { at, vol: 0.8, rate: 0.6 });
+      if (Math.hypot(player.position.x - s.x, player.position.z - s.z) < 2.2 && player.position.y < 1.5) bossCtx.hurt(22, at);
+    }
+  }
+  for (let i = storms.length - 1; i >= 0; i--) if (storms[i].done) storms.splice(i, 1);
+}
 function updatePlayer(dt) {
   iframes = Math.max(0, iframes - dt);
+  updateStorm(dt);
   counterT = Math.max(0, counterT - dt);
   if (flow > 0 && (flowT -= dt) <= 0) { flow--; flowT = 0.8; }
   if (counterT > 0 && Math.random() < dt * 14) {
@@ -4620,11 +4694,15 @@ function checkPlayerHit(a) {
 function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (!boss.alive) return;
   if (buff.frenzy > 0) dmg *= 1.3;
+  if (MUT.has('glass')) dmg *= 1.5;
+  if (MUT.has('iron')) poise *= 0.7;
+  if (MUT.has('momentum') && source === 'direct') { dmg *= 1 + Math.min(0.6, 0.06 * momentum); momentum++; }
   if (sleepT > 0) dmg *= 1.25;
   const wasStaggered = boss.state === 'stagger';
   const dealt = boss.takeDamage(dmg, poise, source === 'direct');
   if (source !== 'ultimate') earnUltimate('damage', dealt);
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
+  if (MUT.has('drought') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.06); // Drought: blows heal a little
   if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
   sfx(KIT.hit, { at, vol: source === 'ultimate' ? 0.45 : kind === 'heavy' ? 1 : 0.75, rate: kind === 'heavy' ? 0.9 : 1, gap: 0.05, reverb: 0.3 });
   if (boss.lastCritical) sfx('crit', { at, vol: 1 });
@@ -4653,12 +4731,17 @@ const bossCtx = {
   hurt: (dmg, from) => {
     // Veiled: his blows land where he last saw you; only standing there gets you hit
     if (buff.veil > 0 && Math.hypot(player.position.x - veilAnchor.x, player.position.z - veilAnchor.z) > 1.6) return false;
-    return hurtPlayer(dmg * depthMods().dmgMul, from);
+    const landed = hurtPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1), from);
+    if (landed) {
+      momentum = 0;
+      if (MUT.has('vampire') && boss.alive) boss.hp = Math.min(boss.maxHp, boss.hp + dmg * depthMods().dmgMul * 0.5);
+    }
+    return landed;
   },
   // Chip damage (burning ground, frost breath): no knockdown
   burn: dmg => {
     if (buff.veil > 0) return false;
-    const hit = chipPlayer(dmg * depthMods().dmgMul);
+    const hit = chipPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1));
     if (hit && gameTime - (bossCtx.burnSfxT || 0) > 0.4) { bossCtx.burnSfxT = gameTime; sfx(boss.def.sfx?.impact.burn || 'hurt', { vol: 0.45, rate: 1.2 }); }
     return hit;
   },
@@ -4990,6 +5073,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
+  MUT, get momentum() { return momentum; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },

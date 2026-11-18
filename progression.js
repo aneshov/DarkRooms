@@ -154,6 +154,22 @@ export function normalize(p) {
   g.best = Number.isFinite(g.best) && g.best > 0 ? g.best : null;
   g.reach = Math.min(BOSS_KEYS.length, Math.max(0, Math.floor(num(g.reach))));
   for (const b of BOSS_KEYS) p.lastDepth[b] = Math.min(MAX_DEPTH, Math.max(0, Math.floor(num(p.lastDepth[b]))));
+  // Daily Trials: { days: { 'YYYY-MM-DD': { tries, won, best, fighter } }, streak, bestStreak, lastWon, clears }
+  const t = (p.trials = p.trials && typeof p.trials === 'object' ? p.trials : {});
+  t.days = t.days && typeof t.days === 'object' ? t.days : {};
+  for (const [k, d] of Object.entries(t.days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !d || typeof d !== 'object') { delete t.days[k]; continue; }
+    d.tries = Math.max(0, Math.floor(num(d.tries)));
+    d.won = !!d.won;
+    d.best = Number.isFinite(d.best) && d.best > 0 ? d.best : null;
+    d.fighter = FIGHTERS.includes(d.fighter) ? d.fighter : null;
+  }
+  const keys = Object.keys(t.days).sort();
+  for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete t.days[k]; // keep two months
+  t.streak = Math.max(0, Math.floor(num(t.streak)));
+  t.bestStreak = Math.max(t.streak, Math.floor(num(t.bestStreak)));
+  t.clears = Math.max(0, Math.floor(num(t.clears)));
+  t.lastWon = typeof t.lastWon === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.lastWon) ? t.lastWon : null;
   p.settings = { music: 1, sfx: 1, sens: 1, invertY: false, ...(p.settings || {}) };
   for (const f of FIGHTERS) {
     const s = (p.fighters[f] ||= {});
@@ -390,4 +406,64 @@ export function formatTime(s) {
   const m = Math.floor(s / 60);
   const sec = Math.floor(s % 60);
   return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+
+// ---------- Daily Trial ----------
+// One seeded challenge per calendar day, the same for every player: a foe, a depth and two mutators that bend
+// the rules. Pure: main.js applies the mutators. Records: tries, best time, the fighter who won, a win streak.
+export const MUTATORS = [
+  { id: 'glass', name: 'Glass Cannon', desc: 'You deal 50% more damage and take 50% more.' },
+  { id: 'haste', name: 'Haste', desc: 'The foe fights 20% faster; so do you.' },
+  { id: 'drought', name: 'Drought', desc: 'No flasks. Every blow you land heals a little.' },
+  { id: 'storm', name: 'Storm', desc: 'Lightning strikes where you stand every few seconds. Keep moving.' },
+  { id: 'iron', name: 'Iron Foe', desc: 'The foe has 30% more health and is harder to stagger.' },
+  { id: 'frail', name: 'Frail', desc: 'Your stamina recovers 35% slower.' },
+  { id: 'vampire', name: 'Bloodthirst', desc: 'The foe heals for half of the damage he deals.' },
+  { id: 'momentum', name: 'Momentum', desc: 'Each hit you land in a row adds 6% damage, up to 60%. Taking a hit resets it.' },
+];
+export const dateKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function seeded(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+}
+export function dailyTrial(key = dateKey()) {
+  const rng = seeded('dark-rooms-trial:' + key);
+  const boss = BOSS_KEYS[Math.floor(rng() * BOSS_KEYS.length)];
+  const depth = 1 + Math.floor(rng() * 3); // Depth I to III
+  const pool = MUTATORS.slice();
+  const mutators = [];
+  while (mutators.length < 2) mutators.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  return { key, boss, depth, mutators };
+}
+const dayBefore = key => { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() - 1); return dateKey(d); };
+// result: { fighter, won, time, dealt (0..1 of his health) } for today's trial
+export function recordTrial(profile, trial, r) {
+  const t = profile.trials, f = profile.fighters[r.fighter];
+  const day = (t.days[trial.key] ||= { tries: 0, won: false, best: null, fighter: null });
+  const report = { trial: true, won: !!r.won, fighter: r.fighter, time: r.time, dealt: r.dealt, firstClear: false, bestTime: false,
+    xpBefore: f?.xp || 0, rankBefore: rankOf(f?.xp || 0), newVestments: [], newVows: [], firstWin: false, newDepth: null, streak: t.streak };
+  day.tries++;
+  let xp = 0;
+  if (r.won) {
+    if (!day.won) {
+      report.firstClear = true;
+      day.won = true;
+      day.fighter = r.fighter;
+      t.clears++;
+      t.streak = t.lastWon === dayBefore(trial.key) ? t.streak + 1 : 1;
+      t.lastWon = trial.key;
+      t.bestStreak = Math.max(t.bestStreak, t.streak);
+      xp = 150 + 25 * Math.min(10, t.streak - 1); // a streak pays more, up to +250
+    }
+    if (day.best === null || r.time < day.best) { report.bestTime = day.best !== null; day.best = r.time; }
+    if (f) f.wins++;
+  } else if (f) f.losses++;
+  if (f) f.xp += xp;
+  Object.assign(report, { xp, xpAfter: f?.xp || 0, rankAfter: rankOf(f?.xp || 0), streak: t.streak });
+  report.next = r.won
+    ? (report.firstClear ? `Trial cleared. Streak: ${t.streak} ${t.streak === 1 ? 'day' : 'days'}. A new trial opens tomorrow.` : `Beat your best time today: ${formatTime(day.best)}.`)
+    : `You dealt ${Math.round((r.dealt || 0) * 100)}% of his health. The trial is open all day.`;
+  return { profile, report };
 }

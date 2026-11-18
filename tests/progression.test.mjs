@@ -185,3 +185,36 @@ check('the Gauntlet records runs, clears, best time and reach, and unlocks Moons
 });
 
 console.log(`${checks} progression checks passed`);
+
+check('the Daily Trial is the same for everyone on a day, different across days, and valid', () => {
+  const a = P.dailyTrial('2026-11-19'), b = P.dailyTrial('2026-11-19');
+  assert.deepEqual(a, b);
+  const seen = new Set();
+  for (let d = 1; d <= 28; d++) {
+    const t = P.dailyTrial(`2026-12-${String(d).padStart(2, '0')}`);
+    assert.ok(P.BOSS_KEYS.includes(t.boss));
+    assert.ok(t.depth >= 1 && t.depth <= 3);
+    assert.equal(t.mutators.length, 2);
+    assert.notEqual(t.mutators[0].id, t.mutators[1].id);
+    seen.add(t.boss + t.mutators.map(m => m.id).join());
+  }
+  assert.ok(seen.size > 15, 'trials vary from day to day');
+});
+check('trial records: tries, first clear XP once, best time, and a streak over consecutive days', () => {
+  const p = P.newProfile(0);
+  const t1 = P.dailyTrial('2026-11-18'), t2 = P.dailyTrial('2026-11-19'), t4 = P.dailyTrial('2026-11-21');
+  let r = P.recordTrial(p, t1, { fighter: 'knight', won: false, time: 50, dealt: 0.4 }).report;
+  assert.equal(r.xp, 0); assert.equal(p.trials.days['2026-11-18'].tries, 1);
+  r = P.recordTrial(p, t1, { fighter: 'knight', won: true, time: 120 }).report;
+  assert.ok(r.firstClear); assert.equal(r.xp, 150); assert.equal(p.trials.streak, 1);
+  r = P.recordTrial(p, t1, { fighter: 'mage', won: true, time: 100 }).report;
+  assert.equal(r.xp, 0); assert.ok(r.bestTime); assert.equal(p.trials.days['2026-11-18'].best, 100);
+  assert.equal(p.trials.days['2026-11-18'].fighter, 'knight');
+  r = P.recordTrial(p, t2, { fighter: 'knight', won: true, time: 90 }).report;
+  assert.equal(p.trials.streak, 2); assert.equal(r.xp, 175);
+  P.recordTrial(p, t4, { fighter: 'knight', won: true, time: 90 });
+  assert.equal(p.trials.streak, 1, 'a missed day breaks the streak'); assert.equal(p.trials.bestStreak, 2);
+  assert.equal(p.trials.clears, 3);
+  const back = P.normalize(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(back.trials, p.trials);
+});

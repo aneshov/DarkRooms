@@ -3,7 +3,7 @@ export const STAMINA = Object.freeze({ regen: 72, delay: 0.2, emptyDelay: 0.35, 
 export const ULTIMATE = Object.freeze({ max: 100, bossFraction: 0.45, dodge: 3, dodgeCap: 20, hurtCap: 10 });
 
 export class StaminaPool {
-  constructor(max) { this.max = max; this.reset(); }
+  constructor(max) { this.max = max; this.regenMul = 1; this.reset(); }
   reset() { this.value = this.max; this.delay = 0; }
   canSpend(cost) { return Number.isFinite(cost) && cost >= 0 && this.value + 1e-8 >= cost; }
   spend(cost) {
@@ -18,7 +18,7 @@ export class StaminaPool {
     // Blocking recovery must never restart it or bank a lump of regeneration.
     const recovering = Math.max(0, dt - this.delay);
     this.delay = Math.max(0, this.delay - dt);
-    if (!busy) this.value = Math.min(this.max, this.value + recovering * STAMINA.regen);
+    if (!busy) this.value = Math.min(this.max, this.value + recovering * STAMINA.regen * (this.regenMul ?? 1));
   }
 }
 

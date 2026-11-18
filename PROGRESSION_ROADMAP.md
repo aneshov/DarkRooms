@@ -107,6 +107,8 @@ sensitivity, invert camera Y, export and import save.
 Depth 0. Between foes the flasks refill and half the health comes back. Records: runs, clears, best time and
 the furthest boss reached. XP: 60 per boss felled, plus 200 for a clear and 150 more the first time.
 
+**Daily Trial** (boss select, last entry): one seeded challenge per day (foe, Depth I–III, two mutators), the same for every player; per-day records, a win streak, and XP for the first clear each day (150 plus 25 per streak day, capped at +250).
+
 ## Next, in priority order
 
 1. **Playtest and tune.** Check par times against real clears, the XP pace (the first rank is meant to
