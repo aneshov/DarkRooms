@@ -328,7 +328,67 @@ export const SHEPHERD = {
     voice: { intro: 'vo_sh_intro', phase: 'vo_sh_phase', death: 'vo_sh_death' },
   },
 };
-export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD];
+// ---------- Ossian, the Lamplighter ----------
+// A gaunt keeper of lamps with a caged candle for a head and a long iron hook-pole. Three things of his own:
+// - Snuff: he puts out every light in the square. In the dark his blows show almost no warning; strike one of
+//   the lamp posts to light them all again (main.js owns the lights).
+// - Flare: his head flares white. Look at him when it does and you are blinded for a moment: turn away.
+// - Wick lanterns: he hangs little lanterns in the air that spit pale fire until you break them.
+const LAMP_MOVES = {
+  sweep: { type: 'swing', clip: 'Lamp_Sweep', dir: 1, wind: 0.65, act: 0.25, rec: 0.55, range: 6.6, arc: 200 * DEG, dmg: 24, lunge: 4 },
+  thrust: { type: 'dash', clip: 'Lamp_Thrust', shape: 'line', width: 1.6, wind: 0.6, act: 0.3, rec: 0.6, range: 9.5, dmg: 28, lunge: 16 },
+  slam: { type: 'overhead', clip: 'Lamp_Slam', shape: 'line', width: 2.4, wind: 0.95, act: 0.2, rec: 0.8, range: 8, dmg: 36, lunge: 3 },
+  // The lantern on his pole flicks pale fire; it follows you a little
+  lash: { type: 'projectile', clip: 'Lamp_Sweep', shape: 'line', width: 1.4, wind: 0.6, act: 0.15, rec: 0.5, range: 24, dmg: 20, count: 3, spread: 0.32, speed: 15, homing: 0.6 },
+  snuff: { type: 'snuff', clip: 'Lamp_Snuff', wind: 1.4, act: 0.3, rec: 0.7, time: 10 },
+  flare: { type: 'flare', clip: 'Lamp_Flare', wind: 1.05, act: 0.25, rec: 0.9, range: 34, blind: 2.4, dmg: 8 },
+  wicks: { type: 'wicks', clip: 'Lamp_Wicks', wind: 0.9, act: 0.2, rec: 0.6, count: 3, extra: 1, life: 14, every: 2.2, hp: 24, dmg: 14 },
+  nightstep: { type: 'blink', clip: 'Lamp_Snuff', behind: 3.4, wind: 0.5, act: 0.1, rec: 0.2, range: 1.8 },
+};
+const LAMP_AI = {
+  bands: { close: 5, far: 10 },
+  punish: ['pierce', 'reap'],
+  strings: [
+    { id: 'reap', moves: ['sweep'], w: { close: 30, mid: 6 }, tail: [['thrust|slam', 0.4]] },
+    { id: 'pierce', moves: ['thrust'], w: { mid: 22, far: 14 }, tail: [['sweep', 0.4]] },
+    { id: 'crush', moves: ['slam'], w: { close: 14, mid: 10 }, tail: [['sweep', 0.3]] },
+    { id: 'turn', moves: ['sweep'], w: { behind: 40 } },
+    { id: 'lash', moves: ['lash'], w: { mid: 10, far: 22 }, tail: [['thrust', 0.3]] },
+    { id: 'wicks', moves: ['wicks'], w: { mid: 12, far: 16 }, cooldown: 16, needs: 'nowicks' },
+    { id: 'flare', moves: ['flare'], w: { close: 8, mid: 14, far: 10 }, cooldown: 12 },
+    { id: 'snuff', moves: ['snuff'], w: { close: 4, mid: 10, far: 14 }, cooldown: 24, needs: 'lit' },
+    // The long night: darkness comes sooner and he moves through it
+    { id: 'nightfall', moves: ['snuff', 'thrust'], w: { mid: 12, far: 14 }, phase: 2, cooldown: 18, needs: 'lit' },
+    { id: 'glare', moves: ['flare', 'sweep'], w: { close: 10, mid: 8 }, phase: 2, cooldown: 10 },
+    { id: 'harvest', moves: ['sweep', 'sweep', 'slam'], w: { close: 22 }, phase: 2 },
+    { id: 'step', moves: ['nightstep', 'sweep'], w: { mid: 12, far: 12 }, phase: 2, cooldown: 8 },
+  ],
+};
+export const LAMPLIGHTER = {
+  key: 'lamplighter',
+  name: 'Ossian, the Lamplighter',
+  short: 'Ossian',
+  epithet: 'The Lamplighter',
+  story: 'He lit the lamps of the old town every dusk for three hundred years, until there was no one left to light them for. Now he keeps the square in the dark, and he decides who gets to see.',
+  style: 'A long hooked pole, a head that flares to blind whoever looks at it, lanterns that spit fire, and a darkness you can only end by lighting a lamp.',
+  height: 3.2, hp: 1450, speed: 1.0,
+  arena: 'lamplight', phaseText: 'The Long Night Falls',
+  moves: LAMP_MOVES, ai: LAMP_AI,
+  roarClip: 'Lamp_Scream', landClip: null,
+  headFlame: { color: 0xffd890, light: 0xffc870, y: 0.06 },
+  glow: [0.35, 0.28, 0.12], color: 0xffd890, shotColor: 0xffe0a0, beamColor: 0xffd890, beamCore: 0xfff6e0,
+  // The pole, grip low on the shaft, the hooked lantern head up and forward
+  weaponH: 3.1, weaponDrop: 0.8, idleClip: 'Idle',
+  grip: { clip: 'Idle', dir: [0.1, 0.95, 0.3] },
+  sfx: {
+    start: { snuff: 'sh_toll', flare: 'du_charge', wicks: 've_hexcharge', projectile: 've_hexcharge', blink: 'du_step' },
+    whoosh: { swing: 'mg_swing', overhead: 'mg_swing', dash: 'du_thrust', projectile: 'mg_swing' },
+    impact: { overhead: 'mg_slam', projectile: 've_orb' },
+    stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.34,
+    voice: { intro: null, phase: null, death: null },
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -635,6 +695,10 @@ export class Boss {
     this.flames = [];
     this.erupt = null;
     if (this.chain) this.chain.visible = false;
+    for (const w of this.wicks || []) this.scene.remove(w.g);
+    this.wicks = [];
+    this.darkness = 0;
+    this.headBoost = 1;
     for (const s of this.shots || []) { this.scene.remove(s.mesh); this.shotPool.push(s.mesh); }
     this.shots = [];
     this.pose.rotation.set(0, 0, 0);
@@ -831,6 +895,8 @@ export class Boss {
     const alive = this.horde ? this.horde.list.filter(m => m.state !== 'dead' && m.state !== 'gone').length : 0;
     if (need === 'room') return alive < (this.def.horde?.max ?? 0) - 1;
     if (need === 'flock') return alive >= 2;
+    if (need === 'lit') return !(this.darkness > 0);
+    if (need === 'nowicks') return !(this.wicks?.length);
     return true;
   }
 
@@ -898,6 +964,8 @@ export class Boss {
     this.updateRunes(dt, ctx);
     if (this.ice.length) this.updateIce(dt, ctx);
     if (this.hazards.length || this.flames.length || this.erupt) this.updateHazards(dt, ctx);
+    if (this.def.headFlame) this.updateHeadFlame(dt);
+    if (this.wicks?.length) this.updateWicks(dt, ctx);
     if (this.chain && !(this.state === 'combo' && this.moves[this.combo?.list[this.combo.index]]?.type === 'hook')) this.chain.visible = false;
     // Beam is only shown while a beam move is running (interrupts hide it)
     this.beam.visible = false;
@@ -1258,6 +1326,11 @@ export class Boss {
           ctx.chill?.(1);
         }
       }
+    } else if (m.type === 'snuff' || m.type === 'flare' || m.type === 'wicks') {
+      // Ossian's head: it gutters as he snuffs the lights, swells white before a flare
+      const k = inWind ? pw : Math.max(0, 1 - pr * 2);
+      this.headBoost = m.type === 'flare' ? (inWind ? 1 + 5 * pw * pw : inAct ? 8 : 1 + 2 * (1 - pr)) : m.type === 'snuff' ? 1 - 0.8 * k : 1 + k;
+      if (m.type === 'flare' && inWind && pw > 0.55 && Math.random() < dt * 20) ctx.shake(0.08);
     } else if (m.type === 'toll' || m.type === 'harvest') {
       // The bell's ring gathers around him / the flock's souls are called in
       this.glow.intensity = inWind ? 20 + 90 * pw : 50 * (1 - pr);
@@ -1365,6 +1438,13 @@ export class Boss {
           ctx.pull?.(this.pos.x + Math.sin(this.yaw) * 2.6, this.pos.z + Math.cos(this.yaw) * 2.6);
           ctx.sound?.(this.def.sfx?.impact.hook, player, { vol: 1 });
         }
+      } else if (m.type === 'snuff') {
+        ctx.snuff?.(m.time * (this.phase === 2 ? 1.2 : 1));
+      } else if (m.type === 'flare') {
+        ctx.shake(0.6);
+        ctx.flare?.(this.headPos(), m);
+      } else if (m.type === 'wicks') {
+        this.hangWicks(m, player, ctx);
       } else if (m.type === 'toll') {
         ctx.shake(0.7);
         const n = m.count + (this.phase === 2 ? 1 : 0);
@@ -1385,7 +1465,7 @@ export class Boss {
         this.echo.hits.push({ t: this.time, m, x: this.pos.x, z: this.pos.z, yaw: this.yaw, at: m.type === 'leap' ? c.leapTo.clone() : null });
       }
       // Attacks also smash any summoned thralls nearby
-      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre'].includes(m.type)) {
+      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre', 'snuff', 'flare', 'wicks'].includes(m.type)) {
         const big = m.type === 'leap' || m.type === 'nova' || m.type === 'spin';
         ctx.area?.(this.pos, big ? m.range + 0.5 : 4);
       }
@@ -1501,7 +1581,8 @@ export class Boss {
   }
   // The player's blows: damage minions inside a melee arc / at a point. Returns how many were hit.
   hitMinionsArc(px, pz, fx, fz, range, dmg) {
-    if (!this.horde) return 0;
+    const lanterns = this.hitWicks(px, pz, fx, fz, range, dmg);
+    if (!this.horde) return lanterns;
     let n = 0;
     for (const mm of this.horde.list) {
       if (mm.state === 'dead' || mm.state === 'gone' || mm.state === 'rise' && mm.t < 0.5) continue;
@@ -1516,6 +1597,10 @@ export class Boss {
     return n;
   }
   hitMinionAt(p, radius, dmg) {
+    if (this.wicks?.length) {
+      const w = this.wicks.find(w => !w.dead && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < radius + 0.6 && Math.abs(w.pos.y - p.y) < 2.2);
+      if (w) { this.damageWick(w, dmg); return w; }
+    }
     if (!this.horde) return null;
     for (const mm of this.horde.list) {
       if (mm.state !== 'walk' && mm.state !== 'attack' && mm.state !== 'pyre') continue;
@@ -1679,7 +1764,8 @@ export class Boss {
 
   showArc(m, opacity) {
     this.arcMesh.geometry = this.arcGeometry(m);
-    this.arcMat.opacity = opacity;
+    // In Ossian's darkness the warnings all but vanish
+    this.arcMat.opacity = opacity * (this.darkness > 0 ? 0.12 : 1);
   }
 
   fireShots(m, player) {
@@ -2182,5 +2268,110 @@ export class Boss {
     ctx.burst?.(this.pos, this.def.horde.pyreColor);
     ctx.sound?.(this.def.sfx?.impact.harvest, this.pos, { vol: 1 });
     ctx.onHarvest?.(n, heal);
+  }
+
+  // ---------- Ossian: the candle in his head, and his wick lanterns ----------
+  headPos(out = new THREE.Vector3()) {
+    if (!this.headBone) this.root.traverse(o => { if (!this.headBone && o.isBone && /(^|[:_])head$/i.test(o.name)) this.headBone = o; });
+    if (this.headBone) { this.headBone.getWorldPosition(out); out.y += this.def.height * (this.def.headFlame?.y ?? 0.05); }
+    else out.set(this.pos.x, this.def.height * 0.92, this.pos.z);
+    return out;
+  }
+  updateHeadFlame(dt) {
+    if (!this.flameGroup) {
+      const f = this.def.headFlame;
+      this.flameGroup = new THREE.Group();
+      const add = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
+      this.flameCore = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6).translate(0, 0.08, 0), add(0xfff4d8, 0.95));
+      this.flameHalo = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), add(f.color, 0.28));
+      this.flameLight = new THREE.PointLight(f.light, 0, 12, 2);
+      this.flameGroup.add(this.flameCore, this.flameHalo, this.flameLight);
+      this.scene.add(this.flameGroup);
+      this.headBoost = 1;
+    }
+    this.headPos(this.flameGroup.position);
+    const t = this.time, flick = 0.85 + 0.1 * Math.sin(t * 17) + 0.05 * Math.sin(t * 41);
+    const boost = this.state === 'dead' ? Math.max(0, 1 - this.stateT) : (this.headBoost ?? 1);
+    this.flameCore.scale.setScalar(Math.max(0.05, flick * Math.min(2.5, boost)));
+    this.flameHalo.scale.setScalar(Math.max(0.05, flick * (0.8 + 0.4 * boost)));
+    this.flameHalo.material.opacity = Math.min(0.9, 0.28 * boost);
+    this.flameLight.intensity = 6 * flick * boost * (this.darkness > 0 ? 1.6 : 1);
+    this.flameGroup.visible = this.root.visible && this.pose.visible;
+    if (this.state !== 'combo') this.headBoost = THREE.MathUtils.damp(this.headBoost ?? 1, 1, 6, dt);
+  }
+  hangWicks(m, player, ctx) {
+    this.wicks ||= [];
+    const n = m.count + (this.phase === 2 ? m.extra : 0);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = 7 + Math.random() * 4;
+      const pos = new THREE.Vector3(player.x + Math.cos(a) * d, 2.6 + Math.random() * 1.2, player.z + Math.sin(a) * d);
+      const r = Math.hypot(pos.x, pos.z);
+      if (r > 24) { pos.x *= 24 / r; pos.z *= 24 / r; }
+      const g = new THREE.Group();
+      const brass = new THREE.MeshStandardMaterial({ color: 0x6a5424, roughness: 0.5, metalness: 0.7 });
+      const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.42, 6, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2620, wireframe: true }));
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.16, 6), brass);
+      cap.position.y = 0.29;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 6), brass);
+      base.position.y = -0.22;
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffe6a8 }));
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+      g.add(cage, cap, base, flame, halo);
+      g.position.copy(pos).setY(0.5);
+      this.scene.add(g);
+      ctx.burst?.(pos, this.def.color);
+      this.wicks.push({ g, flame, halo, pos, rise: pos.y, hp: m.hp, life: m.life, fire: 1 + i * 0.5, every: m.every, dmg: m.dmg, t: 0, seed: Math.random() * 6 });
+    }
+  }
+  hitWicks(px, pz, fx, fz, range, dmg) {
+    let n = 0;
+    for (const w of this.wicks || []) {
+      if (w.dead) continue;
+      const dx = w.pos.x - px, dz = w.pos.z - pz, d = Math.hypot(dx, dz);
+      if (d > range + 0.8 || w.pos.y > 4.4) continue;
+      if (d > 0.8 && (dx * fx + dz * fz) / d < 0.2) continue;
+      this.damageWick(w, dmg);
+      n++;
+    }
+    return n;
+  }
+  damageWick(w, dmg) {
+    w.hp -= dmg;
+    w.flash = 1;
+    if (w.hp <= 0) w.dead = true;
+  }
+  updateWicks(dt, ctx) {
+    const pl = ctx.player;
+    for (const w of this.wicks) {
+      w.t += dt;
+      w.life -= dt;
+      w.flash = Math.max(0, (w.flash || 0) - dt * 4);
+      const y = THREE.MathUtils.lerp(0.5, w.rise, Math.min(1, w.t / 0.6)) + Math.sin(this.time * 2 + w.seed) * 0.15;
+      w.pos.y = y;
+      w.g.position.copy(w.pos);
+      w.g.rotation.y += dt * 0.8;
+      w.halo.material.opacity = 0.22 + 0.12 * Math.sin(this.time * 9 + w.seed) + w.flash * 0.5;
+      if (w.dead || w.life <= 0) continue;
+      if ((w.fire -= dt) <= 0) {
+        w.fire = w.every * (this.phase === 2 ? 0.75 : 1);
+        // A slow mote of pale fire toward where you stand
+        const a = Math.atan2(pl.x - w.pos.x, pl.z - w.pos.z);
+        const mesh = this.shotPool.pop() || new THREE.Mesh(this.shotGeo, new THREE.MeshBasicMaterial({ color: this.def.shotColor, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        const p = w.pos.clone().setY(0);
+        mesh.scale.setScalar(0.8);
+        this.scene.add(mesh);
+        this.shots.push({ mesh, p, prev: p.clone(), dir: a, life: 2.6, speed: 12, dmg: w.dmg, hit: false, homing: 0.5 });
+        w.halo.scale.setScalar(1.6);
+        ctx.sound?.(this.def.sfx?.impact.projectile, w.pos, { vol: 0.4, rate: 1.4 });
+      }
+      w.halo.scale.setScalar(THREE.MathUtils.damp(w.halo.scale.x, 1, 6, dt));
+    }
+    // Broken or burned out: a puff of embers, then gone
+    let keep = 0;
+    for (const w of this.wicks) {
+      if (w.dead || w.life <= 0) { ctx.burst?.(w.pos, this.def.color); this.scene.remove(w.g); continue; }
+      this.wicks[keep++] = w;
+    }
+    this.wicks.length = keep;
   }
 }

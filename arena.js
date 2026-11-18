@@ -12,10 +12,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const ARENA_RADIUS = 30;
 const TAU = Math.PI * 2;
 
-export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns' };
+export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns', lamplight: 'The Lamplit Square' };
 
 export function buildArena(scene, world, renderer, key = 'hub', sky = null) {
-  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns }[key] || buildHub;
+  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns, lamplight: buildLamplight }[key] || buildHub;
   const kit = makeKit(scene, world);
   const arena = build(kit, renderer);
   kit.setSky(sky);
@@ -330,6 +330,8 @@ function buildHub(kit, renderer) {
     frost: { torch: 0x7ad8ff, flame: 0xe0f6ff, fog: 0x1e3050, ember: 0xffffff },
     duelist: { torch: 0x9a8aff, flame: 0xe4e0ff, fog: 0x1c1838, ember: 0xd8d0ff },
     shepherd: { torch: 0x7aff5a, flame: 0xd8ffc8, fog: 0x14241a, ember: 0xb8ff9a },
+    lamplighter: { torch: 0xffc870, flame: 0xfff0c8, fog: 0x161826, ember: 0xffe0a0 },
+    trial: { torch: 0xbfd8ff, flame: 0xffffff, fog: 0x161a2a, ember: 0xdfe8ff },
     gauntlet: { torch: 0xdfe6ff, flame: 0xffffff, fog: 0x14141f, ember: 0xf4f6ff },
   };
   const cur = { torch: new THREE.Color(), flame: new THREE.Color(), fog: new THREE.Color(), ember: new THREE.Color() };
@@ -1844,4 +1846,182 @@ function buildCairns(kit, renderer) {
     }
   }
   return { update };
+}
+
+
+// ---------- Ossian's square: "The Lamplit Square" ----------
+// A cobbled square in a dead town, ringed by six iron lamp posts. He snuffs them all (main.js calls
+// setDarkness); striking a post lights them again. Ruined townhouses close in beyond the square, a few
+// windows still warm, a church spire behind him; crates at the edge are the cover.
+function buildLamplight(kit, renderer) {
+  const rand = mulberry(7177);
+  kit.atmosphere({ fog: 0x161a2a, density: 0.016, sky: 0.75, env: 0.7, bg: 0x0e1020 });
+  const hemi = kit.add(new THREE.HemisphereLight(0x9aa8e8, 0x1a1a26, 1.0));
+  const moon = moonLight(kit, 0xc8d4ff, 2.0, [16, 34, -20]);
+
+  // ---- Cobbles
+  const cobbleTex = canvasTex(64, (g, size) => {
+    g.fillStyle = '#23242c';
+    g.fillRect(0, 0, size, size);
+    const r = mulberry(3);
+    for (let y = 0; y < size; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < size + 8; x += 8) {
+      const v = 46 + Math.floor(r() * 26);
+      g.fillStyle = `rgb(${v},${v + 2},${v + 10})`;
+      g.fillRect(x - 3, y + 1, 7, 6);
+    }
+  }, [22, 22]);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 72), new THREE.MeshStandardMaterial({ map: cobbleTex, color: 0x9aa0b8, roughness: 0.85 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  kit.solid(floor);
+  boundary(kit);
+
+  // ---- A brass compass-rose inlaid in the square, his sigil
+  const sigilTex = canvasTex(256, (g, size) => {
+    const c = size / 2;
+    g.clearRect(0, 0, size, size);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
+    for (const rr of [122, 104, 40]) { g.beginPath(); g.arc(c, c, rr, 0, TAU); g.stroke(); }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU, long = i % 2 ? 70 : 104;
+      g.beginPath(); g.moveTo(c + Math.cos(a) * 40, c + Math.sin(a) * 40); g.lineTo(c + Math.cos(a) * long, c + Math.sin(a) * long); g.stroke();
+    }
+    // the candle at its heart
+    g.beginPath(); g.moveTo(c, c - 26); g.quadraticCurveTo(c + 12, c - 6, c, c + 8); g.quadraticCurveTo(c - 12, c - 6, c, c - 26); g.stroke();
+  });
+  sigilTex.wrapS = sigilTex.wrapT = THREE.ClampToEdgeWrapping;
+  const sigilMat = new THREE.MeshBasicMaterial(additive(0xffc870, 0.2, { map: sigilTex }));
+  const sigil = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), sigilMat);
+  sigil.rotation.x = -Math.PI / 2;
+  sigil.position.y = 0.03;
+  kit.add(sigil);
+
+  // ---- Six lamp posts around the square: the lights he puts out, and the way to bring them back
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e1e24, roughness: 0.6, metalness: 0.7 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x6a5424, roughness: 0.5, metalness: 0.7 });
+  const postGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.09, 0.14, 4.2, 6).translate(0, 2.1, 0).toNonIndexed(),
+    new THREE.CylinderGeometry(0.28, 0.34, 0.4, 6).translate(0, 0.2, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.06, 0.06, 0.7).translate(0, 4.05, 0.3).toNonIndexed(),
+  ]);
+  postGeo.computeVertexNormals();
+  const lamps = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU; // posts at 0, 60, 120... degrees: none on the spawn line (x = 0) behind the camera
+    const x = Math.cos(a) * 18, z = Math.sin(a) * 18;
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = -a - Math.PI / 2; // the arm reaches in toward the centre
+    const post = new THREE.Mesh(postGeo, ironMat);
+    post.castShadow = true;
+    const box = new THREE.Group();
+    box.position.set(0, 3.7, 0.62);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.24, 4).rotateY(Math.PI / 4), brassMat);
+    cap.position.y = 0.42;
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.34), glassMat);
+    glass.position.y = 0.05;
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8 });
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), flameMat);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc870, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+    box.add(cap, glass, flame, halo);
+    const light = new THREE.PointLight(0xffc870, 16, 16, 2);
+    light.position.set(0, 3.6, 0.62);
+    g.add(post, box, light);
+    kit.add(g);
+    lamps.push({ x: x * (16.9 / 18), z: z * (16.9 / 18), head: new THREE.Vector3(), group: g, light, glass, flame, halo, lit: 1, seed: i * 1.7 });
+  }
+  for (const l of lamps) l.group.updateMatrixWorld(true), l.head.setFromMatrixPosition(l.group.children[1].matrixWorld);
+
+  // ---- Townhouses beyond the square: dark gabled fronts, a few windows still warm
+  const wallMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [2, 2]), color: 0x6a6878, roughness: 0.95 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 0.9 });
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xffb860 });
+  const darkWinMat = new THREE.MeshBasicMaterial({ color: 0x0a0a12 });
+  const houses = [];
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * TAU + rand() * 0.08;
+    const r = 35 + rand() * 6, w = 5 + rand() * 3, h = 6 + rand() * 6;
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 5), wallMat);
+    body.position.y = h / 2;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.75, 3 + rand() * 2, 4).rotateY(Math.PI / 4), roofMat);
+    roof.scale.set(1, 1, 0.7);
+    roof.position.y = h + 1.4;
+    g.add(body, roof);
+    for (let fy = 0; fy < Math.floor(h / 3); fy++) for (let fx = -1; fx <= 1; fx += 2) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), rand() < 0.18 ? winMat : darkWinMat);
+      win.position.set(fx * w * 0.25, 2 + fy * 3, 2.52);
+      g.add(win);
+    }
+    g.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    g.rotation.y = -a - Math.PI / 2;
+    g.rotation.z = (rand() - 0.5) * 0.05; // old, leaning
+    kit.add(g);
+    houses.push(g);
+  }
+  // The church spire behind where he waits
+  const church = new THREE.Group();
+  const nave = new THREE.Mesh(new THREE.BoxGeometry(9, 12, 14), wallMat); nave.position.y = 6;
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(5, 22, 5), wallMat); tower.position.set(0, 11, 5);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(3.6, 12, 4).rotateY(Math.PI / 4), roofMat); spire.position.set(0, 28, 5);
+  const rose = new THREE.Mesh(new THREE.CircleGeometry(1.4, 16), winMat); rose.position.set(0, 16, 7.52);
+  church.add(nave, tower, spire, rose);
+  church.position.set(0, 0, -50);
+  kit.add(church);
+
+  // ---- Crates and a broken cart at the edge: cover
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 });
+  const crateSpots = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + 0.9;
+    const x = Math.cos(a) * 26.5, z = Math.sin(a) * 26.5;
+    crateSpots.push({ x, y: 0.75, z, s: 1.5, ry: rand() * TAU }, { x: x + 1.2, y: 0.6, z: z + 0.6, s: 1.2, ry: rand() * TAU }, { x: x + 0.4, y: 2.1, z: z + 0.2, s: 1.1, ry: rand() * TAU });
+    trunkCollider(kit, x + 0.5, z + 0.3, 1.6, 3);
+  }
+  scatter(kit, new THREE.BoxGeometry(1, 1, 1), woodMat, crateSpots);
+
+  // ---- Fog sheets and slow motes of soot
+  const mistTex = glowSprite();
+  const mists = [];
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(32, 32), new THREE.MeshBasicMaterial({ map: mistTex, color: 0x8a90b0, transparent: true, opacity: 0.08, depthWrite: false }));
+    const a = (i / 8) * TAU;
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(Math.cos(a) * 15, 0.4 + i * 0.07, Math.sin(a) * 15);
+    kit.add(m);
+    mists.push({ m, seed: i });
+  }
+  const motes = drifters(kit, { count: 260, color: 0xffe0a0, size: 0.06, rise: 0.2, sway: 0.5, height: 12, spread: 60, opacity: 0.55 });
+
+  // ---- Darkness: 0 lit, 1 every light out. Light counts never change (no shader recompiles), only intensities.
+  let dark = 0, want = 0, rage = 0;
+  const fogLit = new THREE.Color(0x161a2a), fogDark = new THREE.Color(0x05060c), fogRage = new THREE.Color(0x1a1220);
+  function setDarkness(k) { want = k; }
+  function update(dt, time, enraged) {
+    dark = THREE.MathUtils.damp(dark, want, want > dark ? 2.2 : 3.5, dt);
+    rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.9, dt);
+    const lit = 1 - dark;
+    hemi.intensity = 1.0 * (0.12 + 0.88 * lit);
+    moon.intensity = 2.0 * (0.08 + 0.92 * lit) * (1 - rage * 0.35);
+    for (const l of lamps) {
+      const f = 0.85 + 0.1 * Math.sin(time * 11 + l.seed) + 0.05 * Math.sin(time * 29 + l.seed);
+      l.light.intensity = 16 * f * lit;
+      l.glass.material.opacity = 0.08 + 0.42 * lit;
+      l.halo.material.opacity = 0.18 * f * lit;
+      l.flame.visible = lit > 0.15;
+    }
+    sigilMat.opacity = (0.14 + 0.08 * Math.sin(time * 1.2) + rage * 0.12) * lit;
+    winMat.color.setHex(lit > 0.5 ? 0xffb860 : 0x3a2a1a);
+    for (const m of mists) { m.m.rotation.z = time * 0.015 + m.seed; m.m.material.opacity = 0.08 + rage * 0.05; }
+    motes.update(dt, time, 1 + rage);
+    const scene = kit.group.parent;
+    if (scene?.fog) {
+      scene.fog.color.copy(fogLit).lerp(fogRage, rage).lerp(fogDark, dark);
+      scene.fog.density = 0.016 + rage * 0.004 + dark * 0.02;
+      if (scene.backgroundIntensity !== undefined) scene.backgroundIntensity = 0.75 * (0.15 + 0.85 * lit);
+    }
+  }
+  return { update, setDarkness, lamps };
 }

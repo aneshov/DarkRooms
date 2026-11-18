@@ -19,6 +19,7 @@ export const VESTMENT_FX = {
   eclipse: { prop: 'eclipseHalo', motes: { colors: [0x9a8aff, 0x5a3ad0, 0xe0dcff], rate: 16, rise: 0.4, spread: 0.6, size: 0.05, life: 1.6 } },
   moonsilver: { prop: 'crescent', motes: { colors: [0xffffff, 0xd8e4ff, 0xb8c8ff], rate: 18, rise: 0.45, spread: 0.6, size: 0.045, life: 1.5 }, light: 0xd8e4ff },
   barrow: { prop: 'candles', motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 18, rise: 0.7, spread: 0.6, size: 0.05, life: 1.4 }, light: 0x6aff4a },
+  lantern: { prop: 'lantern', motes: { colors: [0xffe0a0, 0xffc870, 0xfff6e0], rate: 14, rise: 0.35, spread: 0.6, size: 0.045, life: 1.6 }, light: 0xffc870 },
   spectral: { prop: 'halo', motes: { colors: [0x6affe0, 0xd0fff4, 0x2ab8a0], rate: 22, rise: 0.3, spread: 0.55, size: 0.05, life: 1.4 }, light: 0x5affd8 },
   abyssal: { prop: 'horns', motes: { colors: [0x6a1aa0, 0x2a0a40, 0xb040ff], rate: 30, rise: 1.2, spread: 0.45, size: 0.065, life: 1.0 }, light: 0x8a2aff },
 };
@@ -260,6 +261,19 @@ function buildProp(kind) {
     }
     g.userData.spin = 1.4;
     g.userData.bob = true;
+  } else if (kind === 'lantern') {
+    // A little caged lantern that floats beside the head, swinging gently
+    const brass = solid(0x8a6a2a, 0x3a2408, 0.4);
+    const lantern = new THREE.Group();
+    const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 6, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2620, wireframe: true }));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.05, 6), brass); cap.position.y = 0.085;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 6), brass); base.position.y = -0.065;
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), add(0xfff0c8, 1));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), add(0xffc870, 0.35));
+    lantern.add(cage, cap, base, flame, halo);
+    lantern.position.set(0.22, 0.05, 0.02);
+    g.add(lantern);
+    g.userData.bob = true;
   } else if (kind === 'iceCrown') {
     const ice = new THREE.MeshStandardMaterial({ color: 0xc8f2ff, emissive: 0x3aa8ff, emissiveIntensity: 0.6, roughness: 0.1, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.9 });
     for (let i = 0; i < 7; i++) {
@@ -289,7 +303,7 @@ function findHeadBone(root) {
 
 // A short description of what a vestment adds, for the wardrobe and the results card
 const PROP_NAMES = { crown: 'a golden crown', circlet: 'an ember circlet', halo: 'a halo', eclipseHalo: 'an eclipse halo',
-  crescent: 'a floating crescent moon', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
+  crescent: 'a floating crescent moon', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
 export function vestmentPerks(id) {
   const c = VESTMENT_FX[id];
   if (!c) return '';

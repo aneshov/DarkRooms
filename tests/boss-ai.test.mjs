@@ -30,7 +30,7 @@ async function link(specifier, parent) {
 }
 const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
-const { WARDEN, WITCH, FROST, DUELIST, SHEPHERD } = bossModule.namespace;
+const { WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER } = bossModule.namespace;
 
 function seeded(seed) {
   return () => {
@@ -42,7 +42,7 @@ function seeded(seed) {
 }
 let checks = 0;
 function check(name, test) { test(); checks++; console.log('PASS ' + name); }
-const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD];
+const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER];
 const fresh = () => ({ last: null, used: {} });
 
 check('every move each string can produce exists in that boss\'s move table', () => {
@@ -151,7 +151,7 @@ console.log(`${checks} boss attack-selection checks passed.`);
 check('every boss has a signature no other boss shares', () => {
   const types = b => new Set(Object.values(b.moves).map(m => m.type));
   const own = { warden: ['firewave', 'eruption'], witch: ['beam', 'runes', 'nova'], frost: ['breath', 'quake', 'rupture', 'impale', 'shatter'],
-    duelist: ['guard'], shepherd: ['raise', 'pyre', 'hook', 'toll', 'harvest'] };
+    duelist: ['guard'], shepherd: ['raise', 'pyre', 'hook', 'toll', 'harvest'], lamplighter: ['snuff', 'flare', 'wicks'] };
   for (const b of BOSSES) for (const t of own[b.key]) {
     assert.ok(types(b).has(t), `${b.key} has ${t}`);
     for (const o of BOSSES) if (o !== b) assert.ok(!types(o).has(t), `${t} is ${b.key}'s alone, not ${o.key}'s`);

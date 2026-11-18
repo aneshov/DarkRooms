@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three/build/three.module.js';
 import { CLASSES } from '../classes.js';
 const source = await readFile(new URL('../main.js', import.meta.url), 'utf8');
 function setup(names, extra = {}) {
-  const c = vm.createContext({ THREE, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, lockedOn: false, hs: 1,
+  const c = vm.createContext({ THREE, darkT: 0, relightNear: () => false, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, lockedOn: false, hs: 1,
     camera: new THREE.PerspectiveCamera(), player: { position: new THREE.Vector3() },
     boss: { alive: true, pos: new THREE.Vector3(3, 0, -12) }, ...extra });
   for (const name of names) {

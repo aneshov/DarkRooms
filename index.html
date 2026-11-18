@@ -196,6 +196,8 @@
       #settings-open { position: absolute; right: 22px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
       #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -40px); opacity: 0; transition: transform .25s, opacity .25s; pointer-events: none;
         font-family: 'Press Start 2P', monospace; font-size: 9px; color: #ffe08a; background: rgba(10,10,36,.92); padding: 10px 14px; box-shadow: 0 0 0 3px #0a0a24, 0 0 0 5px #8a6a2a; z-index: 9; }
+      /* Ossian's flare: a white blindness that fades */
+      #blind { position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, #fffef4, #fff3d0 40%, #ffe4a0); opacity: 0; pointer-events: none; z-index: 4; transition: opacity .15s; }
       #fade { position: absolute; inset: 0; background: #05050f; opacity: 0; transition: opacity .7s; pointer-events: none; z-index: 4; }
       #fade.on { opacity: 1; }
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
@@ -346,6 +348,7 @@
       </div>
       <div id="progress" class="screen hidden"><h1 id="prog-title">Progress</h1><div class="panel" id="prog-body"></div><button id="progress-close">Back</button></div>
       <div id="fade"></div>
+      <div id="blind"></div>
       <div id="intro-card"><div class="ic-line"></div><div class="ic-main"></div><div class="ic-sub"></div><div class="ic-line"></div></div>
       <div id="howto" class="screen hidden">
         <h1>How to Survive</h1>

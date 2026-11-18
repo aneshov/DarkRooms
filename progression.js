@@ -13,10 +13,10 @@ export const PROFILE_VERSION = 1;
 export const SAVE_KEY = 'dark-rooms-profile';
 
 export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'shade', 'riftblade', 'shinobi', 'werewolf'];
-export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist', 'shepherd'];
-export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum', shepherd: 'Vorhal' };
+export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist', 'shepherd', 'lamplighter'];
+export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum', shepherd: 'Vorhal', lamplighter: 'Ossian' };
 // Par time for the Swift vow, seconds (about one twelfth of the boss's health)
-export const PAR = { warden: 120, witch: 105, frost: 135, duelist: 110, shepherd: 130 };
+export const PAR = { warden: 120, witch: 105, frost: 135, duelist: 110, shepherd: 130, lamplighter: 125 };
 
 // ---------- Depths: cumulative difficulty, unlocked per boss ----------
 export const DEPTHS = [
@@ -89,6 +89,8 @@ export const VESTMENTS = [
     tone: [0x06050e, 0x2c2656, 0xcac2ff, 0.8], rim: [0x9a8aff, 0.65] },
   { id: 'barrow', name: 'Barrow', how: 'Defeat Vorhal with any fighter.', mul: [0.7, 0.9, 0.62],
     tone: [0x0c1208, 0x4c5c34, 0xd4dcac, 0.72, 0.08], rim: [0x7aff5a, 0.45] },
+  { id: 'lantern', name: 'Lanternlight', how: 'Defeat Ossian with any fighter.', mul: [1.1, 0.95, 0.7],
+    tone: [0x120c06, 0x5e4420, 0xffe4a8, 0.72, 0.06], rim: [0xffc870, 0.5, 1] },
   { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25],
     tone: [0x181c2a, 0x8090ac, 0xf6f9ff, 0.85, 0.16], rim: [0xd0dcff, 0.6, 1] },
   { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98],
@@ -104,7 +106,7 @@ export const vestmentSwatch = v => {
 };
 export const vestmentRim = v => (v.rim ? hex(v.rim[0]) : null);
 const RANK_VESTMENT = { midnight: 1, bone: 3, gilded: 5 };
-const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist', barrow: 'shepherd' };
+const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist', barrow: 'shepherd', lantern: 'lamplighter' };
 
 export function vestmentUnlocked(profile, fighter, id) {
   if (id === 'default') return true;
@@ -341,7 +343,7 @@ export function recordFight(profile, r) {
 }
 
 // ---------- The Gauntlet: every boss back to back ----------
-export const GAUNTLET_ORDER = ['warden', 'witch', 'frost', 'shepherd', 'duelist'];
+export const GAUNTLET_ORDER = ['warden', 'witch', 'frost', 'shepherd', 'lamplighter', 'duelist'];
 // result: { fighter, won, time (s, whole run), felled (bosses beaten this run) }
 export function recordGauntlet(profile, r) {
   const f = profile.fighters[r.fighter];

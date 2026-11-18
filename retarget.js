@@ -255,6 +255,8 @@ export const STRIKE = {
   Shep_ClawL: [0.33, 0.55], Shep_ClawR: [0.31, 0.44], Shep_Slam: [0.52, 0.58],
   Frost_SwipeL: [0.4, 0.58], Frost_SwipeR: [0.23, 0.37], Frost_Slam: [0.45, 0.6], Frost_Smash: [0.57, 0.86],
   Frost_Throw: [0.59, 0.83],
+  // Ossian (his own clips: the pole's swing measured from the hand)
+  Lamp_Sweep: [0.2, 0.28], Lamp_Thrust: [0.15, 0.27], Lamp_Slam: [0.24, 0.28],
 };
 
 // Clips that should play at their own speed and freeze on the last frame when a move lasts longer

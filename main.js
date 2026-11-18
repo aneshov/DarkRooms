@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
-import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, BOSSES } from './boss.js';
+import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
@@ -622,6 +622,26 @@ const getShepherd = () => (shepherdReady ||= Promise.all([
   await warmBoss(b);
   return b;
 }));
+// Ossian: Meshy rig with his own clips (library walk/hit/death/scream plus text-to-motion pole moves), and his pole
+const LAMP_CLIPS = {
+  Lamp_Idle: ['Idle'], Spear_Walk_inplace: ['Walk'], Hit_Reaction: ['Hit_Knockback'], Dead: ['Death01'], Zombie_Scream: ['Lamp_Scream'],
+  Lamp_Sweep: ['Lamp_Sweep'], Lamp_Thrust: ['Lamp_Thrust'], Lamp_Slam: ['Lamp_Slam'], Lamp_Flare: ['Lamp_Flare'],
+  Lamp_Snuff: ['Lamp_Snuff'], Lamp_Wicks: ['Lamp_Wicks'],
+};
+let lampReady = null;
+const getLamplighter = () => (lampReady ||= Promise.all([
+  loadModel('assets/models/ps2_lamplighter_rigged.glb'), loadModel('assets/models/ps2_lamplighter_pole.glb'),
+]).then(async ([g, pole]) => {
+  if (fightChosen || !g) return null;
+  g.animations = bossClips(g, LAMP_CLIPS, 'Lamp_Slam');
+  const walk = g.animations.find(c => c.name === 'Walk');
+  if (walk) { const run = walk.clone(); run.name = 'Run'; g.animations.push(run); } // a long stride either way
+  const b = new Boss(scene, world, g, pole, LAMPLIGHTER);
+  b.setActive(false);
+  showcasePose(b);
+  await warmBoss(b);
+  return b;
+}));
 let duelistReady = null;
 const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
   if (fightChosen || !g) return null;
@@ -975,7 +995,7 @@ function applyVestment(root, vest) {
 // A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
 // front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
 // in front again, then the camera pushes in.
-const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a };
+const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870 };
 const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
 const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
 const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
@@ -1173,6 +1193,7 @@ function renderStats(c) {
   getFrost();
   getDuelist();
   getShepherd();
+  getLamplighter();
   startupLoading = false;
   selUi.forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -1250,6 +1271,7 @@ const cls = await new Promise(resolve => {
     getFrost();
   getDuelist();
   getShepherd();
+  getLamplighter();
     window.removeEventListener('keydown', onKey);
     resolve(list[idx]);
   };
@@ -1276,14 +1298,14 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 // The Gauntlet: a fifth entry after the bosses, every foe back to back
 const GAUNTLET = {
   key: 'gauntlet', epithet: 'The Gauntlet', short: 'The Gauntlet', arena: 'inferno',
-  story: 'Morgrath, Vesperine, Ymir, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
-  style: 'Four arenas, one life.',
+  story: 'Morgrath, Vesperine, Ymir, Vorhal, Ossian, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
+  style: 'Six arenas, one life.',
 };
 let gauntlet = false;
 // The Daily Trial: today's seeded foe, depth and two mutators (progression.js), the same for everyone today
@@ -1471,7 +1493,7 @@ function applyDepth() {
 applyDepth();
 if (!gauntlet) {
   if (boss !== warden) warden.root.userData.inactiveBoss = true;
-  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 }
 // The Gauntlet's running order and progress
 const gauntletOrder = gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
@@ -2252,8 +2274,10 @@ function updateProjectiles(dt) {
     }
     pr.pos.addScaledVector(pr.vel, dt);
     spells.step(pr.mesh, dt, pr.pos, pr.vel);
-    // A projectile stops in the first skeleton of Vorhal's flock it meets
-    if (boss.horde && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
+    // In Ossian's dark, a spell that reaches a lamp post lights the square again
+    if (darkT > 0 && relightNear(pr.pos, 1.1)) { pr.life = 0; continue; }
+    // A projectile stops in the first skeleton of Vorhal's flock (or Ossian's wick lantern) it meets
+    if ((boss.horde || boss.wicks?.length) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
       pr.life = 0;
       spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff });
       continue;
@@ -2588,6 +2612,20 @@ function addChill(n) {
 // Vorhal's crook drags the fighter to his feet over a quarter second
 let pullT = 0;
 const pullFrom = new THREE.Vector3(), pullTo = new THREE.Vector3();
+// Ossian's darkness (seconds left; a struck lamp ends it) and his flare's blindness (seconds left)
+let darkT = 0, blindT = 0;
+function relightNear(p, reach) {
+  if (!(darkT > 0) || !arena.lamps) return false;
+  const lamp = arena.lamps.find(l => Math.hypot(l.x - p.x, l.z - p.z) < reach);
+  if (!lamp) return false;
+  darkT = 0;
+  arena.setDarkness?.(0);
+  groundRing(new THREE.Vector3(lamp.x, 0, lamp.z), 3, 0xffc870, 0.6);
+  emitGlitter(lamp.head.clone(), [0xffe0a0, 0xffc870, 0xffffff], 30, 2.5);
+  showBanner('The Lamps Burn Again');
+  sfx('crit', { at: lamp.head, vol: 0.8, rate: 1.3 });
+  return true;
+}
 
 let bannerTimer;
 function showBanner(text) {
@@ -2702,6 +2740,8 @@ function resetGame() {
   momentum = 0; stormT = 4;
   chill = 0;
   pullT = 0;
+  darkT = 0; blindT = 0;
+  arena.setDarkness?.(0);
   SPEED = BASE_SPEED;
   RUN = SPEED * SPRINT;
   counterT = 0; flow = 0; flowT = 0; castCount = 0;
@@ -3925,6 +3965,11 @@ function updateStorm(dt) {
 }
 function updatePlayer(dt) {
   iframes = Math.max(0, iframes - dt);
+  if (darkT > 0 && (darkT -= dt) <= 0) { darkT = 0; arena.setDarkness?.(0); }
+  boss.darkness = darkT;
+  if (blindT > 0) blindT = Math.max(0, blindT - dt);
+  const bl = $('blind');
+  if (bl) { const o = blindT > 0 ? Math.min(1, blindT / 0.8) : 0; if (bl.style.opacity !== String(o)) bl.style.opacity = o; }
   updateStorm(dt);
   counterT = Math.max(0, counterT - dt);
   if (flow > 0 && (flowT -= dt) <= 0) { flow--; flowT = 0.8; }
@@ -4648,6 +4693,7 @@ function riftLand(a) {
 function checkPlayerHit(a) {
   const p = player.position;
   const f = player.forward;
+  relightNear(new THREE.Vector3(p.x + f.x * 1.2, 0, p.z + f.z * 1.2), a.range + 0.6); // strike a lamp post in the dark
   // Vorhal's flock: a swing cuts through every skeleton in front of it
   const minions = boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0;
   if (minions) {
@@ -4765,6 +4811,27 @@ const bossCtx = {
   soul: (from, to, color) => {
     const k = Math.random();
     emitGlitter(new THREE.Vector3(THREE.MathUtils.lerp(from.x, to.x, k), 1 + Math.sin(k * Math.PI) * 2, THREE.MathUtils.lerp(from.z, to.z, k)), [color, 0xd8ffc8], 2, 0.6);
+  },
+  // Ossian: every light in the square goes out until a lamp is struck
+  snuff: t => {
+    darkT = t;
+    arena.setDarkness?.(1);
+    showBanner('The Lights Go Out');
+    shakeAmt = Math.max(shakeAmt, 0.4);
+  },
+  // Ossian's flare: blinding to whoever is looking at his head when it goes off
+  flare: (head, m) => {
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const to = head.clone().sub(camera.position);
+    const d = to.length();
+    const looking = d < m.range && camDir.dot(to.normalize()) > Math.cos(40 * Math.PI / 180);
+    groundRing(new THREE.Vector3(head.x, 0, head.z), 6, 0xfff0c8, 0.5);
+    if (looking && !ended) {
+      blindT = m.blind;
+      bossCtx.burn(m.dmg);
+      showBanner('Blinded');
+    } else showBanner('You Looked Away');
   },
   onHarvest: n => showBanner(n > 1 ? `Vorhal Devours ${n} of His Flock` : 'Vorhal Devours His Flock'),
   shake: a => {
