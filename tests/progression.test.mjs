@@ -218,3 +218,32 @@ check('trial records: tries, first clear XP once, best time, and a streak over c
   const back = P.normalize(JSON.parse(JSON.stringify(p)));
   assert.deepEqual(back.trials, p.trials);
 });
+check('endless descent: depth per round, never the same foe twice, boons respect their caps', () => {
+  assert.equal(P.endlessDepth(1), 0); assert.equal(P.endlessDepth(3), 2); assert.equal(P.endlessDepth(40), P.MAX_DEPTH);
+  assert.equal(P.endlessHpMul(P.MAX_DEPTH + 1), 1); assert.ok(P.endlessHpMul(P.MAX_DEPTH + 3) > 1.2);
+  let prev = null, rng = 0.37;
+  const r = () => (rng = (rng * 9301 + 49297) % 233280 / 233280);
+  for (let i = 0; i < 200; i++) { const k = P.endlessNext(prev, r); assert.ok(P.BOSS_KEYS.includes(k)); assert.notEqual(k, prev); prev = k; }
+  const roll = P.rollBoons({}, r);
+  assert.equal(roll.length, 3); assert.equal(new Set(roll.map(b => b.id)).size, 3);
+  const maxed = Object.fromEntries(P.BOONS.map(b => [b.id, b.max]));
+  assert.equal(P.rollBoons(maxed, r).length, 0);
+  delete maxed.edge; maxed.edge = 2;
+  assert.deepEqual(P.rollBoons(maxed, r).map(b => b.id), ['edge']);
+});
+check('endless records: XP grows with depth, best per fighter, Starfall at seven foes', () => {
+  const p = P.newProfile(0);
+  let r = P.recordEndless(p, { fighter: 'knight', felled: 3, time: 400 }).report;
+  assert.equal(r.xp, 50 + 65 + 80); assert.equal(p.endless.best, 3); assert.equal(p.endless.perFighter.knight, 3);
+  assert.ok(!P.vestmentUnlocked(p, 'knight', 'starfall'));
+  r = P.recordEndless(p, { fighter: 'mage', felled: 2, time: 200 }).report;
+  assert.equal(p.endless.best, 3); assert.equal(p.endless.perFighter.mage, 2); assert.ok(!r.bestReach);
+  r = P.recordEndless(p, { fighter: 'mage', felled: P.ENDLESS_STARFALL, time: 900 }).report;
+  assert.ok(r.bestReach); assert.equal(p.endless.bestFighter, 'mage');
+  assert.ok(r.newVestments.some(v => v.id === 'starfall'));
+  assert.ok(P.vestmentUnlocked(p, 'knight', 'starfall'), 'Starfall is for every fighter');
+  assert.equal(p.endless.runs, 3);
+  const back = P.normalize(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(back.endless, p.endless);
+  assert.deepEqual(P.normalize({}).endless, { runs: 0, best: 0, bestFighter: null, perFighter: {} });
+});

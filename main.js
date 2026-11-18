@@ -295,7 +295,7 @@ const shown = id => { const el = $(id); return !!el && !el.classList.contains('h
 const padKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 // Overlays of buttons, topmost first, with the button that backs out of each
-const PAD_LAYERS = [['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
+const PAD_LAYERS = [['boons', null], ['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
   ['goodbye', 'goodbye-back'], ['howto', null], ['pause', 'resume-btn'], ['died', null], ['won', null]];
 function setPadPrompts(on) {
   if (document.body.classList.contains('pad') !== on) document.body.classList.toggle('pad', on);
@@ -1317,7 +1317,15 @@ const TRIAL = {
   style: 'A new trial every day, the same for everyone. Win it on consecutive days to build a streak.',
 };
 let trialRun = false;
-const ENTRIES = [...BOSSES, GAUNTLET, TRIAL];
+// Endless Descent: random foes, each round one depth deeper, a boon between rounds, until you fall
+const ENDLESS = {
+  key: 'endless', epithet: 'Endless Descent', short: 'the Endless Descent', arena: 'inferno',
+  story: 'Foe after foe, chosen at random, each one a depth deeper than the last. Between rounds your flasks refill, half your wounds close, and you choose a boon that lasts the run.',
+  style: 'How deep can you go?',
+};
+let endless = false;
+let endlessFirst = Prog.endlessNext(null);
+const ENTRIES = [...BOSSES, GAUNTLET, ENDLESS, TRIAL];
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
@@ -1327,6 +1335,12 @@ await new Promise(resolve => {
       depth = todayTrial.depth;
       const t = profile.trials, day = t.days[todayTrial.key];
       $('progress-open').textContent = day?.won ? 'Progress · Cleared today' : t.streak ? `Progress · Streak ${t.streak}` : 'Progress';
+      if (progressOpen()) renderProgress();
+      return;
+    }
+    if (ENTRIES[idx] === ENDLESS) {
+      depth = 0;
+      $('progress-open').textContent = profile.endless.best ? `Progress · Deepest ${profile.endless.best}` : 'Progress';
       if (progressOpen()) renderProgress();
       return;
     }
@@ -1361,6 +1375,17 @@ await new Promise(resolve => {
           + `<div class="pv-head">Reward</div><div class="pv-line pv-dim">150 mastery XP for the first clear each day, +25 for every day of your streak (up to +250).</div>`,
       };
     }
+    if (ENTRIES[idx] === ENDLESS) {
+      const e = profile.endless;
+      const mine = e.perFighter[CLASS_KEY] || 0;
+      return {
+        title: 'Endless Descent',
+        html: `<div class="pv-line">${e.best ? `Deepest descent: ${e.best} ${e.best === 1 ? 'foe' : 'foes'}${e.bestFighter ? ` (${CLASSES[e.bestFighter]?.name || e.bestFighter})` : ''}` : 'Never attempted'}<span class="pv-dim">${e.runs} ${e.runs === 1 ? 'run' : 'runs'}</span></div>`
+          + `<div class="pv-line pv-dim">${cls.name}: ${mine ? `${mine} ${mine === 1 ? 'foe' : 'foes'}` : 'no descent yet'}</div>`
+          + `<div class="pv-head">Boons</div><div class="pv-vows">${Prog.BOONS.map(b => `<div class="done">✦ ${b.name}<small>${b.desc}${b.max > 1 ? ` Up to ${b.max}×.` : ''}</small></div>`).join('')}</div>`
+          + `<div class="pv-head">Reward</div><div class="pv-line pv-dim">Mastery XP for every foe felled, more the deeper you go. Starfall vestment for every fighter at ${Prog.ENDLESS_STARFALL} foes in one descent.</div>`,
+      };
+    }
     if (ENTRIES[idx] === GAUNTLET) {
       const g = profile.gauntlet;
       return {
@@ -1388,6 +1413,7 @@ await new Promise(resolve => {
   const cycleDepth = dlt => {
     if (done) return;
     if (ENTRIES[idx] === GAUNTLET) { toast('The Gauntlet has no depths: it is deep enough.'); return; }
+    if (ENTRIES[idx] === ENDLESS) { toast('The Descent chooses its own depth: one deeper every round.'); return; }
     if (ENTRIES[idx] === TRIAL) { toast(`Today's trial is fixed at Depth ${Prog.ROMAN[todayTrial.depth]}.`); return; }
     const key = BOSSES[idx].key, max = Prog.maxDepthFor(profile, key);
     if (max === 0) { toast(`Defeat ${BOSSES[idx].short} to unlock Depth I.`); return; }
@@ -1400,7 +1426,7 @@ await new Promise(resolve => {
   document.querySelector('.sel-hint').classList.remove('hidden');
   const update = async () => {
     const def = ENTRIES[idx];
-    const g = def === GAUNTLET;
+    const g = def === GAUNTLET || def === ENDLESS;
     const tr = def === TRIAL;
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
@@ -1446,12 +1472,14 @@ await new Promise(resolve => {
     done = true;
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
-    gauntlet = ENTRIES[idx] === GAUNTLET;
+    endless = ENTRIES[idx] === ENDLESS;
+    gauntlet = ENTRIES[idx] === GAUNTLET || endless;
     trialRun = ENTRIES[idx] === TRIAL;
     if (trialRun) depth = todayTrial.depth;
     if (ring.members.length) {
       // Into the fight: the Gauntlet opens with Morgrath; a single foe keeps his place at the front
-      if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
+      if (endless) boss = ring.members.find(b => b.def.key === endlessFirst) || boss;
+      else if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
       closeRing(boss);
     }
     $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
@@ -1481,14 +1509,24 @@ fightChosen = true;
 const depthMods = () => Prog.DEPTHS[depth];
 // Daily Trial mutators in force this fight (empty outside a trial)
 const MUT = new Set(trialRun ? todayTrial.mutators.map(m => m.id) : []);
+let gStage = 0;      // the Gauntlet's / Endless Descent's current foe (0-based)
+let gauntletT0 = 0;
+// Endless Descent boons taken this run (progression.js BOONS): { id: count }
+const BOON = {};
+const boon = id => BOON[id] || 0;
+let gauntletOrder = null; // the foes in running order (the Descent appends one per round)
+function stageTag() {
+  if (endless) return `Round ${gStage + 1} · `;
+  return gauntlet && gauntletOrder ? `${Prog.ROMAN[gStage + 1]} / ${Prog.ROMAN[gauntletOrder.length]} · ` : '';
+}
 let momentum = 0; // Momentum mutator: consecutive hits landed
 let stormT = 4;   // Storm mutator: seconds to the next strike
 function applyDepth() {
   boss.setDepth(MUT.has('haste') ? { ...depthMods(), tempo: (depthMods().tempo || 1) * 1.2 } : depthMods());
-  boss.maxHp = Math.round(boss.def.hp * depthMods().hpMul * (MUT.has('iron') ? 1.3 : 1));
+  boss.maxHp = Math.round(boss.def.hp * depthMods().hpMul * (MUT.has('iron') ? 1.3 : 1) * (endless ? Prog.endlessHpMul(gStage + 1) : 1));
   boss.hp = boss.maxHp;
   const tag = (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
-  $('boss-name').textContent = boss.def.name + tag;
+  $('boss-name').textContent = (gauntlet ? stageTag() : '') + boss.def.name + tag;
 }
 applyDepth();
 if (!gauntlet) {
@@ -1496,12 +1534,10 @@ if (!gauntlet) {
   for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 }
 // The Gauntlet's running order and progress
-const gauntletOrder = gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
-let gStage = 0;
-let gauntletT0 = 0;
-const stageTag = () => (gauntlet ? `${Prog.ROMAN[gStage + 1]} / ${Prog.ROMAN[gauntletOrder.length]} · ` : '');
+gauntletOrder = endless ? [boss] : gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
+const allBosses = endless ? Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v]))) : null;
 $('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
-document.querySelector('#won p').textContent = gauntlet ? 'The Gauntlet is conquered. Four names, taken.' : `${boss.def.name} has fallen.`;
+document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${Prog.GAUNTLET_ORDER.length === 6 ? 'Six' : Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
 
 // Remove backdrop effects before the fight, and swap the hub for this boss's own arena
 arena.dispose();
@@ -1766,7 +1802,7 @@ const ATTACKS = {
 const MAX_HP = cls.hp;
 const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
-const maxFlasks = () => (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks));
+const maxFlasks = () => (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
 let running = false;
 let ended = false;
 let hp = MAX_HP;
@@ -2649,6 +2685,13 @@ function endGame(won) {
   // Record the attempt once, save, and fill in the results card while the death/victory beat plays
   let report = null;
   try {
+    if (endless) {
+      report = Prog.recordEndless(profile, { fighter: CLASS_KEY, felled: gStage, time: gameTime - gauntletT0 }).report;
+      if (report) report.boons = Prog.BOONS.filter(b => boon(b.id)).map(b => ({ ...b, n: boon(b.id) }));
+      saveNow();
+      renderResults(report);
+      throw null;
+    }
     if (gauntlet) {
       report = Prog.recordGauntlet(profile, { fighter: CLASS_KEY, won, time: gameTime - gauntletT0, felled: gStage + (won ? 1 : 0) }).report;
       saveNow();
@@ -2685,10 +2728,12 @@ function endGame(won) {
 function renderResults(r) {
   const box = document.querySelector(`#${r.won ? 'won' : 'died'} .result`);
   if (!box) return;
-  const b = r.gauntlet || r.trial ? null : profile.bosses[r.boss];
+  const b = r.gauntlet || r.trial || r.endless ? null : profile.bosses[r.boss];
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const dlabel = r.depth ? `Depth ${Prog.ROMAN[r.depth]} · ${Prog.DEPTHS[r.depth].name}` : '';
-  const head = r.trial
+  const head = r.endless
+    ? `<div class="r-head"><span>Felled ${r.felled} ${r.felled === 1 ? 'foe' : 'foes'}${r.bestReach ? ' <b class="r-new">Deepest yet</b>' : r.bestFighterReach ? ` <b class="r-new">Deepest for the ${esc(cls.name)}</b>` : ''}</span><span>Endless Descent · ${Prog.formatTime(r.time)}</span></div>`
+    : r.trial
     ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Dealt ${Math.round((r.dealt || 0) * 100)}% of his health`}</span><span>Daily Trial · ${todayTrial.mutators.map(m => m.name).join(' + ')}</span></div>`
     : r.gauntlet
     ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Felled ${r.felled} of ${Prog.GAUNTLET_ORDER.length}${r.bestReach ? ' <b class="r-new">Furthest yet</b>' : ''}`}</span><span>The Gauntlet</span></div>`
@@ -2699,7 +2744,7 @@ function renderResults(r) {
   const from = up ? 0 : Prog.rankProgress(r.xpBefore) * 100;
   const to = Prog.rankProgress(r.xpAfter) * 100;
   const mastery = `<div class="r-mastery">${esc(cls.name)} · Rank ${Prog.ROMAN[r.rankAfter]} ${Prog.RANKS[r.rankAfter].title}`
-    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ` <span style="color:#6a76b8">${r.trial ? (r.won ? '(XP is for the first clear of the day)' : '(clear the trial to earn XP)') : '(no XP: deal 10% to earn some)'}</span>`}`
+    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ` <span style="color:#6a76b8">${r.trial ? (r.won ? '(XP is for the first clear of the day)' : '(clear the trial to earn XP)') : r.endless ? '(fell a foe to earn XP)' : '(no XP: deal 10% to earn some)'}</span>`}`
     + `<div class="r-bar"><i style="width:${from.toFixed(1)}%" data-to="${to.toFixed(1)}"></i></div>`
     + `${up ? `<div class="r-up">Rank up: ${Prog.RANKS[r.rankAfter].title}</div>` : ''}</div>`;
   const gains = [];
@@ -2712,7 +2757,9 @@ function renderResults(r) {
     return `<div class="r-vest"><i style="background:${sw}"></i><b>${esc(v.name)}</b> vestment earned${perks ? `<small>with ${esc(perks)}</small>` : ''}</div>`;
   }).join('');
   const fresh = new Set(r.newVows.map(v => v.id));
-  const vows = r.trial
+  const vows = r.endless
+    ? (r.boons.length ? r.boons.map(x => `<span class="done" title="${esc(x.desc)}">✦ ${x.name}${x.n > 1 ? ` ×${x.n}` : ''}</span>`).join('') : '<span>No boons taken</span>')
+    : r.trial
     ? todayTrial.mutators.map(m => `<span class="done" title="${esc(m.desc)}">✦ ${m.name}</span>`).join('') + `<span class="${r.streak ? 'fresh' : ''}">Streak ${r.streak}</span>`
     : r.gauntlet ? Prog.GAUNTLET_ORDER.map((k, i) => `<span class="${i < r.felled ? 'done' : ''}">${i < r.felled ? '✦' : '✧'} ${Prog.BOSS_SHORT[k]}</span>`).join('') : Prog.VOWS.map(v => `<span class="${fresh.has(v.id) ? 'fresh' : b.vows[v.id] ? 'done' : ''}" title="${esc(v.desc)}">${b.vows[v.id] ? '✦' : '✧'} ${v.name}</span>`).join('');
   box.innerHTML = head + mastery
@@ -2721,7 +2768,7 @@ function renderResults(r) {
     + `<div class="r-vows">${vows}</div>`
     + `<div class="r-next">Next: ${esc(r.next)}</div>`;
   const descend = $('descend-btn');
-  const canDescend = !r.gauntlet && !r.trial && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
+  const canDescend = !r.gauntlet && !r.trial && !r.endless && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
   descend.classList.toggle('hidden', !canDescend);
   if (canDescend) descend.textContent = `Descend · Depth ${Prog.ROMAN[depth + 1]}`;
 }
@@ -2729,6 +2776,15 @@ function renderResults(r) {
 function resetGame() {
   clearTimeout(endTimer);
   spells.clear();
+  if (endless) {
+    // A new descent: a fresh random first foe, no boons, back to the surface
+    for (const k in BOON) delete BOON[k];
+    applyBoons();
+    gauntletOrder.length = 0;
+    gauntletOrder.push(allBosses[Prog.endlessNext(boss.def.key)]);
+    gStage = -1;
+    depth = 0;
+  }
   if (gauntlet) {
     clearTimeout(gauntletTimer);
     $('fade').classList.remove('on');
@@ -2774,6 +2830,7 @@ function resetGame() {
   ended = false;
   resetUlt();
   boss.reset();
+  if (endless) applyDepth();
   releaseAttackClip();
   actionAnim = null;
   player.stopAnimation(); // get up off the floor
@@ -2810,22 +2867,72 @@ function gauntletNext() {
     $('fade').classList.add('on');
     gauntletTimer = setTimeout(() => {
       if (ended) return;
-      gauntletSwap(gStage + 1);
-      hp = Math.min(MAX_HP, hp + MAX_HP * 0.5); // wounds only half close
-      flasks = maxFlasks();
-      revived = false;
-      projectiles.forEach(retireProjectile);
-      projectiles.length = 0;
-      attack = null;
-      releaseAttackClip();
-      actionBuffer.clear();
-      player.teleport(SPAWN);
-      lockedOn = false;
-      $('fade').classList.remove('on');
-      startIntro();
-      setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
+      if (endless) {
+        gauntletOrder.push(allBosses[Prog.endlessNext(boss.def.key)]);
+        chooseBoon(nextFoe);
+      } else nextFoe();
     }, 750);
   }, 3600);
+}
+function nextFoe() {
+  if (ended) return;
+  gauntletSwap(gStage + 1);
+  if (endless) { depth = Prog.endlessDepth(gStage + 1); applyDepth(); }
+  hp = boon('mend') ? MAX_HP : Math.min(MAX_HP, hp + MAX_HP * 0.5); // wounds only half close
+  flasks = maxFlasks();
+  revived = false;
+  projectiles.forEach(retireProjectile);
+  projectiles.length = 0;
+  attack = null;
+  releaseAttackClip();
+  actionBuffer.clear();
+  player.teleport(SPAWN);
+  lockedOn = false;
+  $('fade').classList.remove('on');
+  startIntro();
+  setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
+}
+
+// ---------- Endless Descent: a boon between rounds ----------
+let choosingBoon = false;
+function applyBoons() {
+  staminaPool.regenMul = (MUT.has('frail') ? 0.65 : 1) * (1 + 0.25 * boon('wind'));
+}
+function chooseBoon(done) {
+  const picks = Prog.rollBoons(BOON);
+  if (!picks.length) { done(); return; }
+  choosingBoon = true;
+  clearCombatInput();
+  player.pause();
+  if (document.pointerLockElement) document.exitPointerLock();
+  const nextDepth = Prog.endlessDepth(gStage + 2);
+  $('boons-sub').textContent = `Round ${gStage + 1} survived · next: ${Prog.BOSS_SHORT[gauntletOrder[gStage + 1].def.key]}${nextDepth ? `, Depth ${Prog.ROMAN[nextDepth]}` : ''}`;
+  const list = $('boon-list');
+  list.innerHTML = '';
+  picks.forEach((b, i) => {
+    const el = document.createElement('button');
+    el.innerHTML = `<b>${b.name}</b><small>${b.desc}</small><i>${boon(b.id) ? `taken ${boon(b.id)} of ${b.max}` : b.max > 1 ? `up to ${b.max}×` : 'once'} · ${i + 1}</i>`;
+    el.onclick = () => pick(b);
+    list.appendChild(el);
+  });
+  const onKey = e => {
+    const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+    if (n !== undefined && picks[n]) { e.preventDefault(); e.stopImmediatePropagation(); pick(picks[n]); }
+  };
+  window.addEventListener('keydown', onKey, true);
+  $('boons').classList.remove('hidden');
+  function pick(b) {
+    if (!choosingBoon) return;
+    choosingBoon = false;
+    window.removeEventListener('keydown', onKey, true);
+    BOON[b.id] = boon(b.id) + 1;
+    applyBoons();
+    $('boons').classList.add('hidden');
+    sfx('ultready', { vol: 0.5, jitter: 0, reverb: 0.5 });
+    toast(`${b.name} · ${b.desc}`, 2200);
+    done();
+    player.start();
+  }
 }
 
 // ---------- Air abilities (Samurai double jump, Fairy float) ----------
@@ -3978,7 +4085,7 @@ function updatePlayer(dt) {
     emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.6, pp.y + 0.6 + Math.random() * 1.2, pp.z + (Math.random() - 0.5) * 0.6), [0xd8e4ff, 0x8ab0ff], 1, 0.4);
   }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
-  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1);
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride'));
   if (chilled !== SPEED) {
     SPEED = chilled;
     RUN = SPEED * SPRINT;
@@ -4741,12 +4848,14 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (!boss.alive) return;
   if (buff.frenzy > 0) dmg *= 1.3;
   if (MUT.has('glass')) dmg *= 1.5;
+  if (boon('edge')) dmg *= 1 + 0.12 * boon('edge');
   if (MUT.has('iron')) poise *= 0.7;
   if (MUT.has('momentum') && source === 'direct') { dmg *= 1 + Math.min(0.6, 0.06 * momentum); momentum++; }
   if (sleepT > 0) dmg *= 1.25;
   const wasStaggered = boss.state === 'stagger';
   const dealt = boss.takeDamage(dmg, poise, source === 'direct');
-  if (source !== 'ultimate') earnUltimate('damage', dealt);
+  if (source !== 'ultimate') earnUltimate('damage', dealt * (1 + 0.3 * boon('spark')));
+  if (boon('leech') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.04 * boon('leech'));
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
   if (MUT.has('drought') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.06); // Drought: blows heal a little
   if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
@@ -4764,8 +4873,9 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
     showBanner('');
     sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
     audio.say(boss.def?.sfx?.voice.death);
-    setTimeout(() => titleCard(gauntlet && gStage < gauntletOrder.length - 1 ? 'Foe Felled' : 'Great Foe Vanquished', boss.def.name, 'felled'), 900);
-    if (gauntlet && gStage < gauntletOrder.length - 1) gauntletNext();
+    const more = gauntlet && (endless || gStage < gauntletOrder.length - 1);
+    setTimeout(() => titleCard(more ? 'Foe Felled' : 'Great Foe Vanquished', boss.def.name, 'felled'), 900);
+    if (more) gauntletNext();
     else endGame(true);
   }
 }
@@ -4777,7 +4887,7 @@ const bossCtx = {
   hurt: (dmg, from) => {
     // Veiled: his blows land where he last saw you; only standing there gets you hit
     if (buff.veil > 0 && Math.hypot(player.position.x - veilAnchor.x, player.position.z - veilAnchor.z) > 1.6) return false;
-    const landed = hurtPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1), from);
+    const landed = hurtPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1) * (1 - 0.12 * boon('ward')), from);
     if (landed) {
       momentum = 0;
       if (MUT.has('vampire') && boss.alive) boss.hp = Math.min(boss.maxHp, boss.hp + dmg * depthMods().dmgMul * 0.5);
@@ -4787,7 +4897,7 @@ const bossCtx = {
   // Chip damage (burning ground, frost breath): no knockdown
   burn: dmg => {
     if (buff.veil > 0) return false;
-    const hit = chipPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1));
+    const hit = chipPlayer(dmg * depthMods().dmgMul * (MUT.has('glass') ? 1.5 : 1) * (1 - 0.12 * boon('ward')));
     if (hit && gameTime - (bossCtx.burnSfxT || 0) > 0.4) { bossCtx.burnSfxT = gameTime; sfx(boss.def.sfx?.impact.burn || 'hurt', { vol: 0.45, rate: 1.2 }); }
     return hit;
   },
@@ -4946,7 +5056,7 @@ function updateHud() {
   hudSet('poise', pct(boss.poise / 100), v => { hudEl.poise.style.width = v + '%'; });
   updateUltHud();
   hudSet('hurt', Math.round(hurtFlash * 20) / 20, v => { hudEl.vignette.style.opacity = v; });
-  hudSet('paused', running && !ended && !player.active, v => hudEl.pause.classList.toggle('hidden', !v));
+  hudSet('paused', running && !ended && !player.active && !choosingBoon, v => hudEl.pause.classList.toggle('hidden', !v));
 }
 
 // ---------- Loop ----------

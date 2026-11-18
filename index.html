@@ -203,6 +203,16 @@
       #fade.on { opacity: 1; }
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
       #pause button { margin-top: 12px; }
+      /* Endless Descent: a boon between rounds, drawn over the black fade */
+      #boons { z-index: 5; background: rgba(5,5,15,.7) !important; }
+      #boons h1 { color: #e8d8a8 !important; font-size: 38px !important; margin-bottom: 4px; }
+      #boons-sub { font-size: 10px; opacity: .75; margin: 0 0 18px; }
+      #boon-list { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; max-width: 92vw; }
+      #boon-list button { width: 200px; min-height: 120px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 14px; line-height: 1.5; }
+      #boon-list button b { font-size: 12px; color: #ffe6a8; }
+      #boon-list button small { font-size: 9px; opacity: .85; }
+      #boon-list button i { font-style: normal; font-size: 8px; opacity: .55; }
+      .boons-hint { font-size: 8px; opacity: .5; margin-top: 18px; }
       @media (max-height: 760px) { .result .r-vows { display: none; } }
       /* ---------- Main menu ---------- */
       #menu { z-index: 6; justify-content: center; gap: 4vh; background: linear-gradient(rgba(5,5,25,.55), rgba(5,5,25,.15) 45%, rgba(5,5,25,.75)) !important; }
@@ -348,6 +358,7 @@
         <button id="settings-close">Back</button>
       </div>
       <div id="progress" class="screen hidden"><h1 id="prog-title">Progress</h1><div class="panel" id="prog-body"></div><button id="progress-close">Back</button></div>
+      <div id="boons" class="screen hidden"><h1>Choose a Boon</h1><p id="boons-sub"></p><div id="boon-list"></div><p class="boons-hint"><span class="kb">1 · 2 · 3 or click</span><span class="gp">D-pad, then A</span></p></div>
       <div id="fade"></div>
       <div id="blind"></div>
       <div id="intro-card"><div class="ic-line"></div><div class="ic-main"></div><div class="ic-sub"></div><div class="ic-line"></div></div>

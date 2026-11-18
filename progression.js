@@ -93,6 +93,8 @@ export const VESTMENTS = [
     tone: [0x120c06, 0x5e4420, 0xffe4a8, 0.72, 0.06], rim: [0xffc870, 0.5, 1] },
   { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25],
     tone: [0x181c2a, 0x8090ac, 0xf6f9ff, 0.85, 0.16], rim: [0xd0dcff, 0.6, 1] },
+  { id: 'starfall', name: 'Starfall', how: 'Reach the eighth round of the Endless Descent.', mul: [0.7, 0.72, 1.1],
+    tone: [0x070818, 0x343a7c, 0xfff2c4, 0.8, 0.12], rim: [0xffe08a, 0.6, 1] },
   { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98],
     tone: [0x031614, 0x1c8478, 0xd0fff6, 0.8], rim: [0x48ffda, 0.9, 1] },
   { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48],
@@ -113,6 +115,7 @@ export function vestmentUnlocked(profile, fighter, id) {
   if (id in RANK_VESTMENT) return rankOf(profile.fighters[fighter]?.xp || 0) >= RANK_VESTMENT[id];
   if (id in BOSS_VESTMENT) return !!profile.bosses[BOSS_VESTMENT[id]]?.vows.felled;
   if (id === 'moonsilver') return (profile.gauntlet?.clears || 0) > 0;
+  if (id === 'starfall') return (profile.endless?.best || 0) >= ENDLESS_STARFALL;
   if (id === 'spectral') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.flawless);
   if (id === 'abyssal') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.deep6);
   return false;
@@ -155,6 +158,13 @@ export function normalize(p) {
   g.runs = Math.max(0, Math.floor(num(g.runs)));
   g.best = Number.isFinite(g.best) && g.best > 0 ? g.best : null;
   g.reach = Math.min(BOSS_KEYS.length, Math.max(0, Math.floor(num(g.reach))));
+  // Endless Descent: { runs, best (foes felled in one run), bestFighter, perFighter: { key: best } }
+  const e = (p.endless = p.endless && typeof p.endless === 'object' ? p.endless : {});
+  e.runs = Math.max(0, Math.floor(num(e.runs)));
+  e.best = Math.max(0, Math.floor(num(e.best)));
+  e.bestFighter = typeof e.bestFighter === 'string' ? e.bestFighter : null;
+  e.perFighter = e.perFighter && typeof e.perFighter === 'object' ? e.perFighter : {};
+  for (const [k, v] of Object.entries(e.perFighter)) { const n = Math.max(0, Math.floor(num(v))); if (n) e.perFighter[k] = n; else delete e.perFighter[k]; }
   for (const b of BOSS_KEYS) p.lastDepth[b] = Math.min(MAX_DEPTH, Math.max(0, Math.floor(num(p.lastDepth[b]))));
   // Daily Trials: { days: { 'YYYY-MM-DD': { tries, won, best, fighter } }, streak, bestStreak, lastWon, clears }
   const t = (p.trials = p.trials && typeof p.trials === 'object' ? p.trials : {});
@@ -371,6 +381,60 @@ export function recordGauntlet(profile, r) {
   report.next = r.won
     ? (g.clears === 1 ? 'The Gauntlet is yours. Now do it faster.' : `Beat your best time: ${formatTime(g.best)}.`)
     : `Reach ${BOSS_SHORT[GAUNTLET_ORDER[Math.min(felled + 1, GAUNTLET_ORDER.length - 1)]]}: you fell to ${BOSS_SHORT[GAUNTLET_ORDER[felled]]}.`;
+  return { profile, report };
+}
+
+// ---------- Endless Descent: random foes, each round a depth deeper, a boon between rounds ----------
+export const ENDLESS_STARFALL = 7; // foes felled in one run that unlock the Starfall vestment
+/** The depth a round is fought at (round 1 = Depth 0), and the extra health past the deepest depth */
+export const endlessDepth = round => Math.min(MAX_DEPTH, Math.max(0, round - 1));
+export const endlessHpMul = round => 1 + 0.12 * Math.max(0, round - 1 - MAX_DEPTH);
+/** The next foe: any boss but the one just fought (rng: () => [0, 1)) */
+export function endlessNext(prev, rng = Math.random) {
+  const pool = BOSS_KEYS.filter(k => k !== prev);
+  return pool[Math.floor(rng() * pool.length) % pool.length];
+}
+// Boons last one run. max: how many times each can be taken
+export const BOONS = [
+  { id: 'edge', name: 'Whetted Edge', desc: '+12% damage.', max: 3 },
+  { id: 'ward', name: 'Ironhide', desc: 'Take 12% less damage.', max: 3 },
+  { id: 'flask', name: 'Deep Flask', desc: '+1 flask each round.', max: 2 },
+  { id: 'leech', name: 'Bloodletting', desc: 'Blows heal 4% of the damage they deal.', max: 2 },
+  { id: 'wind', name: 'Second Wind', desc: 'Stamina returns 25% faster.', max: 2 },
+  { id: 'spark', name: 'Kindling', desc: 'The ultimate charges 30% faster.', max: 2 },
+  { id: 'stride', name: 'Quickstep', desc: 'Move 8% faster.', max: 2 },
+  { id: 'mend', name: 'Mending', desc: 'Close every wound now, and heal fully between rounds.', max: 1 },
+];
+/** Three different boons the run can still take (have: { id: count }) */
+export function rollBoons(have = {}, rng = Math.random, n = 3) {
+  const pool = BOONS.filter(b => (have[b.id] || 0) < b.max);
+  const out = [];
+  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rng() * pool.length) % pool.length, 1)[0]);
+  return out;
+}
+// result: { fighter, felled (foes beaten this run), time (s) }
+export function recordEndless(profile, r) {
+  const f = profile.fighters[r.fighter];
+  const e = profile.endless;
+  if (!f) return { profile, report: null };
+  const xpBefore = f.xp;
+  const unlockedBefore = new Set(unlockedVestments(profile, r.fighter).map(v => v.id));
+  const felled = Math.max(0, r.felled | 0);
+  const report = { endless: true, won: false, fighter: r.fighter, time: r.time, felled,
+    xpBefore, rankBefore: rankOf(xpBefore), bestReach: false, bestFighterReach: false, newVestments: [], newVows: [], firstWin: false, newDepth: null };
+  e.runs++;
+  // Deeper foes pay more: 50 for the first, +15 for each round after
+  let xp = 0;
+  for (let i = 0; i < felled; i++) xp += 50 + 15 * i;
+  if (felled > e.best) { report.bestReach = e.best > 0; e.best = felled; e.bestFighter = r.fighter; }
+  if (felled > (e.perFighter[r.fighter] || 0)) { report.bestFighterReach = !!e.perFighter[r.fighter]; e.perFighter[r.fighter] = felled; }
+  if (felled) f.wins++; else f.losses++;
+  f.xp += xp;
+  Object.assign(report, { xp, xpAfter: f.xp, rankAfter: rankOf(f.xp), best: e.best });
+  for (const v of unlockedVestments(profile, r.fighter)) if (!unlockedBefore.has(v.id)) report.newVestments.push(v);
+  report.next = e.best < ENDLESS_STARFALL
+    ? `Fell ${ENDLESS_STARFALL} foes in one descent to earn Starfall (best: ${e.best}).`
+    : `Beat your deepest descent: ${e.best} foes.`;
   return { profile, report };
 }
 
