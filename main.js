@@ -452,7 +452,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v2';
+const MODEL_CACHE = 'dark-rooms-models-v3';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1725,6 +1725,8 @@ const SPRINT = 1.32; // holding the dodge key (or B) after a roll runs this much
 let RUN = SPEED * SPRINT;
 // Feel: every player attack runs a little quicker than its clip, swings step in, chains flow
 const PLAYER_TEMPO = 1.12;
+// The fighter's effect colours where a kit has its own (the Anchorite's drowned aqua and brass)
+const FXC = cls.fxColors || [0xa040ff, 0xff3060, 0xe0c8ff, 0x200830];
 let counterT = 0;   // Knight: a perfect dodge readies an Oathbound counter for this long
 let flow = 0, flowT = 0; // Samurai: clean hits build Flow (faster swings); a hit taken breaks it
 let castCount = 0;  // Mage: every third bolt splits
@@ -1760,8 +1762,8 @@ function tryAttack(kind) {
     const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
     player.teleport([boss.pos.x + bx * 2.6, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.6]);
     aim.dir.set(-bx, 0, -bz);
-    emitGlitter(new THREE.Vector3(from.x, from.y + 1, from.z), [0xa040ff, 0xff3060, 0x200830], 24, 2.4);
-    emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [0xa040ff, 0xff3060], 24, 2.4);
+    emitGlitter(new THREE.Vector3(from.x, from.y + 1, from.z), [FXC[0], FXC[1], FXC[3]], 24, 2.4);
+    emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [FXC[0], FXC[1]], 24, 2.4);
     sfx(KIT.step || 'du_step', { vol: 0.9 });
   }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
@@ -1792,7 +1794,7 @@ function tryAttack(kind) {
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
-  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (cls.flow ? 1 + cls.flow.per * flow : 1);
+  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1);
   attack.dur /= spd;
   attack.hitAt /= spd;
   if (cfg.minDuration && attack.dur < cfg.minDuration) {
@@ -1840,7 +1842,7 @@ function tryAttack(kind) {
     attack.hitAt = L.time;
     attack.dur = L.time + L.recover;
     iframes = Math.max(iframes, L.time * 0.7); // up and over whatever he swings
-    emitGlitter(new THREE.Vector3(from.x, from.y + 0.3, from.z), [0xa040ff, 0xff3060, 0xe0c8ff], 16, 2.6);
+    emitGlitter(new THREE.Vector3(from.x, from.y + 0.3, from.z), [FXC[0], FXC[1], FXC[2]], 16, 2.6);
     sfx('jump', { vol: 0.7, rate: 0.8 });
   }
   if (cfg.lunge) {
@@ -2417,6 +2419,20 @@ function tryHeal() {
 let lastEvadeFx = -1;
 function hurtPlayer(rawDmg, from) {
   if (ended) return;
+  // Knight's Bulwark: the guard takes the blow, and the block readies his riposte
+  if (guardT > 0) {
+    const pp = player.position;
+    spawnSparks(new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), 16);
+    spells.hit('blade', new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), camera, { color: 0xd8e4ff });
+    sfx(KIT.hit, { vol: 0.9, rate: 0.7 });
+    staminaPool.spend?.(Math.min(staminaPool.value, 10));
+    if (cls.counter) counterT = cls.counter.window;
+    showBanner('Blocked');
+    hitstop = Math.max(hitstop, 0.05);
+    return false;
+  }
+  // Samurai's Iai Counter: struck in the stance, he turns the blow aside and cuts back at once
+  if (iaiT > 0) { iaiCounter(); return false; }
   if (deflectT > 0) {
     // Deflected: a blow from afar (a projectile, a wave) flies back into him; up close it is turned aside
     const far = Math.hypot(from.x - boss.pos.x, from.z - boss.pos.z) > 3;
@@ -3250,10 +3266,10 @@ function tryUlt() {
     }
     case 'riftborn': { // Riftblade
       buff.form = ULT.active;
-      setAura(0xa040ff, 34);
-      groundRing(here, 7, 0xa040ff, 0.7);
-      groundRing(here, 4.5, 0xff3060, 0.5);
-      beam(here, 1.4, 0xa040ff, 0.8);
+      setAura(FXC[0], 34);
+      groundRing(here, 7, FXC[0], 0.7);
+      groundRing(here, 4.5, FXC[1], 0.5);
+      beam(here, 1.4, FXC[0], 0.8);
       shakeAmt = Math.max(shakeAmt, 0.9);
       // The rift tearing open hurts anything close
       if (boss.alive && Math.hypot(boss.pos.x - here.x, boss.pos.z - here.z) < 7) {
@@ -3271,8 +3287,8 @@ function tryUlt() {
     case 'veil': { // Shade
       buff.veil = ULT.active;
       veilAnchor.set(p.x, p.y, p.z);
-      groundRing(here, 4, 0x3affc8, 0.7);
-      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x10302c, 0x3affc8, 0x0a0a14], 40, 2.5);
+      groundRing(here, 4, 0xffd070, 0.7);
+      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x3a0a14, 0xffd070, 0x0a0a14], 40, 2.5);
       break;
     }
     case 'frenzy': { // Werewolf
@@ -3322,12 +3338,32 @@ function updateUlt(dt) {
       if (formK > 0.05 && Math.random() < dt * 30) {
         const tip = new THREE.Vector3(0, cls.weaponH * 0.8, 0);
         swordPivot.localToWorld(tip);
-        emitGlitter(tip, [0xa040ff, 0xff3060, 0xffc0e0], 1, 0.8);
+        emitGlitter(tip, [FXC[0], FXC[1], FXC[2]], 1, 0.8);
       }
     }
     if (cls.weaponInUlt) swordPivot.visible = formK > 0.5 && !(cls.dodge.shadow && dodgeT > 0);
     setWeaponGlow(ULT.glow || 0xffffff, formK);
   }
+  // E abilities: the active window and the cooldown
+  abilityCd = Math.max(0, abilityCd - dt);
+  guardT = Math.max(0, guardT - dt);
+  iaiT = Math.max(0, iaiT - dt);
+  howlT = Math.max(0, howlT - dt);
+  if ((guardT > 0 || iaiT > 0) && Math.random() < dt * 30) {
+    const pp = player.position, a = Math.random() * Math.PI * 2;
+    emitGlitter(new THREE.Vector3(pp.x + Math.cos(a) * 0.8, pp.y + 0.5 + Math.random() * 1.2, pp.z + Math.sin(a) * 0.8), guardT > 0 ? [0xd8e4ff, 0x8ab0ff] : [0xff6a6a, 0xffd0d0], 1, 0.4);
+  }
+  if (howlT > 0 && Math.random() < dt * 18) {
+    const pp = player.position;
+    emitGlitter(new THREE.Vector3(pp.x, pp.y + 1 + Math.random(), pp.z), [0xff3030, 0xffb070], 1, 0.6);
+  }
+  for (const w of wells) {
+    w.t += dt;
+    const inside = Math.hypot(player.position.x - w.x, player.position.z - w.z) < w.r;
+    if (inside && hp > 0 && !ended) hp = Math.min(MAX_HP, hp + MAX_HP * w.rate * dt);
+    if ((w.pulse -= dt) <= 0) { w.pulse = 0.45; groundRing(new THREE.Vector3(w.x, 0, w.z), w.r, 0xffb8f4, 0.5); emitGlitter(new THREE.Vector3(w.x, 0.3, w.z), [0xffb8f4, 0xfff3a0, 0xa8ffe0], 6, 1.2); }
+  }
+  wells = wells.filter(w => w.t < w.life);
   // Shinobi deflect: a jade ward for a moment, then a cooldown
   if (cls.deflect) {
     deflectT = Math.max(0, deflectT - dt);
@@ -3340,7 +3376,7 @@ function updateUlt(dt) {
   // Mark: teal motes over the marked foe until it is spent or fades
   if (markT > 0) {
     markT = Math.max(0, markT - dt);
-    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0x3affc8, 0x9affe8], 1, 0.8);
+    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0xffd070, 0xfff0c0], 1, 0.8);
   }
   // Shadowstep: the Shade's dodge is a step through the dark; the body is gone while it lasts
   if (cls.dodge.shadow && heroModel) {
@@ -3349,7 +3385,7 @@ function updateUlt(dt) {
       heroModel.visible = !hide;
       swordPivot.visible = !hide;
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x14302c, 0x3affc8], hide ? 26 : 18, 2.2);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x3a0a14, 0xffd070], hide ? 26 : 18, 2.2);
     }
   }
   // Veil: the Shade fades to a wisp and trails dark smoke
@@ -3370,7 +3406,7 @@ function updateUlt(dt) {
     }
     if (buff.veil > 0 && Math.random() < dt * 14) {
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x1a3a36, 0x3affc8], 2, 0.6);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x5a1020, 0xffd070], 2, 0.6);
     }
   }
   if (auraLight) {
@@ -3395,6 +3431,8 @@ function resetUlt() {
   for (const k in buff) buff[k] = 0;
   markT = 0;
   deflectT = deflectCd = 0;
+  abilityCd = guardT = iaiT = howlT = 0;
+  wells = [];
   if (typeof formK !== 'undefined') formK = 0;
   if (cls.dodge?.shadow && heroModel) { heroModel.visible = true; swordPivot.visible = true; } // undo a cut-short shadowstep
   strikes.forEach(s => { fxDone(s.marker); if (s.rock) fxDone(s.rock); });
@@ -3407,6 +3445,7 @@ function resetUlt() {
 // Abilities with cooldowns (Deflect, the boulder charge): a small bar each under the ultimate
 const ABILITIES = [
   cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
+  cls.ability && { key: 'E', padKey: 'LB', name: cls.ability.name, left: () => abilityCd, max: cls.ability.cooldown, live: () => guardT > 0 || iaiT > 0 || howlT > 0 },
   cls.flow && { key: '', padKey: '', name: 'Flow', left: () => cls.flow.max - flow, max: cls.flow.max, live: () => flow >= cls.flow.max },
   cls.counter && { key: '', padKey: '', name: 'Riposte', left: () => counterT > 0 ? 0 : 1, max: 1, live: () => counterT > 0 },
   cls.heavy?.roll?.cooldown && { key: 'RMB', padKey: 'RT', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
@@ -3501,7 +3540,7 @@ function fightPress(code, repeat = false) {
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 0.2, player.position.z), 8);
   }
   if (introT > 0.8 && !e.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) introT = 0.8; // skip the intro
-  if (e.code === 'KeyE' && !e.repeat) tryDeflect();
+  if (e.code === 'KeyE' && !e.repeat) tryAbility();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
     lockedOn = !lockedOn && boss.alive;
   }
@@ -3564,7 +3603,7 @@ $('play-btn').onclick = () => {
     $('title').classList.add('hidden');
     const kp = (kb, gp) => `<i class="kb">${kb}</i><i class="gp">${gp}</i>`;
     $('howto-extra').innerHTML = [cls.doubleJump && `${kp('Space', 'A')} in the air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
-      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form`, cls.deflect && `${kp('E', 'LB')}: deflect, sending projectiles back`,
+      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form`, cls.deflect && `${kp('E', 'LB')}: deflect, sending projectiles back`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`,
       cls.dodge.strike && `${kp('Shift', 'B')}: swift strike, a dash that cuts through him`, ULT && `${kp('F', 'Y')} when charged: ${ULT.name}`]
       .filter(Boolean).map(t => `<div>${t}</div>`).join('');
     $('howto').classList.remove('hidden');
@@ -3635,7 +3674,7 @@ function beginFight() {
     const kp = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
     $('controls').innerHTML += [cls.doubleJump && `${kp('Space', 'A')} in air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
       cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form (faster, rams the boss)<br>${kp('RMB', 'RT')}: boulder charge (4 s cooldown)`,
-      cls.deflect && `${kp('E', 'LB')}: deflect (projectiles fly back)`, cls.dodge.strike && `${kp('Shift', 'B')}: swift strike (cuts through)`,
+      cls.deflect && `${kp('E', 'LB')}: deflect (projectiles fly back)`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`, cls.dodge.strike && `${kp('Shift', 'B')}: swift strike (cuts through)`,
       ULT && `${kp('F', 'Y')}: ultimate (${ULT.name})`].filter(Boolean).map(t => '<br>' + t).join('');
   }
   $('controls').dataset.extra = '1';
@@ -3688,7 +3727,7 @@ function updatePlayer(dt) {
     emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.6, pp.y + 0.6 + Math.random() * 1.2, pp.z + (Math.random() - 0.5) * 0.6), [0xd8e4ff, 0x8ab0ff], 1, 0.4);
   }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
-  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill);
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1);
   if (chilled !== SPEED) {
     SPEED = chilled;
     RUN = SPEED * SPRINT;
@@ -3771,7 +3810,7 @@ function updatePlayer(dt) {
       const e = p < 1 ? p * (2 - p) * 0.35 + p * 0.65 : 1; // eases a touch at take-off, hammers down at the end
       const h = a.leap.height * 4 * p * (1 - p);
       if (!a.landed) player.teleport([THREE.MathUtils.lerp(a.leapFrom.x, a.leapTo.x, e), a.leapFrom.y + h, THREE.MathUtils.lerp(a.leapFrom.z, a.leapTo.z, e)]);
-      if (p > 0.3 && p < 1 && Math.random() < dt * 40) emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [0xa040ff, 0xe0c8ff], 1, 0.4);
+      if (p > 0.3 && p < 1 && Math.random() < dt * 40) emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [FXC[0], FXC[2]], 1, 0.4);
     }
     if (a.lungeDir) {
       const LT = a.lungeTime || 0.28;
@@ -4231,6 +4270,130 @@ function setWeaponGlow(color, k) {
     m.emissiveIntensity = bi + k * 1.6;
   }
 }
+// ---------- E abilities: one per fighter (cls.ability), on a cooldown ----------
+let abilityCd = 0, guardT = 0, iaiT = 0, howlT = 0, wells = [];
+function moveInputDir() {
+  const f = new THREE.Vector3();
+  camera.getWorldDirection(f);
+  f.y = 0; f.normalize();
+  const r = new THREE.Vector3(-f.z, 0, f.x), dir = new THREE.Vector3();
+  if (keys.KeyW || keys.ArrowUp) dir.add(f);
+  if (keys.KeyS || keys.ArrowDown) dir.sub(f);
+  if (keys.KeyD || keys.ArrowRight) dir.add(r);
+  if (keys.KeyA || keys.ArrowLeft) dir.sub(r);
+  if (dir.lengthSq() < 0.01) dir.addScaledVector(f, -padMove.y).addScaledVector(r, padMove.x);
+  return dir.lengthSq() < 0.01 ? f : dir.normalize();
+}
+function tryAbility() {
+  if (cls.deflect) return tryDeflect();
+  const ab = cls.ability;
+  if (!ab || !running || ended || !player.active || hurtT > 0 || abilityCd > 0 || dodgeT > 0 || healT > 0 || attack) return false;
+  if (introT > 0.8) introT = 0.8;
+  const pp = player.position.clone();
+  const bossD = boss.alive ? Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) : Infinity;
+  const at = (x, y, z) => new THREE.Vector3(x, y, z);
+  if (ab.type === 'bulwark') {
+    guardT = ab.time;
+    playAction(resolveClip('Sword_Block') ? 'Sword_Block' : 'Idle', 1, ab.time);
+    sfx('dodge', { vol: 0.5, rate: 0.8 });
+  } else if (ab.type === 'iai') {
+    iaiT = ab.time;
+    playAction(resolveClip('Sword_Block') ? 'Sword_Block' : 'Idle', 1, ab.time);
+    sfx('dodge', { vol: 0.5, rate: 1.3 });
+  } else if (ab.type === 'blink') {
+    const dir = moveInputDir(), to = pp.clone().addScaledVector(dir, ab.dist);
+    const r = Math.hypot(to.x, to.z);
+    if (r > 28.5) to.multiplyScalar(28.5 / r);
+    emitGlitter(at(pp.x, pp.y + 1, pp.z), [0x7fb8ff, 0xa070ff, 0xffffff], 22, 2.4);
+    player.teleport([to.x, Math.max(0.2, pp.y), to.z]);
+    iframes = Math.max(iframes, 0.25);
+    emitGlitter(at(to.x, to.y + 1, to.z), [0x7fb8ff, 0xa070ff, 0xffffff], 22, 2.4);
+    groundRing(at(to.x, 0, to.z), 1.6, 0x7fb8ff, 0.35);
+    sfx(KIT.light, { vol: 0.6, rate: 1.4 });
+  } else if (ab.type === 'burst') {
+    const live = minions.filter(m => !m.dying);
+    if (!live.length) { showBanner('No Thralls to Burst'); return false; }
+    for (const m of live) {
+      groundRing(at(m.pos.x, 0, m.pos.z), ab.radius, 0x5fffd0, 0.45);
+      spells.hit('magic', at(m.pos.x, 0.8, m.pos.z), camera, { color: 0x5fffd0, heavy: true });
+      boss.hitMinionAt?.(m.pos, ab.radius, ab.dmg);
+      if (boss.alive && Math.hypot(boss.pos.x - m.pos.x, boss.pos.z - m.pos.z) < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.2, boss.pos.z), false);
+      hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal);
+      killMinion(m);
+    }
+    shakeAmt = Math.max(shakeAmt, 0.6);
+    sfx('necro_heavy', { vol: 1, rate: 1.2 });
+    showBanner('Corpse Burst');
+  } else if (ab.type === 'tremor') {
+    playAction('Punch_Cross', 1, 0.6);
+    groundRing(at(pp.x, 0, pp.z), ab.radius, 0xd8b070, 0.5);
+    groundRing(at(pp.x, 0, pp.z), ab.radius * 0.6, 0xffffff, 0.3);
+    spells.hit('fist', at(pp.x, 0.4, pp.z), camera, { heavy: true });
+    shakeAmt = Math.max(shakeAmt, 0.9);
+    hitstop = Math.max(hitstop, 0.06);
+    boss.hitMinionAt?.(pp, ab.radius, ab.dmg);
+    if (bossD < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1, boss.pos.z), false);
+    sfx(KIT.hit, { vol: 1, rate: 0.6 });
+  } else if (ab.type === 'well') {
+    wells.push({ x: pp.x, z: pp.z, r: ab.radius, rate: ab.rate, life: ab.time, t: 0, pulse: 0 });
+    sfx(KIT.light, { vol: 0.6, rate: 0.8 });
+    showBanner('Moonwell');
+  } else if (ab.type === 'strings') {
+    if (!boss.alive || bossD > ab.range) { showBanner('Too Far'); return false; }
+    const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
+    emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [0xffd070, 0xc81a3a, 0xffffff], 20, 2);
+    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 2.5 + Math.sin(k / 10 * Math.PI), THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [0xffd070], 1, 0.2);
+    player.teleport([boss.pos.x + bx * 2.4, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.4]);
+    faceAttack(new THREE.Vector3(-bx, 0, -bz));
+    iframes = Math.max(iframes, 0.3);
+    markBoss(ab.mark);
+    emitGlitter(at(player.position.x, player.position.y + 1.2, player.position.z), [0xffd070, 0xc81a3a], 20, 2);
+    sfx('dodge', { vol: 0.8, rate: 1.5 });
+  } else if (ab.type === 'undertow') {
+    const dir = attackDirection().dir;
+    const to = boss.alive ? new THREE.Vector3(boss.pos.x - pp.x, 0, boss.pos.z - pp.z) : null;
+    const hit = to && bossD < ab.range && (lockedOn || to.clone().normalize().dot(dir) > 0.93);
+    const end = hit ? at(boss.pos.x, 1.2, boss.pos.z) : pp.clone().addScaledVector(dir, ab.range).setY(1.2);
+    for (let k = 1; k <= 16; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, end.x, k / 16), 1.2, THREE.MathUtils.lerp(pp.z, end.z, k / 16)), [0x40e0d0, 0xc8a060, 0xffffff], 1, 0.3);
+    sfx(KIT.light, { vol: 0.8, rate: 0.7 });
+    if (!hit) { abilityCd = 2; return true; } // a miss: the chain comes back quickly
+    to.normalize();
+    pullFrom.copy(player.position);
+    pullTo.set(boss.pos.x - to.x * 2.2, 0, boss.pos.z - to.z * 2.2);
+    pullT = 0.25;
+    iframes = Math.max(iframes, 0.3);
+    faceAttack(to);
+    applyBossDamage(ab.dmg, ab.poise, 'heavy', end, false);
+    spells.hit('magic', end, camera, { color: 0x40e0d0, heavy: true });
+  } else if (ab.type === 'howl') {
+    howlT = ab.time;
+    playAction(resolveClip('Idle_Rail_Call') ? 'Idle_Rail_Call' : 'Idle', 1, 0.6);
+    groundRing(at(pp.x, 0, pp.z), 3, 0xff3030, 0.5);
+    sfx(KIT.ult || 'hurt', { vol: 0.6, rate: 1.2 });
+    showBanner('Savage Howl');
+  } else return false;
+  abilityCd = ab.cooldown;
+  return true;
+}
+// Iai Counter: the stance answers a blow with a cut (dashing in if he is near)
+function iaiCounter() {
+  const ab = cls.ability;
+  iaiT = 0;
+  iframes = Math.max(iframes, 0.45);
+  hitstop = Math.max(hitstop, 0.1);
+  showBanner('Iai Counter');
+  sfx('crit', { vol: 1 });
+  if (!boss.alive) return;
+  const pp = player.position, d = Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z);
+  if (d > ab.reach) return;
+  const to = new THREE.Vector3(boss.pos.x - pp.x, 0, boss.pos.z - pp.z).normalize();
+  emitGlitter(new THREE.Vector3(pp.x, pp.y + 1, pp.z), [0xff6a6a, 0xffffff], 18, 2.4);
+  player.teleport([boss.pos.x - to.x * 1.9, Math.max(0.2, pp.y), boss.pos.z - to.z * 1.9]);
+  faceAttack(to);
+  playAction('Sword_Dash', 1, 0.5);
+  spells.hit('blade', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.3, boss.pos.z), camera, { color: 0xff6a6a, heavy: true });
+  applyBossDamage(ab.dmg, ab.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.3, boss.pos.z), true);
+}
 function tryDeflect() {
   if (!cls.deflect || !running || ended || !player.active || hurtT > 0 || deflectCd > 0 || dodgeT > 0 || healT > 0 || attack) return false;
   deflectT = cls.deflect.time;
@@ -4243,7 +4406,7 @@ function tryDeflect() {
 let markT = 0;
 function markBoss(t) {
   if (markT <= 0) {
-    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0x3affc8, 0.5);
+    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0xffd070, 0.5);
     sfx('crit', { at: boss.pos, vol: 0.4, rate: 1.4 });
   }
   markT = t;
@@ -4254,10 +4417,10 @@ function riftLand(a) {
   player.teleport([a.leapTo.x, a.leapFrom.y, a.leapTo.z]);
   shakeAmt = Math.max(shakeAmt, 0.9);
   hitstop = Math.max(hitstop, 0.07);
-  groundRing(new THREE.Vector3(p.x, 0, p.z), R, 0xb050ff, 0.5);
+  groundRing(new THREE.Vector3(p.x, 0, p.z), R, FXC[0], 0.5);
   groundRing(new THREE.Vector3(p.x, 0, p.z), R * 0.55, 0xffffff, 0.3);
-  spells.hit('magic', new THREE.Vector3(p.x, 0.6, p.z), camera, { color: 0xb050ff, heavy: true });
-  emitGlitter(new THREE.Vector3(p.x, 0.3, p.z), [0xa040ff, 0xff3060, 0xe0c8ff, 0x200830], 40, 4.5);
+  spells.hit('magic', new THREE.Vector3(p.x, 0.6, p.z), camera, { color: FXC[0], heavy: true });
+  emitGlitter(new THREE.Vector3(p.x, 0.3, p.z), [FXC[0], FXC[1], FXC[2], FXC[3]], 40, 4.5);
   sfx(KIT.hit, { vol: 1, rate: 0.7, reverb: 0.4 });
   boss.hitMinionAt?.(p, R, a.dmg);
   if (!boss.alive) return;
@@ -4685,6 +4848,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
+  get sword() { return swordPivot; }, tryAbility, get abilityCd() { return abilityCd; },
   vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };

@@ -26,6 +26,7 @@ export const CLASSES = {
       heavy: { cost: 28, dmg: 82, poise: 42, range: 3.3, clips: ['Sword_Attack'] },
       // Ultimate (F): three pillars of holy moonfire crash down on the boss while a sacred aegis shields him
       ult: { type: 'judgment', name: 'Oath of Judgment', active: 6, desc: 'Three pillars of moonfire smite the foe; a holy aegis halves damage taken.', clip: 'Sword_Attack' },
+      ability: { type: 'bulwark', name: 'Bulwark', time: 1.0, cooldown: 6 }, // E: raise the guard; a block readies the riposte
       bars: { vigor: 3, might: 3, agility: 3 },
     },
     samurai: {
@@ -43,6 +44,7 @@ export const CLASSES = {
       heavy: { cost: 28, dmg: 68, poise: 34, range: 3.4, clips: ['Sword_Dash', 'Sword_Attack'], lunge: 16 },
       // Ultimate (F): time stops, he blinks around the boss carving seven cuts, then reappears behind him
       ult: { type: 'cuts', name: 'Thousand Petal Cut', active: 2.1, desc: 'Time halts as he blinks around the foe for seven lightning cuts.', clip: 'Sword_Dash' },
+      ability: { type: 'iai', name: 'Iai Counter', time: 0.9, cooldown: 8, dmg: 62, poise: 38, reach: 8 }, // E: struck in the stance, he cuts back
       bars: { vigor: 2, might: 3, agility: 5 },
     },
     mage: {
@@ -59,6 +61,7 @@ export const CLASSES = {
       heavy: { cost: 36, dmg: 70, poise: 30, range: 0, clips: ['OverhandThrow'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1, look: 'void' } },
       // Ultimate (F): pulls dying stars from the sky in a meteor storm around the boss
       ult: { type: 'starfall', name: 'Starfall', active: 3.5, desc: 'Calls a storm of dying stars down upon the foe.', clip: 'Spell_Simple_Enter' },
+      ability: { type: 'blink', name: 'Blink', dist: 7, cooldown: 4.5 }, // E: teleport the way you are moving
       bars: { vigor: 2, might: 3, agility: 3 },
     },
     necromancer: {
@@ -78,6 +81,7 @@ export const CLASSES = {
         summon: { model: 'assets/models/class-skeleton.glb', count: 2, max: 3, life: 12, dmg: 8, poise: 4, toughness: 3, rate: 1.3, speed: 6.5, height: 1.25, heal: 0.6 } },
       // Ultimate (F): the grave opens - a full legion of thralls rises and a soul-drain tears life from the boss
       ult: { type: 'legion', name: 'Legion of the Grave', active: 8, desc: 'Raises five spectral thralls for 8s and siphons the foe\'s soul to heal you.', clip: 'Spell_Simple_Enter' },
+      ability: { type: 'burst', name: 'Corpse Burst', cooldown: 7, radius: 3.4, dmg: 30, poise: 14, heal: 0.04 }, // E: detonate the thralls
       bars: { vigor: 2, might: 3, agility: 3 },
     },
     golem: {
@@ -100,6 +104,7 @@ export const CLASSES = {
       heavy: { cost: 42, dmg: 62, poise: 30, range: 0, clips: [], roll: { speed: 16, time: 0.8, tuck: 0.25, unroll: 0.55, cooldown: 4, steer: 1.5 } },
       // Ultimate (F): slams the earth three times sending out quakes; runes harden his stone skin
       ult: { type: 'quake', name: 'Earthshatter', active: 6, desc: 'Three seismic slams crack the arena; runes harden his skin for 6s.', clip: 'Punch_Cross' },
+      ability: { type: 'tremor', name: 'Tremor', cooldown: 8, radius: 5, dmg: 30, poise: 48 }, // E: a stomp that rocks him
       bars: { vigor: 5, might: 3, agility: 1 },
     },
     fairy: {
@@ -118,14 +123,15 @@ export const CLASSES = {
       heavy: { cost: 38, dmg: 58, poise: 28, range: 0, clips: ['OverhandThrow'], projectile: { speed: 15, size: 0.42, color: 0xff8af0, homing: 2.4, count: 1, dust: [0xff8af0, 0xfff3a0, 0xa8ffe0], bloom: { radius: 3.5, heal: 0.06 } } },
       // Ultimate (F): sings a lullaby - the foe slumbers while a rain of falling fairy-stars pelts him
       ult: { type: 'lullaby', name: 'Faerie Lullaby', active: 4, desc: 'Puts the foe to sleep for 4s, heals 30%, and rains glittering fairy-stars on him. Hits on a sleeper deal +25%.', clip: 'Spell_Simple_Enter' },
+      ability: { type: 'well', name: 'Moonwell', cooldown: 16, radius: 3, rate: 0.03, time: 5 }, // E: a circle that heals 3%/s
       bars: { vigor: 1, might: 3, agility: 5 },
     },
     shade: {
-      name: 'Shade',
-      desc: 'A hooded knife from the undercroft. Quick reverse-grip stabs up close, a fan of thrown knives at range, and a dodge that steps through the dark.',
-      trait: 'Marked for Death: a knife that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
-      story: 'Raised in the drowned undercroft beneath the Cloister, the Shade was taught that a name is the only thing worth stealing. Four names hang over the Dark Rooms. The Shade has come for all of them.',
-      model: 'assets/models/ps2_shade_rigged.glb',
+      name: 'Marionette',
+      desc: 'A porcelain puppet that cut its own strings and kept the knives. Quick needle-stabs up close, a fan of thrown needles at range, and a dodge that drops it limp through the dark.',
+      trait: 'Marked for Death: a needle that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
+      story: 'Carved for a puppet theatre in the drowned undercroft, she watched four tyrants applaud from the royal box every night. One night the strings went slack in the puppeteer\'s hands, and she kept dancing. She has four names to cut now.',
+      model: 'assets/models/ps2_marionette_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // jumps, hit reactions, drinking and death from the shared set
       // Her own fighting clips, made on her own rig: a crouched knife stance, a lunging stab, a close reverse cut,
       // an overhand throw and a forward-leaning sprint (trimmed so the contact falls where the game deals damage)
@@ -137,26 +143,27 @@ export const CLASSES = {
         },
       },
       // A short dark blade: the knight's sword prop, cut down to dagger length and tinted
-      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0x9ad8cc,
+      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0xffd070,
       height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
       // Shadowstep: the body vanishes for the dodge and reappears in a puff of dark
       dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14, shadow: true },
       light: { cost: 8, dmg: 15, poise: 5, range: 2.5, clips: ['Shade_Stab', 'Shade_Cut'] },
       // Heavy: three knives in a tight fan; each that lands renews the mark
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
-        projectile: { speed: 36, size: 0.5, color: 0x9affe8, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
+        projectile: { speed: 36, size: 0.5, color: 0xffd070, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
       // Ultimate (F): vanish. The foe keeps fighting the place you disappeared from
-      ult: { type: 'veil', name: 'Veil of Night', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
+      ult: { type: 'veil', name: 'Cut the Strings', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
+      ability: { type: 'strings', name: 'Pull the Strings', cooldown: 8, range: 16, mark: 5 }, // E: yanked behind him, and he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
-    riftblade: {
-      name: 'Riftblade',
-      desc: 'She fell through a crack in the world and came back half crystal. A greatsword swung fast and wide, and a leap that brings it down like a meteor.',
-      trait: 'Rift Leap: the heavy is a high leap that crashes down in an overhead slam, hitting all around where she lands. Airborne, blows pass under her.',
-      story: 'She fell through a crack in the world as a child and spent seven years in the place between. She came back with the blade, and the rift came back in her: her left arm is crystal now, and the dark between the stars shows through.',
-      model: 'assets/models/ps2_riftblade_v2_rigged.glb',
+    riftblade: { // the Anchorite (key kept for saves)
+      name: 'Anchorite',
+      desc: 'A drowned knight in a brass diving helm, swinging a ship\'s anchor forged into a greatsword. Wide, fast sweeps; a leap that drops on the foe like an anchor; a chain that hauls him in.',
+      trait: 'Anchor Drop: the heavy is a high leap that crashes down, hitting all around where he lands; blows pass under him in the air. Undertow (E) hauls him to the foe on the anchor chain.',
+      story: 'He took a vow of silence and had himself sealed in the bell of the drowned cloister to pray. The tide came up through the floor, and he kept praying. Something down there answered. Now the porthole of his helm glows like the deep.',
+      model: 'assets/models/ps2_anchorite_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
-      // Her own clips, made on her own rig (trimmed so each strike falls where the game deals damage)
+      // Greatsword clips made on a Meshy biped rig (same skeleton as his), trimmed to their strikes
       extraAnims: {
         src: 'assets/models/ps2_riftblade_v2_moves.glb',
         map: {
@@ -166,29 +173,31 @@ export const CLASSES = {
         },
         flatHips: ['Rift_Leap'], // the leap's height comes from the game's arc, not the clip
       },
-      // Her own greatsword: dark steel split by a glowing rift crack, crystal guard (Meshy)
-      weapon: 'assets/models/ps2_rift_greatsword.glb', weaponH: 1.7, grip: 0.3,
-      height: 1.75, hp: 112, stamina: 115, speed: 7.6, armor: 0.1, atkSpeed: 1.15, // EHP 124
-      dodge: { speed: 11.5, time: 0.44, iframes: 0.24, cost: 17 },
-      // A fast two-swing chain into a two-handed smash finisher whose blade lands late
-      light: { cost: 14, dmg: 30, poise: 12, range: 3.6, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_SwingA: 0.42, Rift_SwingB: 0.42, Rift_Smash: 0.76 } },
-      // Heavy: the Rift Leap. Up and over, then down in an overhead slam that hits all around the landing
-      heavy: { cost: 30, dmg: 84, poise: 48, range: 0, clips: ['Rift_Leap'],
-        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.4 } },
-      // Ultimate (F): Riftborn. 7 s: the greatsword grows and burns, swings throw rift waves, the heavy steps
-      // through the rift to cleave him from behind, and she takes a quarter less damage
-      ult: { type: 'riftborn', name: 'Riftborn', active: 7, dr: 0.25, glow: 0xa040ff, clip: 'Rift_Smash',
-        desc: 'Tear open the rift: a burst around you, then 7s with a burning greatsword. Swings hurl rift waves; the heavy steps through the rift behind the foe; you take 25% less damage.',
+      // The anchor greatsword (Meshy): barnacled iron, anchor-fluke tip, rope grip, ring pommel
+      weapon: 'assets/models/ps2_anchor_greatsword.glb', weaponH: 1.8, grip: 0.36,
+      fxColors: [0x40e0d0, 0xc8a060, 0xd8fff8, 0x06202a], // drowned aqua, brass, sea-foam, the deep
+      height: 2.0, hp: 125, stamina: 115, speed: 7.2, armor: 0.12, atkSpeed: 1.05, // EHP 142, hulking but not slow
+      dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 18 },
+      // A fast two-sweep chain into a two-handed smash finisher whose blade lands late
+      light: { cost: 15, dmg: 32, poise: 13, range: 3.8, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_SwingA: 0.42, Rift_SwingB: 0.42, Rift_Smash: 0.76 } },
+      // Heavy: the Anchor Drop. Up and over, then down in an overhead slam that hits all around the landing
+      heavy: { cost: 30, dmg: 86, poise: 50, range: 0, clips: ['Rift_Leap'],
+        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.6 } },
+      ability: { type: 'undertow', name: 'Undertow', cooldown: 7, range: 15, dmg: 24, poise: 18 }, // E: hurl the anchor chain and haul yourself in
+      // Ultimate (F): Leviathan's Wake. 7 s: the anchor swells and glows, sweeps throw breakers of seawater,
+      // the heavy pulls him through the deep to cleave the foe from behind, and he takes a quarter less damage
+      ult: { type: 'riftborn', name: 'Leviathan\'s Wake', active: 7, dr: 0.25, glow: 0x40e0d0, clip: 'Rift_Smash',
+        desc: 'Call the deep: a crashing wave around you, then 7s with a glowing anchor. Sweeps hurl breakers; the heavy pulls you through the deep behind the foe; you take 25% less damage.',
         attacks: {
-          light: { wave: { speed: 26, size: 1.1, color: 0xb050ff, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
+          light: { wave: { speed: 26, size: 1.2, color: 0x40e0d0, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
           heavy: { leap: null, blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.0, clips: ['Rift_Smash'] },
         } },
-      bars: { vigor: 4, might: 5, agility: 3 },
+      bars: { vigor: 4, might: 5, agility: 2 },
     },
     shinobi: {
       name: 'Shinobi',
-      desc: 'A fox-masked spirit ninja who fights in the air: shuriken at range, an uppercut that launches him, a dash that cuts straight through the foe, and a ward that sends spells back.',
-      trait: 'Ninja: double jump, an air dash, a launching Rising Fang, and Deflect (E) to return projectiles to their sender.',
+      desc: 'A fox-masked spirit ninja. Shuriken at range, a dash that cuts straight through the foe, and a ward that sends his spells back.',
+      trait: 'Ninja: double jump, an air dash, and Deflect (E) to return projectiles to their sender.',
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
@@ -203,8 +212,8 @@ export const CLASSES = {
       deflect: { time: 1.1, cooldown: 7 },
       light: { cost: 10, dmg: 9, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'],
         projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
-      // Rising Fang: a spirit-blade uppercut that launches him into the air, ready for an air dash
-      heavy: { cost: 22, dmg: 34, poise: 16, range: 3.3, clips: ['Sword_Regular_C'], lunge: 5, lungeTime: 0.18, hop: 9.5, fx: 'jade', minDuration: 0.6 },
+      heavy: { cost: 20, dmg: 11, poise: 5, range: 0, clips: ['OverhandThrow'],
+        projectile: { speed: 36, size: 0.36, color: 0x5affb0, homing: 0.3, count: 3, spread: 0.2, look: 'shuriken' } },
       // Ultimate (F): Spirit Blade. 6 s with the katana drawn: wide heavy slashes, and Swift Strike costs nothing
       ult: { type: 'spiritblade', name: 'Spirit Blade', active: 6, glow: 0x3affa0, clip: 'Sword_Regular_C',
         desc: 'Draw the spirit katana for 6s: your attacks become wide jade slashes and Swift Strike is free and hits harder.',
@@ -240,6 +249,7 @@ export const CLASSES = {
       // it plays the werewolf's clips on the same playheads, plus its own transformation roar (main.js)
       ult: { type: 'frenzy', name: 'Blood Moon Frenzy', active: 6, desc: 'A howl summons the blood moon and he becomes the beast: 6s of +30% damage, 25% total lifesteal and half stamina costs.', clip: 'Idle_Rail_Call',
         form: { model: 'assets/models/ps2_blood_moon_werewolf_rigged.glb', height: 2.9 } },
+      ability: { type: 'howl', name: 'Savage Howl', cooldown: 14, time: 4 }, // E: 4 s of +25% speed and attack speed
       bars: { vigor: 3, might: 3, agility: 4 },
     },
   };

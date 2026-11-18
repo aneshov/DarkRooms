@@ -201,7 +201,7 @@ export function createSpells(scene) {
       case 'star': return { colors: [color, 0xffffff, 0xfff3a0], n: 1, spd: 0.6 };
       case 'bloom': return { colors: [color, 0xfff3a0, 0xa8ffe0], n: 3, spd: 0.8 };
       case 'shuriken': return { colors: [color, 0xd0ffe8], n: 1, spd: 0.3 };
-      case 'rift': return { colors: [color, 0xff3060, 0x200830], n: 4, spd: 1.2 };
+      case 'rift': return { colors: [color, 0xffffff, 0x101828], n: 4, spd: 1.2 };
       default: return null;
     }
   }
