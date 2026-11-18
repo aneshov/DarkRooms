@@ -8,13 +8,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   glade   - Vesperine's cursed forest clearing
 //   frost   - Ymir's frozen glacier caldera
 //   cloister - Caelum's flooded moonlit cloister under an eclipse
+//   cairns  - Vorhal's moonlit graveyard field
 const ARENA_RADIUS = 30;
 const TAU = Math.PI * 2;
 
-export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister' };
+export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns' };
 
 export function buildArena(scene, world, renderer, key = 'hub', sky = null) {
-  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister }[key] || buildHub;
+  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns }[key] || buildHub;
   const kit = makeKit(scene, world);
   const arena = build(kit, renderer);
   kit.setSky(sky);
@@ -328,6 +329,7 @@ function buildHub(kit, renderer) {
     witch: { torch: 0x5cff9a, flame: 0xa8ffc8, fog: 0x173029, ember: 0xb8ffd8 },
     frost: { torch: 0x7ad8ff, flame: 0xe0f6ff, fog: 0x1e3050, ember: 0xffffff },
     duelist: { torch: 0x9a8aff, flame: 0xe4e0ff, fog: 0x1c1838, ember: 0xd8d0ff },
+    shepherd: { torch: 0x7aff5a, flame: 0xd8ffc8, fog: 0x14241a, ember: 0xb8ff9a },
     gauntlet: { torch: 0xdfe6ff, flame: 0xffffff, fog: 0x14141f, ember: 0xf4f6ff },
   };
   const cur = { torch: new THREE.Color(), flame: new THREE.Color(), fog: new THREE.Color(), ember: new THREE.Color() };
@@ -1663,6 +1665,183 @@ function buildCloister(kit, renderer) {
       scene.fog.density = 0.011 + rage * 0.008;
     }
     if (scene) scene.backgroundIntensity = 0.8 * (1 - rage * 0.45);
+  }
+  return { update };
+}
+
+// ---------- The Field of Cairns: Vorhal's arena ----------
+// A moonlit graveyard: mossy earth, crooked headstones and crosses, burial mounds, a ram-skull sigil in the middle,
+// mausoleum crypts at the edge (cover), a rusted iron fence, dead trees, and his great grave-bell on a gallows.
+// Green ground mist and will-o'-wisps drift through it. Phase 2: the graves and sigil flare, the fog closes in.
+function buildCairns(kit, renderer) {
+  const rand = mulberry(4242);
+  kit.atmosphere({ fog: 0x1a2620, density: 0.013, sky: 0.85, env: 0.75, bg: 0x10181a });
+  kit.add(new THREE.HemisphereLight(0xa8b8ff, 0x1a2418, 1.1));
+  moonLight(kit, 0xd8e4ff, 2.4, [-12, 36, 24]);
+
+  // ---- Mossy earth
+  const earthTex = canvasTex(64, (g, size) => {
+    g.fillStyle = '#2c3a26';
+    g.fillRect(0, 0, size, size);
+    blotches(g, size, mulberry(9), ['#24301f', '#3a4a2c', '#33301f', '#41503a', '#2a2a1c'], 140, 2, 7);
+  }, [16, 16]);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 72), new THREE.MeshStandardMaterial({ map: earthTex, color: 0x9aa890, roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  kit.solid(floor);
+  boundary(kit);
+
+  // ---- The sigil: a ram skull in a ring of grave-marks
+  const sigilTex = canvasTex(256, (g, size) => {
+    const c = size / 2;
+    g.clearRect(0, 0, size, size);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
+    for (const r of [122, 110]) { g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke(); }
+    for (let i = 0; i < 24; i++) { // little crosses between the rings
+      const a = (i / 24) * TAU, x = c + Math.cos(a) * 116, y = c + Math.sin(a) * 116;
+      g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.moveTo(x, y - 5); g.lineTo(x, y + 5); g.stroke();
+    }
+    // ram skull: a long face, eye sockets, and two curling horns
+    g.beginPath(); g.ellipse(c, c + 6, 26, 40, 0, 0, TAU); g.stroke();
+    g.beginPath(); g.arc(c - 11, c - 6, 7, 0, TAU); g.stroke();
+    g.beginPath(); g.arc(c + 11, c - 6, 7, 0, TAU); g.stroke();
+    for (const sd of [-1, 1]) {
+      g.beginPath();
+      for (let t = 0; t <= 1.0001; t += 0.05) {
+        const a = sd > 0 ? -Math.PI / 2 + t * 4.2 : Math.PI * 1.5 - t * 4.2, r = 46 - t * 26;
+        const x = c + sd * 30 + Math.cos(a) * r * 0.9, y = c - 22 + Math.sin(a) * r * 0.9;
+        t ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+  });
+  sigilTex.wrapS = sigilTex.wrapT = THREE.ClampToEdgeWrapping;
+  const sigilMat = new THREE.MeshBasicMaterial(additive(0x8aff6a, 0.24, { map: sigilTex }));
+  const sigil = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), sigilMat);
+  sigil.rotation.x = -Math.PI / 2;
+  sigil.position.y = 0.03;
+  kit.add(sigil);
+
+  // ---- Headstones, crosses and burial mounds, thicker toward the edge
+  const stoneMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [1, 1]), color: 0x8a948a, roughness: 0.95 });
+  const headGeo = mergeGeometries([
+    new THREE.BoxGeometry(0.75, 1.0, 0.16).translate(0, 0.5, 0).toNonIndexed(),
+    new THREE.CylinderGeometry(0.375, 0.375, 0.16, 10, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 1.0, 0).toNonIndexed(),
+  ]);
+  headGeo.computeVertexNormals();
+  const crossGeo = mergeGeometries([
+    new THREE.BoxGeometry(0.16, 1.4, 0.14).translate(0, 0.7, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.7, 0.14, 0.14).translate(0, 1.05, 0).toNonIndexed(),
+  ]);
+  const clearOfCentre = (a, r) => r < 10 || (Math.abs(Math.sin(a)) < 0.25 && Math.cos(a) * r > 0 && r < 16); // keep the spawn lane open
+  const stones = ringPoints(rand, 70, 10, 29, clearOfCentre).map(p => ({ x: p.x, z: p.z, s: 0.8 + rand() * 0.6, ry: rand() * TAU, rx: (rand() - 0.5) * 0.35, rz: (rand() - 0.5) * 0.3 }));
+  scatter(kit, headGeo, stoneMat, stones.slice(0, 48));
+  scatter(kit, crossGeo, stoneMat, stones.slice(48));
+  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x3a3424, roughness: 1 });
+  const moundGeo = new THREE.SphereGeometry(1, 10, 6, 0, TAU, 0, Math.PI / 2);
+  scatter(kit, moundGeo, dirtMat, ringPoints(rand, 40, 11, 28, clearOfCentre).map(p => ({ x: p.x, z: p.z, s: 1, sy: 0.32, ry: rand() * TAU, rx: 0, rz: 0, sx: 0 })).map(o => ({ ...o, s: 0.9 + rand() * 0.4 })));
+
+  // ---- Mausoleum crypts at the edge: cover, like the hub's pillars
+  const cryptGeo = mergeGeometries([
+    new THREE.BoxGeometry(3, 3.6, 3).translate(0, 1.8, 0).toNonIndexed(),
+    new THREE.ConeGeometry(2.4, 1.6, 4).rotateY(Math.PI / 4).translate(0, 4.4, 0).toNonIndexed(),
+    new THREE.BoxGeometry(1.2, 2.2, 0.3).translate(0, 1.1, 1.55).toNonIndexed(),
+  ]);
+  cryptGeo.computeVertexNormals();
+  const crypts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + 0.5;
+    const x = Math.cos(a) * 26.8, z = Math.sin(a) * 26.8;
+    crypts.push({ x, z, s: 0.95 + rand() * 0.15, ry: -a - Math.PI / 2 });
+    trunkCollider(kit, x, z, 2.1, 6);
+  }
+  scatter(kit, cryptGeo, stoneMat, crypts);
+  // Green light seeping from the crypt doors
+  const doorGlow = new THREE.MeshBasicMaterial(additive(0x6aff4a, 0.35));
+  scatter(kit, new THREE.PlaneGeometry(1.0, 2.0), doorGlow, crypts.map(c => {
+    const a = -c.ry - Math.PI / 2;
+    return { x: c.x - Math.cos(a) * 1.72, y: 1.0, z: c.z - Math.sin(a) * 1.72, ry: c.ry };
+  }), { shadow: false });
+
+  // ---- Iron fence around the field, and dead trees beyond it
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.7, metalness: 0.6 });
+  const bars = [];
+  for (let i = 0; i < 140; i++) {
+    const a = (i / 140) * TAU;
+    bars.push({ x: Math.cos(a) * 31, z: Math.sin(a) * 31, s: 1, ry: 0, rz: (rand() - 0.5) * 0.12 });
+  }
+  scatter(kit, new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), ironMat, bars, { shadow: false });
+  for (const h of [0.6, 2.1]) {
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(31, 0.05, 4, 140), ironMat);
+    rail.rotation.x = Math.PI / 2;
+    rail.position.y = h;
+    kit.add(rail);
+  }
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x241e18, roughness: 1 });
+  const treeParts = [new THREE.CylinderGeometry(0.25, 0.5, 7, 6).translate(0, 3.5, 0).toNonIndexed()];
+  for (let k = 0; k < 5; k++) {
+    const b = new THREE.CylinderGeometry(0.05, 0.16, 2.8, 4).translate(0, 1.4, 0);
+    b.rotateZ((k % 2 ? 1 : -1) * (0.6 + k * 0.1));
+    b.rotateY(k * 1.3);
+    b.translate(0, 3.5 + k * 0.6, 0);
+    treeParts.push(b.toNonIndexed());
+  }
+  const treeGeo = mergeGeometries(treeParts);
+  treeGeo.computeVertexNormals();
+  scatter(kit, treeGeo, barkMat, ringPoints(rand, 16, 33, 45).map(p => ({ x: p.x, z: p.z, s: 0.9 + rand() * 0.6, ry: rand() * TAU, rz: (rand() - 0.5) * 0.15 })));
+
+  // ---- The grave-bell on its gallows, behind where Vorhal stands
+  const gallows = new THREE.Group();
+  const post = new THREE.CylinderGeometry(0.22, 0.28, 9, 6);
+  const p1 = new THREE.Mesh(post, barkMat); p1.position.set(-3, 4.5, 0);
+  const p2 = new THREE.Mesh(post, barkMat); p2.position.set(3, 4.5, 0);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.4, 0.4), barkMat); beam.position.y = 8.8;
+  const bellPts = [];
+  for (let i = 0; i <= 12; i++) { const t = i / 12; bellPts.push(new THREE.Vector2(0.4 + Math.pow(t, 2.2) * 1.7 + (t > 0.9 ? (t - 0.9) * 3 : 0), 3 - t * 3)); }
+  const bell = new THREE.Mesh(new THREE.LatheGeometry(bellPts, 16), new THREE.MeshStandardMaterial({ color: 0x5a5444, roughness: 0.5, metalness: 0.8, side: THREE.DoubleSide }));
+  bell.position.y = 5.2;
+  gallows.add(p1, p2, beam, bell);
+  gallows.position.set(0, 0, -36);
+  kit.add(gallows);
+
+  // ---- Ground mist and will-o'-wisps
+  const mistTex = glowSprite();
+  const mists = [];
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(30, 30),
+      new THREE.MeshBasicMaterial({ map: mistTex, color: 0x8ab890, transparent: true, opacity: 0.09, depthWrite: false }));
+    const a = (i / 7) * TAU;
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(Math.cos(a) * 14, 0.3 + i * 0.08, Math.sin(a) * 14);
+    kit.add(m);
+    mists.push({ m, a, seed: i });
+  }
+  const wisps = drifters(kit, { count: 90, color: 0x8aff6a, size: 0.22, rise: 0.15, sway: 0.9, height: 5, spread: 60, tex: mistTex, opacity: 0.9 });
+  const motes = drifters(kit, { count: 300, color: 0xd8e4ff, size: 0.07, rise: -0.3, sway: 0.4, height: 16, spread: 70, opacity: 0.6 });
+
+  const fogCalm = new THREE.Color(0x1a2620), fogRage = new THREE.Color(0x1e3a1a);
+  let rage = 0;
+  function update(dt, time, enraged) {
+    rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.9, dt);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 1.3);
+    sigilMat.opacity = 0.18 + pulse * 0.1 + rage * 0.3;
+    sigil.rotation.z = time * 0.01 * (1 + rage * 3);
+    doorGlow.opacity = 0.25 + pulse * 0.15 + rage * 0.35;
+    bell.rotation.z = Math.sin(time * 0.6) * (0.04 + rage * 0.12); // he rings it harder when enraged
+    for (const m of mists) {
+      m.m.rotation.z = time * 0.02 + m.seed;
+      m.m.material.opacity = 0.09 + rage * 0.06;
+      m.m.material.color.setHex(rage > 0.5 ? 0x9ad890 : 0x8ab890);
+    }
+    wisps.update(dt, time, 1 + rage * 2);
+    wisps.mat.size = 0.22 + rage * 0.08;
+    motes.update(dt, time);
+    const scene = kit.group.parent;
+    if (scene?.fog) {
+      scene.fog.color.copy(fogCalm).lerp(fogRage, rage);
+      scene.fog.density = 0.013 + rage * 0.006;
+    }
   }
   return { update };
 }

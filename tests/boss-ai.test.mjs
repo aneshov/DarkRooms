@@ -30,7 +30,7 @@ async function link(specifier, parent) {
 }
 const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
-const { WARDEN, WITCH, FROST, DUELIST } = bossModule.namespace;
+const { WARDEN, WITCH, FROST, DUELIST, SHEPHERD } = bossModule.namespace;
 
 function seeded(seed) {
   return () => {
@@ -42,7 +42,7 @@ function seeded(seed) {
 }
 let checks = 0;
 function check(name, test) { test(); checks++; console.log('PASS ' + name); }
-const BOSSES = [WARDEN, WITCH, FROST, DUELIST];
+const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD];
 const fresh = () => ({ last: null, used: {} });
 
 check('every move each string can produce exists in that boss\'s move table', () => {

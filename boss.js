@@ -272,7 +272,61 @@ export const DUELIST = {
     voice: { intro: 'vo_du_intro', phase: 'vo_du_phase', death: 'vo_du_death' },
   },
 };
-export const BOSSES = [WARDEN, WITCH, FROST, DUELIST];
+// ---------- Vorhal, the Bone Shepherd ----------
+// He fights through his flock. He tolls the grave-bell and skeletons claw up out of the ground around you;
+// they are fragile but many. His long arms sweep, bone spikes tear up along the ground, and once enraged the
+// bell sets every living skeleton alight: each burns a circle of soulfire, then bursts.
+const SHEPHERD_MOVES = {
+  clawL: { type: 'swing', clip: 'Shep_ClawL', dir: -1, wind: 0.55, act: 0.2, rec: 0.45, range: 5.4, arc: 150 * DEG, dmg: 22, lunge: 6 },
+  clawR: { type: 'swing', clip: 'Shep_ClawR', dir: 1, wind: 0.5, act: 0.2, rec: 0.5, range: 5.4, arc: 150 * DEG, dmg: 22, lunge: 6 },
+  raise: { type: 'raise', clip: 'Shep_Raise', wind: 1.0, act: 0.2, rec: 0.7, count: 3, extra: 2 },
+  bones: { type: 'rupture', clip: 'Shep_Slam', shape: 'line', width: 2, wind: 1.0, act: 0.2, rec: 0.8, range: 22, dmg: 26, fan: [0] },
+  bones3: { type: 'rupture', clip: 'Shep_Slam', shape: 'line', width: 2, wind: 1.1, act: 0.2, rec: 0.8, range: 22, dmg: 24, fan: [-0.4, 0, 0.4] },
+  ossuary: { type: 'quake', clip: 'Shep_Slam', wind: 1.2, act: 0.2, rec: 1.0, range: 7, dmg: 30, rings: [[2.4, 7], [4.2, 11]] },
+  pyre: { type: 'pyre', clip: 'Shep_Toll', wind: 0.9, act: 0.2, rec: 0.8, dmg: 26, radius: 2.4 },
+  impale: { type: 'impale', clip: 'Shep_Raise', wind: 0.75, act: 0.25, rec: 0.6, dmg: 26, count: 3, spread: 4, delay: 0.95, stagger: 0.2, radius: 1.4 },
+};
+const SHEPHERD_AI = {
+  bands: { close: 5, far: 10 },
+  punish: ['bones'],
+  strings: [
+    { id: 'claws', moves: ['clawL', 'clawR'], w: { close: 28, mid: 4 }, tail: [['ossuary', 0.25]] },
+    { id: 'turn', moves: ['clawL|clawR'], w: { behind: 30 } },
+    { id: 'quake', moves: ['ossuary'], w: { close: 14, behind: 40 }, cooldown: 7 },
+    { id: 'raise', moves: ['raise'], w: { close: 8, mid: 26, far: 30 }, cooldown: 8, needs: 'room' },
+    { id: 'bones', moves: ['bones'], w: { mid: 20, far: 18 }, tail: [['impale', 0.3]] },
+    { id: 'impale', moves: ['impale'], w: { mid: 10, far: 14 }, cooldown: 8 },
+    // Enraged: the bell burns the flock
+    { id: 'pyre', moves: ['pyre'], w: { close: 18, mid: 30, far: 30 }, phase: 2, cooldown: 9, needs: 'flock' },
+    { id: 'graveyard', moves: ['bones3'], w: { mid: 18, far: 20 }, phase: 2, cooldown: 6 },
+    { id: 'harvest', moves: ['raise', 'bones'], w: { mid: 14, far: 16 }, phase: 2, cooldown: 10, needs: 'room' },
+  ],
+};
+export const SHEPHERD = {
+  key: 'shepherd',
+  name: 'Vorhal, the Bone Shepherd',
+  short: 'Vorhal',
+  epithet: 'The Bone Shepherd',
+  story: 'He kept the dead of the valley the way a shepherd keeps sheep, and the dead learned to answer his bell. Now nothing in the Field of Cairns stays buried when he rings it.',
+  style: 'Raises a shambling flock out of the graves, tears up bone spikes, and when enraged tolls the bell that burns his flock as soulfire.',
+  height: 4.2, hp: 1350, speed: 0.85,
+  arena: 'cairns', phaseText: 'The Bell Tolls for the Flock',
+  moves: SHEPHERD_MOVES, ai: SHEPHERD_AI,
+  roarClip: 'Shep_Scream', landClip: null, ice: true,
+  spikes: { color: 0xd8d0b4, glow: 0x3a8a2a, glowI: 0.5 },
+  horde: { height: 1.6, hp: 34, dmg: 9, speed: 2.4, max: 8, pyreTime: 1.4, pyreColor: 0x7aff5a },
+  glow: [0.05, 0.16, 0.04], color: 0x8aff6a, shotColor: 0xb8ff9a, beamColor: 0x6aff4a, beamCore: 0xe8ffe0,
+  idleClip: 'Idle',
+  sfx: {
+    start: { raise: 'sh_toll', pyre: 'sh_toll', impale: 'sh_raise', rupture: 'sh_slam', quake: 'sh_slam' },
+    whoosh: { swing: 'sh_claw' },
+    impact: { quake: 'sh_slam', rupture: 'sh_bones' },
+    raise: 'sh_raise', toll: 'sh_toll', burst: 'sh_burst',
+    rune: 'sh_bones', stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.3,
+    voice: { intro: 'vo_sh_intro', phase: 'vo_sh_phase', death: 'vo_sh_death' },
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -489,7 +543,8 @@ export class Boss {
     this.icePool = [];
     if (def.ice) {
       this.iceGeo = crystalGeometry();
-      this.iceMat = new THREE.MeshStandardMaterial({ color: 0xc8f2ff, emissive: 0x3aa8ff, emissiveIntensity: 0.55,
+      const sp = def.spikes || {}; // Vorhal raises bone instead of ice
+      this.iceMat = new THREE.MeshStandardMaterial({ color: sp.color ?? 0xc8f2ff, emissive: sp.glow ?? 0x3aa8ff, emissiveIntensity: sp.glowI ?? 0.55,
         roughness: 0.12, metalness: 0.05, flatShading: true, transparent: true, opacity: 0.9 });
       this.iceRingGeo = new THREE.RingGeometry(0.72, 1, 24);
       this.iceDiscGeo = new THREE.CircleGeometry(1, 24);
@@ -509,6 +564,7 @@ export class Boss {
     this.root.visible = on;
     this.circle.visible = on;
     if (this.echo && !on) this.echo.root.visible = false;
+    if (this.horde && !on) for (const mm of this.horde.list) this.retireMinion(mm);
     if (this.weaponPivot) this.weaponPivot.visible = on;
     if (on) this.sync();
     else this.body.moveTo([0, -60, 0]);
@@ -547,6 +603,7 @@ export class Boss {
     this.combo = null;
     this.guarding = false;
     this.parryHit = false;
+    if (this.horde) for (const mm of this.horde.list) this.retireMinion(mm);
     if (this.echo) {
       Object.assign(this.echo, { frames: [], hits: [], live: 0, alpha: 0 });
       this.echo.mat.opacity = 0;
@@ -745,10 +802,19 @@ export class Boss {
     const dx = player.x - this.pos.x, dz = player.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
     const behind = Math.abs(wrapAngle(Math.atan2(dx, dz) - this.yaw));
-    const pick = chooseAttack(ai, { dist, behind, phase: this.phase, now: this.time, healing: healing && !!ctx?.healing, rng: this.rng, state: this.aiState });
+    // Strings can need a state of the fight (Vorhal: room for more of the flock, or a flock to burn)
+    const usable = ai.strings.some(s => s.needs) ? { ...ai, strings: ai.strings.filter(s => !s.needs || this.meets(s.needs)) } : ai;
+    const pick = chooseAttack(usable, { dist, behind, phase: this.phase, now: this.time, healing: healing && !!ctx?.healing, rng: this.rng, state: this.aiState });
     if (!pick) return false;
     this.lastAttack = pick;
     this.startCombo(pick.moves);
+    return true;
+  }
+
+  meets(need) {
+    const alive = this.horde ? this.horde.list.filter(m => m.state !== 'dead' && m.state !== 'gone').length : 0;
+    if (need === 'room') return alive < (this.def.horde?.max ?? 0) - 1;
+    if (need === 'flock') return alive >= 2;
     return true;
   }
 
@@ -774,6 +840,7 @@ export class Boss {
     this.hoverK = THREE.MathUtils.damp(this.hoverK, grounded ? 0 : 1, grounded ? 7 : 3, dt);
     this.updateInner(dt, ctx);
     if (this.echo) this.updateEcho(dt, ctx);
+    if (this.horde) this.updateHorde(dt, ctx);
     if (this.mixer) {
       // Compare with the state the animation was last set up for, not the state at the start of this
       // update: stagger and death are set from the player's side (takeDamage), between two updates.
@@ -1148,6 +1215,9 @@ export class Boss {
         this.pose.rotation.y = (1 - g) * 6;
         this.circleMat.opacity = 0.5 * (1 - g);
       }
+    } else if (m.type === 'raise' || m.type === 'pyre') {
+      // Tolling the grave-bell: the glow swells through the wind-up
+      this.glow.intensity = inWind ? 20 + 70 * pw : 40 * (1 - pr);
     } else if (m.type === 'guard') {
       // Blade raised: a pale shimmer around him while the stance is live
       this.guarding = t >= m.wind * 0.5 && t < m.wind + m.act;
@@ -1218,7 +1288,11 @@ export class Boss {
         this.castRunes(m, player);
       } else if (m.type === 'quake' || m.type === 'rupture' || m.type === 'shatter' || m.type === 'impale') {
         this.iceStrike(m, player, ctx);
-      } else if (m.type !== 'guard' && this.hitTest(player, m)) {
+      } else if (m.type === 'raise') {
+        this.raiseHorde(m.count + (this.phase === 2 ? m.extra || 0 : 0), player, ctx);
+      } else if (m.type === 'pyre') {
+        this.lightPyres(m, ctx);
+      } else if (m.type !== 'guard' && m.type !== 'raise' && m.type !== 'pyre' && this.hitTest(player, m)) {
         ctx.hurt(m.dmg, this.pos);
       }
       if (this.echo && this.phase === 2 && m.type !== 'guard' && m.type !== 'blink') {
@@ -1258,6 +1332,197 @@ export class Boss {
         if (this.rng() < (this.phase === 2 ? 0.1 : 0.18)) this.cooldown += 1.2;
         this.cooldown *= this.mods?.rest ?? 1;
       }
+    }
+  }
+
+  // ---------- The horde (Vorhal) ----------
+  // Skeletons claw up out of the ground, shamble at the player and scratch. Fragile: the player's blows and
+  // projectiles kill them (main.js calls hitMinionsArc / hitMinionAt). Pooled: built once, reused.
+  setHordeModel(gltf) {
+    if (!gltf || !this.def.horde) return;
+    this.horde = { gltf, list: [], pyres: [], pyreGeo: new THREE.RingGeometry(0.85, 1, 40), discGeo: new THREE.CircleGeometry(1, 32) };
+  }
+  makeMinion() {
+    const h = this.horde, cfg = this.def.horde;
+    const body = SkeletonUtils.clone(h.gltf.scene);
+    const fitted = fitModel(body, { height: cfg.height });
+    fitted.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    const root = new THREE.Group();
+    root.add(fitted);
+    const mixer = new THREE.AnimationMixer(body);
+    const clips = Object.fromEntries(h.gltf.animations.map(c => [c.name, c]));
+    const act = name => {
+      const c = clips[name];
+      if (!c) return null;
+      const a = mixer.clipAction(c);
+      return a;
+    };
+    return { root, mixer, act, cur: null, pos: new THREE.Vector3(), yaw: 0, hp: 0, state: 'gone', t: 0, atk: 0 };
+  }
+  playMinion(mm, name, loop, fade = 0.15) {
+    const a = mm.act(name);
+    if (!a || mm.cur === a) return;
+    a.reset();
+    a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+    a.clampWhenFinished = !loop;
+    a.fadeIn(fade).play();
+    mm.cur?.fadeOut(fade);
+    mm.cur = a;
+  }
+  raiseHorde(n, player, ctx) {
+    const h = this.horde, cfg = this.def.horde;
+    if (!h) return;
+    let alive = h.list.filter(mm => mm.state !== 'dead' && mm.state !== 'gone').length;
+    for (let i = 0; i < n && alive < cfg.max; i++, alive++) {
+      let mm = h.list.find(x => x.state === 'gone');
+      if (!mm) { mm = this.makeMinion(); h.list.push(mm); }
+      // Out of the ground in a loose ring around the player, never right on top of them
+      const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * 6;
+      mm.pos.set(player.x + Math.cos(a) * d, 0, player.z + Math.sin(a) * d);
+      const r = Math.hypot(mm.pos.x, mm.pos.z);
+      if (r > 25) mm.pos.multiplyScalar(25 / r);
+      mm.yaw = Math.atan2(player.x - mm.pos.x, player.z - mm.pos.z);
+      mm.hp = cfg.hp;
+      mm.state = 'rise';
+      mm.t = 0;
+      mm.atk = 0;
+      mm.root.position.copy(mm.pos).setY(-1.4);
+      mm.root.rotation.y = mm.yaw;
+      mm.root.visible = true;
+      this.scene.add(mm.root);
+      mm.cur = null;
+      mm.mixer.stopAllAction();
+      this.playMinion(mm, 'LayToIdle', false, 0);
+      ctx.dust?.(mm.pos);
+    }
+    ctx.sound?.(this.def.sfx?.raise, this.pos, { vol: 1 });
+  }
+  retireMinion(mm) {
+    mm.state = 'gone';
+    mm.root.visible = false;
+    this.scene.remove(mm.root);
+  }
+  killMinion(mm) {
+    if (mm.state === 'dead' || mm.state === 'gone') return;
+    mm.state = 'dead';
+    mm.t = 0;
+    this.playMinion(mm, 'Death01', false, 0.08);
+  }
+  // The player's blows: damage minions inside a melee arc / at a point. Returns how many were hit.
+  hitMinionsArc(px, pz, fx, fz, range, dmg) {
+    if (!this.horde) return 0;
+    let n = 0;
+    for (const mm of this.horde.list) {
+      if (mm.state === 'dead' || mm.state === 'gone' || mm.state === 'rise' && mm.t < 0.5) continue;
+      const dx = mm.pos.x - px, dz = mm.pos.z - pz, d = Math.hypot(dx, dz);
+      if (d > range + 0.6) continue;
+      if (d > 0.8 && (dx * fx + dz * fz) / d < 0.2) continue; // in front of the swing
+      mm.hp -= dmg;
+      mm.flash = 1;
+      if (mm.hp <= 0) this.killMinion(mm);
+      n++;
+    }
+    return n;
+  }
+  hitMinionAt(p, radius, dmg) {
+    if (!this.horde) return null;
+    for (const mm of this.horde.list) {
+      if (mm.state !== 'walk' && mm.state !== 'attack' && mm.state !== 'pyre') continue;
+      if (Math.hypot(mm.pos.x - p.x, mm.pos.z - p.z) > radius || p.y > 2.6) continue;
+      mm.hp -= dmg;
+      if (mm.hp <= 0) this.killMinion(mm);
+      return mm;
+    }
+    return null;
+  }
+  lightPyres(m, ctx) {
+    const h = this.horde;
+    const lit = h.list.filter(mm => mm.state === 'walk' || mm.state === 'attack');
+    for (const mm of lit) { mm.state = 'pyre'; mm.t = 0; mm.pyreDmg = m.dmg; mm.pyreR = m.radius; }
+    ctx.sound?.(this.def.sfx?.toll, this.pos, { vol: 1, reverb: 0.7 });
+    ctx.shake(0.4);
+  }
+  pyreMesh(color) {
+    const h = this.horde;
+    const ring = new THREE.Mesh(h.pyreGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    const disc = new THREE.Mesh(h.discGeo, ring.material.clone());
+    disc.rotation.x = -Math.PI / 2;
+    const g = new THREE.Group();
+    g.add(ring, disc);
+    g.userData = { ring, disc };
+    return g;
+  }
+  updateHorde(dt, ctx) {
+    const h = this.horde, cfg = this.def.horde, p = ctx.player;
+    const dead = !this.alive;
+    for (const mm of h.list) {
+      if (mm.state === 'gone') continue;
+      mm.t += dt;
+      if (dead && mm.state !== 'dead') this.killMinion(mm); // the flock falls with its shepherd
+      if (mm.state === 'rise') {
+        // Clawing up out of the grave
+        mm.root.position.y = Math.min(0, -1.4 + mm.t * 2.2);
+        if (mm.t > 0.9) { mm.state = 'walk'; this.playMinion(mm, 'Zombie_Walk_Fwd_Loop', true, 0.3); }
+      } else if (mm.state === 'walk' || mm.state === 'attack') {
+        const dx = p.x - mm.pos.x, dz = p.z - mm.pos.z, d = Math.hypot(dx, dz);
+        mm.yaw = Math.atan2(dx, dz);
+        if (mm.state === 'walk') {
+          if (d > 1.5) {
+            // Shamble at the player, and keep a little room from the others
+            let sx = (dx / d) * cfg.speed, sz = (dz / d) * cfg.speed;
+            for (const o of h.list) {
+              if (o === mm || (o.state !== 'walk' && o.state !== 'attack')) continue;
+              const ox = mm.pos.x - o.pos.x, oz = mm.pos.z - o.pos.z, od = Math.hypot(ox, oz);
+              if (od < 1.1 && od > 0.01) { sx += (ox / od) * 1.6; sz += (oz / od) * 1.6; }
+            }
+            mm.pos.x += sx * dt;
+            mm.pos.z += sz * dt;
+          } else if (mm.atk <= 0) {
+            mm.state = 'attack';
+            mm.t = 0;
+            mm.hit = false;
+            this.playMinion(mm, 'Zombie_Scratch', false, 0.1);
+          }
+          mm.atk = Math.max(0, mm.atk - dt);
+        } else {
+          if (!mm.hit && mm.t > 0.45) {
+            mm.hit = true;
+            if (d < 1.9 && p.y < 2) ctx.hurt(cfg.dmg, mm.pos);
+          }
+          if (mm.t > 0.9) { mm.state = 'walk'; mm.atk = 0.8; this.playMinion(mm, 'Zombie_Walk_Fwd_Loop', true, 0.2); }
+        }
+      } else if (mm.state === 'pyre') {
+        // Soulfire: a growing circle under the minion, then it bursts
+        if (!mm.pyre) { mm.pyre = this.pyreMesh(cfg.pyreColor); this.scene.add(mm.pyre); }
+        const k = Math.min(1, mm.t / cfg.pyreTime);
+        mm.pyre.visible = true;
+        mm.pyre.position.set(mm.pos.x, 0.08, mm.pos.z);
+        mm.pyre.scale.setScalar(mm.pyreR);
+        mm.pyre.userData.ring.material.opacity = 0.4 + 0.5 * k;
+        mm.pyre.userData.disc.material.opacity = 0.08 + 0.3 * k * k;
+        mm.root.position.y = Math.sin(mm.t * 40) * 0.03 * k; // trembling
+        if (mm.t >= cfg.pyreTime) {
+          if (Math.hypot(p.x - mm.pos.x, p.z - mm.pos.z) < mm.pyreR + 0.3 && p.y < 2.5) ctx.hurt(mm.pyreDmg, mm.pos);
+          ctx.burst?.(mm.pos, cfg.pyreColor);
+          ctx.shake(0.35);
+          ctx.sound?.(this.def.sfx?.burst, mm.pos, { vol: 0.9 });
+          mm.pyre.visible = false;
+          this.retireMinion(mm);
+          continue;
+        }
+      } else if (mm.state === 'dead') {
+        mm.root.position.y = mm.t > 1.2 ? -(mm.t - 1.2) * 1.2 : 0; // fall, then sink into the ground
+        if (mm.t > 2.4) { this.retireMinion(mm); continue; }
+      }
+      if (mm.pyre && mm.state !== 'pyre') mm.pyre.visible = false;
+      // Keep inside the arena
+      const r = Math.hypot(mm.pos.x, mm.pos.z);
+      if (r > 27) mm.pos.multiplyScalar(27 / r);
+      mm.root.position.x = mm.pos.x;
+      mm.root.position.z = mm.pos.z;
+      mm.root.rotation.y = mm.yaw;
+      mm.mixer.update(dt);
     }
   }
 

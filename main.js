@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
-import { Boss, WARDEN, WITCH, FROST, DUELIST, BOSSES } from './boss.js';
+import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
@@ -520,6 +520,26 @@ function bossClips(g, table, hopClip) {
   }
   return clips;
 }
+// Vorhal: Meshy rig with his own clips; his flock is the Necromancer's skeleton (cloned per minion in boss.js)
+const SHEPHERD_CLIPS = {
+  Combat_Stance: ['Idle'], Slow_Orc_Walk_inplace: ['Walk'], Standard_Forward_Charge_inplace: ['Run'],
+  Hit_Reaction: ['Hit_Knockback'], 'Armature|Dead|baselayer': ['Death01'], Dead: ['Death01'],
+  Left_Slash: ['Shep_ClawL', 0.1, 1.6], Right_Hand_Sword_Slash: ['Shep_ClawR'], Charged_Ground_Slam: ['Shep_Slam'],
+  Charged_Spell_Cast: ['Shep_Raise'], Chest_Pound_Taunt: ['Shep_Toll', 1.0, 3.2], Zombie_Scream: ['Shep_Scream'],
+};
+let shepherdReady = null;
+const getShepherd = () => (shepherdReady ||= Promise.all([
+  loadModel('assets/models/ps2_bone_shepherd_rigged.glb'), loadModel('assets/models/class-skeleton.glb'),
+]).then(async ([g, skel]) => {
+  if (fightChosen || !g) return null;
+  g.animations = bossClips(g, SHEPHERD_CLIPS);
+  const b = new Boss(scene, world, g, null, SHEPHERD);
+  b.setHordeModel(skel);
+  b.setActive(false);
+  showcasePose(b);
+  await warmBoss(b);
+  return b;
+}));
 let duelistReady = null;
 const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
   if (fightChosen || !g) return null;
@@ -652,6 +672,7 @@ const aura = (() => {
     purple: [0xa040ff, 0x9a30ff, 0x8a20ff, 0x9a40ff],
     ice: [0x7ad8ff, 0x9fe6ff, 0x5ac0ff, 0xc8f2ff],
     eclipse: [0x5a4ac0, 0x3a2a90, 0x7a6ae0, 0x2a1a70],
+    grave: [0x6aff4a, 0x3a8a2a, 0xb8ff9a, 0x1a4a12],
   };
   let palKey = 'red';
   return {
@@ -703,6 +724,7 @@ const SHOWCASE = {
   witch: { clip: 'Spell_Simple_Idle_Loop', yaw: 0.25 },
   frost: { clip: 'Idle', yaw: 0 },
   // Smaller than the others: a closer camera that frames him above the story text
+  shepherd: { clip: 'Idle', yaw: 0.1 },
   duelist: { clip: 'Idle', yaw: 0.2, cam: { y: 1.7, z: 5.6, look: 0.9 } },
 };
 function showcasePose(b) {
@@ -882,7 +904,7 @@ function applyVestment(root, vest) {
 // A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
 // front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
 // in front again, then the camera pushes in.
-const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff };
+const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a };
 const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
 const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
 const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
@@ -1022,7 +1044,7 @@ renderer.setAnimationLoop(time => {
   camLook.copy(camSmooth.look);
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
-  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
+  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse', shepherd: 'grave' }[boss.def.key] || 'red');
   vfx.update(dt);
   if (preview) {
     preview.obj.visible = !menuOpen;
@@ -1079,6 +1101,7 @@ function renderStats(c) {
   getWitch(); // download, retarget and warm the other bosses while the player browses fighters
   getFrost();
   getDuelist();
+  getShepherd();
   startupLoading = false;
   selUi.forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -1155,6 +1178,7 @@ const cls = await new Promise(resolve => {
     getWitch(); // start fetching the other bosses while the player browses foes
     getFrost();
   getDuelist();
+  getShepherd();
     window.removeEventListener('keydown', onKey);
     resolve(list[idx]);
   };
@@ -1181,7 +1205,7 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 // The Gauntlet: a fifth entry after the bosses, every foe back to back
@@ -1339,7 +1363,7 @@ function applyDepth() {
 applyDepth();
 if (!gauntlet) {
   if (boss !== warden) warden.root.userData.inactiveBoss = true;
-  for (const pending of [getWitch(), getFrost(), getDuelist()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 }
 // The Gauntlet's running order and progress
 const gauntletOrder = gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
@@ -2049,6 +2073,12 @@ function updateProjectiles(dt) {
     }
     pr.pos.addScaledVector(pr.vel, dt);
     spells.step(pr.mesh, dt, pr.pos, pr.vel);
+    // A projectile stops in the first skeleton of Vorhal's flock it meets
+    if (boss.horde && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
+      pr.life = 0;
+      spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff });
+      continue;
+    }
     if (boss.alive && pr.pos.distanceTo(target) < 2.0) {
       pr.life = 0;
       // Charge comes from actual damage, so splitting a spell into motes grants no extra charge
@@ -2552,7 +2582,7 @@ const KIT = {
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
-  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo].filter(Boolean) : [];
+  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst].filter(Boolean) : [];
 audio.load([...SHARED_SFX, ...Object.values(KIT), ...bossSfx(boss.def)]);
 audio.setRoom(boss.def?.sfx?.room ?? 0.22);
 // The swing or cast of an attack, timed with the motion (see updatePlayer)
@@ -3876,12 +3906,18 @@ function markBoss(t) {
   markT = t;
 }
 function checkPlayerHit(a) {
-  if (!boss.alive) return false;
   const p = player.position;
+  const f = player.forward;
+  // Vorhal's flock: a swing cuts through every skeleton in front of it
+  const minions = boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0;
+  if (minions) {
+    spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), new THREE.Vector3(p.x + f.x * 1.4, p.y + 1.1, p.z + f.z * 1.4), camera);
+    sfx(KIT.hit, { vol: 0.6, gap: 0.05 });
+  }
+  if (!boss.alive) return minions > 0;
   const dx = boss.pos.x - p.x;
   const dz = boss.pos.z - p.z;
-  const f = player.forward;
-  if (!meleeInArc(dx, dz, boss.pos.y - p.y, f.x, f.z, a.range)) return false;
+  if (!meleeInArc(dx, dz, boss.pos.y - p.y, f.x, f.z, a.range)) return minions > 0;
   let dmg = a.dmg;
   if (cls.backstab) {
     // behind = player sits outside the boss's front 120° cone; from the veil, every blow counts
@@ -3942,6 +3978,13 @@ const bossCtx = {
   sfx,
   // Boss sounds come from where he stands
   sound: (name, pos, opts) => sfx(name, { at: pos || boss.pos, vol: 0.95, reverb: 0.45, ...opts }),
+  // Vorhal's flock: earth thrown up as one claws out of the ground, and a soulfire burst
+  dust: pos => emitGlitter(new THREE.Vector3(pos.x, 0.3, pos.z), [0x4a3a2a, 0x6a5a40, 0x7aff5a], 18, 2),
+  burst: (pos, color) => {
+    groundRing(new THREE.Vector3(pos.x, 0, pos.z), 3, color, 0.5);
+    spells.hit('magic', new THREE.Vector3(pos.x, 1, pos.z), camera, { color, heavy: true });
+    emitGlitter(new THREE.Vector3(pos.x, 0.8, pos.z), [color, 0xd8ffc8, 0x1a3a12], 30, 3.5);
+  },
   // Caelum turned a blow aside: make it read (his counter follows at once)
   onParry: pos => {
     showBanner('Parried');
