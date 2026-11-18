@@ -127,11 +127,12 @@ export const CLASSES = {
       bars: { vigor: 1, might: 3, agility: 5 },
     },
     shade: {
-      name: 'Marionette',
-      desc: 'A porcelain puppet that cut its own strings and kept the knives. Quick needle-stabs up close, a fan of thrown needles at range, and a dodge that drops it limp through the dark.',
-      trait: 'Marked for Death: a needle that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
-      story: 'Carved for a puppet theatre in the drowned undercroft, she watched four tyrants applaud from the royal box every night. One night the strings went slack in the puppeteer\'s hands, and she kept dancing. She has four names to cut now.',
-      model: 'assets/models/ps2_marionette_rigged.glb',
+      name: 'Ashen Widow',
+      desc: 'A widow in black lace who mourns with coffin nails. Quick nail-stabs up close, a fan of thrown nails at range, and a dodge that comes apart into moths.',
+      trait: 'Marked for Death: a coffin nail that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
+      story: 'She buried a husband, three sons and a village, and kept every nail from every coffin. The moths came to her grief and never left. Now she walks the Dark Rooms in her mourning black, and each of its masters has a nail with their name on it.',
+      model: 'assets/models/ps2_ashen_widow_rigged.glb',
+      baseRim: [0xb8b0c8, 0.35], // an ashen edge on the black mourning dress
       animSource: 'assets/models/samurai-rig2.glb', // jumps, hit reactions, drinking and death from the shared set
       // Her own fighting clips, made on her own rig: a crouched knife stance, a lunging stab, a close reverse cut,
       // an overhand throw and a forward-leaning sprint (trimmed so the contact falls where the game deals damage)
@@ -143,57 +144,61 @@ export const CLASSES = {
         },
       },
       // A short dark blade: the knight's sword prop, cut down to dagger length and tinted
-      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0xffd070,
+      weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 0.62, grip: 0.1, weaponTint: 0xd8d4cc,
       height: 1.75, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
       // Shadowstep: the body vanishes for the dodge and reappears in a puff of dark
       dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14, shadow: true },
       light: { cost: 8, dmg: 15, poise: 5, range: 2.5, clips: ['Shade_Stab', 'Shade_Cut'] },
       // Heavy: three knives in a tight fan; each that lands renews the mark
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
-        projectile: { speed: 36, size: 0.5, color: 0xffd070, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
+        projectile: { speed: 36, size: 0.5, color: 0xe8e2d8, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
       // Ultimate (F): vanish. The foe keeps fighting the place you disappeared from
-      ult: { type: 'veil', name: 'Cut the Strings', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
-      ability: { type: 'strings', name: 'Pull the Strings', cooldown: 8, range: 16, mark: 5 }, // E: yanked behind him, and he is marked
+      ult: { type: 'veil', name: 'Moth Veil', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
+      ability: { type: 'strings', name: 'Moth Step', cooldown: 8, range: 16, mark: 5 }, // E: comes apart into moths and reforms behind him; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
-    riftblade: { // the Anchorite (key kept for saves)
-      name: 'Anchorite',
-      desc: 'A drowned knight in a brass diving helm, swinging a ship\'s anchor forged into a greatsword. Wide, fast sweeps; a leap that drops on the foe like an anchor; a chain that hauls him in.',
-      trait: 'Anchor Drop: the heavy is a high leap that crashes down, hitting all around where he lands; blows pass under him in the air. Undertow (E) hauls him to the foe on the anchor chain.',
-      story: 'He took a vow of silence and had himself sealed in the bell of the drowned cloister to pray. The tide came up through the floor, and he kept praying. Something down there answered. Now the porthole of his helm glows like the deep.',
-      model: 'assets/models/ps2_anchorite_rigged.glb',
+    riftblade: { // the Oathless (key kept for saves)
+      name: 'Oathless',
+      desc: 'A knight who broke every vow but the last. A long cathedral greatsword in both hands: fast, wide two-handed cuts, a leap that brings the blade down like a verdict, and a shockwave that tears along the ground.',
+      trait: 'Verdict: the heavy is a high leap that crashes down in a two-handed overhead chop, hitting all around where she lands; blows pass under her in the air. Severance (E) sends a crimson shockwave along the ground.',
+      story: 'She swore seven oaths to a holy order and watched it burn the people it swore to guard. She broke six of them that night. The seventh she keeps: that every one of them will answer to her blade. The visor cracked when she tore the order\'s sigil from it.',
+      model: 'assets/models/ps2_oathless_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
-      // Greatsword clips made on a Meshy biped rig (same skeleton as his), trimmed to their strikes
+      // Two-handed greatsword clips made natively on her own rig, trimmed so each strike falls where the game deals damage
       extraAnims: {
-        src: 'assets/models/ps2_riftblade_v2_moves.glb',
+        src: 'assets/models/ps2_oathless_moves.glb',
         map: {
-          Combat_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
-          Left_Slash: ['Rift_SwingA', 0.3, 1.3], Right_Hand_Sword_Slash: ['Rift_SwingB', 0.12, 1.1],
-          Heavy_Hammer_Swing: ['Rift_Smash', 0.55, 1.83], Basic_Jump: ['Rift_Leap', 1.35, 3.35],
+          // the custom two-handed set (Meshy text-to-motion, both hands on the hilt throughout)
+          TwoHand_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
+          TwoHand_Rise: ['Oath_Rise', 0, 1.0], TwoHand_Sweep: ['Oath_Sweep', 0, 1.1], TwoHand_Cleave: ['Oath_Cleave', 0.2, 1.6],
+          Attack: ['Oath_Verdict', 0.35, 1.7], Two_Handed_Parry: ['Oath_Guard', 0, 1.33],
         },
-        flatHips: ['Rift_Leap'], // the leap's height comes from the game's arc, not the clip
+        flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc, not the clip
+        native: true, // made on her own rig: played as authored, no retarget
       },
-      // The anchor greatsword (Meshy): barnacled iron, anchor-fluke tip, rope grip, ring pommel
-      weapon: 'assets/models/ps2_anchor_greatsword.glb', weaponH: 1.8, grip: 0.36,
-      twoHanded: { at: 0.2 }, // the off hand closes on the grip just above the ring pommel (two-hand.js)
-      fxColors: [0x40e0d0, 0xc8a060, 0xd8fff8, 0x06202a], // drowned aqua, brass, sea-foam, the deep
-      height: 2.0, hp: 125, stamina: 115, speed: 7.2, armor: 0.12, atkSpeed: 1.05, // EHP 142, hulking but not slow
-      dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 18 },
-      // A fast two-sweep chain into a two-handed smash finisher whose blade lands late
-      light: { cost: 15, dmg: 32, poise: 13, range: 3.8, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_SwingA: 0.42, Rift_SwingB: 0.42, Rift_Smash: 0.76 } },
-      // Heavy: the Anchor Drop. Up and over, then down in an overhead slam that hits all around the landing
-      heavy: { cost: 30, dmg: 86, poise: 50, range: 0, clips: ['Rift_Leap'],
-        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.6 } },
-      ability: { type: 'undertow', name: 'Undertow', cooldown: 7, range: 15, dmg: 24, poise: 18 }, // E: hurl the anchor chain and haul yourself in
-      // Ultimate (F): Leviathan's Wake. 7 s: the anchor swells and glows, sweeps throw breakers of seawater,
-      // the heavy pulls him through the deep to cleave the foe from behind, and he takes a quarter less damage
-      ult: { type: 'riftborn', name: 'Leviathan\'s Wake', active: 7, dr: 0.25, glow: 0x40e0d0, clip: 'Rift_Smash',
-        desc: 'Call the deep: a crashing wave around you, then 7s with a glowing anchor. Sweeps hurl breakers; the heavy pulls you through the deep behind the foe; you take 25% less damage.',
+      // Her cathedral greatsword (Meshy): long dark blade, silver edges, a glowing crimson channel, crimson grip
+      weapon: 'assets/models/ps2_oathless_greatsword.glb', weaponH: 1.7, grip: 0.26,
+      twoHanded: { at: 0.12 }, // the off hand closes on the grip just above the pommel (two-hand.js)
+      baseRim: [0x8c9cd8, 0.4], // a cold moonlit edge on the black lacquer, so she reads at night
+      fxColors: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // crimson, silver, pale rose, the dark
+      height: 1.78, hp: 108, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15, // EHP 117, quick for a greatsword
+      dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
+      // Rising cut, wide sweep, then a cleaving finisher whose blade lands late
+      light: { cost: 14, dmg: 31, poise: 12, range: 3.7, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
+        hitFracs: { Oath_Rise: 0.3, Oath_Sweep: 0.32, Oath_Cleave: 0.44 } },
+      // Heavy: the Verdict. Up and over, then down in a two-handed overhead chop that hits all around the landing
+      heavy: { cost: 30, dmg: 86, poise: 50, range: 0, clips: ['Oath_Verdict'],
+        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.5 } },
+      ability: { type: 'severance', name: 'Severance', cooldown: 6, dmg: 30, poise: 22, clip: 'Oath_Cleave' }, // E: a crimson shockwave along the ground
+      // Ultimate (F): Oath Unbound. 7 s: the blade burns crimson, swings throw crimson waves, the heavy steps
+      // behind the foe, and she takes a quarter less damage
+      ult: { type: 'riftborn', name: 'Oath Unbound', active: 7, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
+        desc: 'Break the last oath: a crimson burst around you, then 7s with a burning blade. Swings hurl crimson waves; the heavy steps behind the foe; you take 25% less damage.',
         attacks: {
-          light: { wave: { speed: 26, size: 1.2, color: 0x40e0d0, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
-          heavy: { leap: null, blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.0, clips: ['Rift_Smash'] },
+          light: { wave: { speed: 28, size: 1.15, color: 0xff2a44, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
+          heavy: { leap: null, blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.0, clips: ['Oath_Cleave'] },
         } },
-      bars: { vigor: 4, might: 5, agility: 2 },
+      bars: { vigor: 3, might: 5, agility: 4 },
     },
     shinobi: {
       name: 'Shinobi',

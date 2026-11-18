@@ -60,7 +60,19 @@ export function createTwoHandGrip(root, weapon, { at = 0.2, side = 'Left' } = {}
   const re = s => new RegExp(`(^|[:_|])${side}${s}$`, 'i');
   const upper = findBone(root, re('Arm')), lower = findBone(root, re('ForeArm')), hand = findBone(root, re('Hand'));
   if (!upper || !lower || !hand) return null;
-  const local = new THREE.Vector3(0, at, 0), target = new THREE.Vector3();
+  // The weapon's own extent along its length (its origin is not necessarily the pommel): find the pommel end
+  // in the weapon's local frame and convert `at` (metres) into local units
+  weapon.updateMatrixWorld(true);
+  const toLocal = new THREE.Matrix4().copy(weapon.matrixWorld).invert(), _p = new THREE.Vector3();
+  let minY = Infinity;
+  weapon.traverse(o => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(toLocal, o.matrixWorld);
+    for (let i = 0; i < pos.count; i++) minY = Math.min(minY, _p.fromBufferAttribute(pos, i).applyMatrix4(m).y);
+  });
+  if (!Number.isFinite(minY)) minY = 0;
+  const unit = weapon.getWorldScale(new THREE.Vector3()).y || 1;
+  const local = new THREE.Vector3(0, minY + at / unit, 0), target = new THREE.Vector3();
   let weight = 0;
   return {
     bones: { upper, lower, hand },
@@ -80,5 +92,7 @@ export function createTwoHandGrip(root, weapon, { at = 0.2, side = 'Left' } = {}
       solveTwoBone(upper, lower, hand, target, weight * reach);
     },
     get weight() { return weight; },
+    /** where on the weapon the off hand closes, in world space */
+    target: () => weapon.localToWorld(target.copy(local)),
   };
 }

@@ -453,7 +453,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v3';
+const MODEL_CACHE = 'dark-rooms-models-v4';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1499,7 +1499,11 @@ if (cls.animSource && heroGltf) {
         const ex = await loadModel(cls.extraAnims.src);
         const map = cls.extraAnims.map;
         // map: source clip -> role name, or [role, fromSeconds, toSeconds] to trim it
-        const own = retargetClips(ex.scene, ex.animations.filter(c => map[c.name]), heroGltf.scene, 30) || [];
+        // native: the clips were animated on this exact rig, so they play as authored (retargeting between two
+        // copies of one skeleton still bends the arms a little, which pulls a two-handed grip apart)
+        const own = cls.extraAnims.native
+          ? ex.animations.filter(c => map[c.name]).map(c => c.clone())
+          : retargetClips(ex.scene, ex.animations.filter(c => map[c.name]), heroGltf.scene, 30) || [];
         for (let i = 0; i < own.length; i++) {
           const spec = [].concat(map[own[i].name]);
           let c = own[i];
@@ -1603,7 +1607,11 @@ player.root.traverse(o => {
 });
 // The equipped vestment (before the weapon is attached, so only the body is recoloured)
 if (cls.weaponInUlt) queueMicrotask(() => { swordPivot.visible = false; });
-applyVestment(player.visual, Prog.equippedVestment(profile, keyOfClass(cls)));
+{
+  // A fighter dressed mostly in black can carry a faint rim light in its own look, so it reads in the dark arenas
+  const v = Prog.equippedVestment(profile, keyOfClass(cls));
+  applyVestment(player.visual, v.id === 'default' && cls.baseRim ? { ...v, rim: cls.baseRim } : v);
+}
 const heroModel = player.visual.children[0] || null;
 if (heroModel) vfx.attach(heroModel, Prog.equippedVestment(profile, keyOfClass(cls)).id, cls.height, player.visual);
 const heroBasePos = heroModel ? heroModel.position.clone() : new THREE.Vector3();
@@ -3294,8 +3302,8 @@ function tryUlt() {
     case 'veil': { // Shade
       buff.veil = ULT.active;
       veilAnchor.set(p.x, p.y, p.z);
-      groundRing(here, 4, 0xffd070, 0.7);
-      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x3a0a14, 0xffd070, 0x0a0a14], 40, 2.5);
+      groundRing(here, 4, 0xd8cfc4, 0.7);
+      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x3a0a14, 0xd8cfc4, 0x0a0a14], 40, 2.5);
       break;
     }
     case 'frenzy': { // Werewolf
@@ -3492,7 +3500,7 @@ function updateUlt(dt) {
   // Mark: teal motes over the marked foe until it is spent or fades
   if (markT > 0) {
     markT = Math.max(0, markT - dt);
-    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0xffd070, 0xfff0c0], 1, 0.8);
+    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0xd8cfc4, 0xff4a5e], 1, 0.8);
   }
   // Shadowstep: the Shade's dodge is a step through the dark; the body is gone while it lasts
   if (cls.dodge.shadow && heroModel) {
@@ -3501,7 +3509,7 @@ function updateUlt(dt) {
       heroModel.visible = !hide;
       swordPivot.visible = !hide;
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x3a0a14, 0xffd070], hide ? 26 : 18, 2.2);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x3a0a14, 0xd8cfc4], hide ? 26 : 18, 2.2);
     }
   }
   // Veil: the Shade fades to a wisp and trails dark smoke
@@ -3522,7 +3530,7 @@ function updateUlt(dt) {
     }
     if (buff.veil > 0 && Math.random() < dt * 14) {
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x5a1020, 0xffd070], 2, 0.6);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x5a1020, 0xd8cfc4], 2, 0.6);
     }
   }
   if (auraLight) {
@@ -3762,7 +3770,7 @@ function introCamera(dt) {
   const draw = renderer.render.bind(renderer);
   renderer.render = (s, cam) => {
     if (introT > 0 && cam === camera) applyIntroCamera();
-    if (twoHand && cam === camera) {
+    if (twoHand && performance.now() - twoHandLast > 1) { // once per drawn frame, whichever camera draws it
       const now = performance.now(), dt = twoHandLast ? Math.min(0.1, (now - twoHandLast) / 1000) : 0;
       twoHandLast = now;
       // Let go for rolls, a flask, a blow taken, death and the take-off of a leap
@@ -4465,13 +4473,13 @@ function tryAbility() {
   } else if (ab.type === 'strings') {
     if (!boss.alive || bossD > ab.range) { showBanner('Too Far'); return false; }
     const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
-    emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [0xffd070, 0xc81a3a, 0xffffff], 20, 2);
-    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 2.5 + Math.sin(k / 10 * Math.PI), THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [0xffd070], 1, 0.2);
+    emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [0xd8cfc4, 0xc81a3a, 0xffffff], 20, 2);
+    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 2.5 + Math.sin(k / 10 * Math.PI), THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [0xd8cfc4], 1, 0.2);
     player.teleport([boss.pos.x + bx * 2.4, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.4]);
     faceAttack(new THREE.Vector3(-bx, 0, -bz));
     iframes = Math.max(iframes, 0.3);
     markBoss(ab.mark);
-    emitGlitter(at(player.position.x, player.position.y + 1.2, player.position.z), [0xffd070, 0xc81a3a], 20, 2);
+    emitGlitter(at(player.position.x, player.position.y + 1.2, player.position.z), [0xd8cfc4, 0xc81a3a], 20, 2);
     sfx('dodge', { vol: 0.8, rate: 1.5 });
   } else if (ab.type === 'undertow') {
     const dir = attackDirection().dir;
@@ -4489,6 +4497,16 @@ function tryAbility() {
     faceAttack(to);
     applyBossDamage(ab.dmg, ab.poise, 'heavy', end, false);
     spells.hit('magic', end, camera, { color: 0x40e0d0, heavy: true });
+  } else if (ab.type === 'severance') {
+    // The blade driven down: a crimson shockwave tears along the ground the way she faces
+    const dir = attackDirection().dir;
+    faceAttack(dir);
+    if (resolveClip(ab.clip)) playAction(ab.clip, 1, 0.7);
+    castProjectiles({ kind: 'heavy', dmg: ab.dmg, poise: ab.poise, targetLocked: lockedOn && boss.alive, faceDir: dir,
+      projectile: { speed: 30, size: 1.6, color: FXC[0], homing: 0.25, count: 1, look: 'rift' } });
+    groundRing(at(pp.x, 0, pp.z), 2.2, FXC[0], 0.4);
+    shakeAmt = Math.max(shakeAmt, 0.5);
+    sfx(KIT.wave || KIT.heavy, { vol: 0.9, rate: 0.8 });
   } else if (ab.type === 'howl') {
     howlT = ab.time;
     playAction(resolveClip('Idle_Rail_Call') ? 'Idle_Rail_Call' : 'Idle', 1, 0.6);
@@ -4530,7 +4548,7 @@ function tryDeflect() {
 let markT = 0;
 function markBoss(t) {
   if (markT <= 0) {
-    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0xffd070, 0.5);
+    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0xc81a3a, 0.5);
     sfx('crit', { at: boss.pos, vol: 0.4, rate: 1.4 });
   }
   markT = t;
@@ -4972,7 +4990,10 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
-  get sword() { return swordPivot; }, get twoHand() { return twoHand; }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
+  get sword() { return swordPivot; },
+  playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
+  handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
+  handGap() { let r, l; player.visual.traverse(o => { if (o.isBone && o.name === 'RightHand') r = o; if (o.isBone && o.name === 'LeftHand') l = o; }); return r && l ? r.getWorldPosition(new THREE.Vector3()).distanceTo(l.getWorldPosition(new THREE.Vector3())) : -1; }, get twoHand() { return twoHand; }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
   vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };
