@@ -15,6 +15,7 @@ import { createAudio } from './audio.js';
 import { createSpells } from './spells.js';
 import { createVestmentFx, vestmentPerks } from './vestment-fx.js';
 import * as Prog from './progression.js';
+import { createGamepad, PAD } from './gamepad.js';
 
 const $ = id => document.getElementById(id);
 
@@ -281,6 +282,86 @@ window.addEventListener('keydown', e => {
   e.stopImmediatePropagation();
   e.preventDefault();
 }, true);
+
+// ---------- Gamepad ----------
+// Polled in its own frame loop so it drives the menus and select screens as well as the fight. Menus get
+// the arrow / Enter keys they already understand; overlays of plain buttons get a highlighted cursor;
+// the fight hook (padFight, set once the player exists) maps the sticks and buttons onto the same actions.
+const pad = createGamepad();
+let padFight = null;
+let padLast = 0, padLayer = null, padSel = null;
+const shown = id => { const el = $(id); return !!el && !el.classList.contains('hidden'); };
+const padKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
+const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+// Overlays of buttons, topmost first, with the button that backs out of each
+const PAD_LAYERS = [['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
+  ['goodbye', 'goodbye-back'], ['howto', null], ['pause', 'resume-btn'], ['died', null], ['won', null]];
+function setPadPrompts(on) {
+  if (document.body.classList.contains('pad') !== on) document.body.classList.toggle('pad', on);
+  if (!on && padSel) { padSel.classList.remove('pad-focus'); padSel = null; }
+}
+window.addEventListener('keydown', e => { if (e.isTrusted) setPadPrompts(false); }, true);
+window.addEventListener('mousedown', () => setPadPrompts(false), true);
+window.addEventListener('gamepadconnected', () => toast('Controller connected', 2400));
+function padMark(el) {
+  if (padSel === el) return;
+  padSel?.classList.remove('pad-focus');
+  padSel = el;
+  el.classList.add('pad-focus');
+  el.scrollIntoView?.({ block: 'nearest' });
+}
+function padButtons(root, back, dt) {
+  const items = [...root.querySelectorAll('button, input[type=range], input[type=checkbox]')]
+    .filter(el => el.offsetParent !== null && !el.disabled && !el.classList.contains('hidden'));
+  const panel = root.querySelector('.panel');
+  if (panel && pad.ry) panel.scrollTop += pad.ry * 700 * dt; // long pages (progress) scroll on the right stick
+  if (!items.length) return;
+  let i = items.indexOf(padSel);
+  if (i < 0) padMark(items[i = 0]);
+  const el = items[i];
+  if (el.type === 'range' && (pad.nav === 'left' || pad.nav === 'right')) {
+    const step = +el.step || 0.05, v = +el.value + (pad.nav === 'right' ? step : -step);
+    el.value = Math.min(+el.max || 1, Math.max(+el.min || 0, v));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (pad.nav) {
+    const d = pad.nav === 'up' || pad.nav === 'left' ? -1 : 1;
+    padMark(items[(i + d + items.length) % items.length]);
+  }
+  if (pad.pressed(PAD.A)) padSel?.click();
+  else if ((pad.pressed(PAD.B) || pad.pressed(PAD.START)) && back) $(back)?.click();
+}
+function padUi(dt) {
+  const layer = PAD_LAYERS.find(([id]) => shown(id));
+  if ((layer?.[0] ?? null) !== padLayer) {
+    padLayer = layer?.[0] ?? null;
+    padSel?.classList.remove('pad-focus');
+    padSel = null;
+  }
+  if (layer) return padButtons($(layer[0]), layer[1], dt);
+  const ok = pad.pressed(PAD.A) || pad.pressed(PAD.START);
+  if (menuOpen) {
+    if (pad.nav === 'up' || pad.nav === 'down') padKey(NAV_KEYS[pad.nav]);
+    if (ok) padKey('Enter');
+    return;
+  }
+  if (shown('play-btn')) { if (ok) $('play-btn').click(); return; }
+  if (pad.nav) padKey(NAV_KEYS[pad.nav]);
+  if (ok) padKey('Enter');
+  if ((pad.pressed(PAD.X) || pad.pressed(PAD.SELECT)) && shown('progress-open')) $('progress-open').click();
+  if (pad.pressed(PAD.Y) && shown('settings-open')) $('settings-open').click();
+}
+function padLoop(t) {
+  requestAnimationFrame(padLoop);
+  const dt = padLast ? Math.min(0.1, (t - padLast) / 1000) : 0;
+  padLast = t;
+  pad.poll(dt);
+  if (!pad.connected) return;
+  if (pad.touched) setPadPrompts(true);
+  if (padFight?.(dt)) return;
+  padUi(dt);
+}
+requestAnimationFrame(padLoop);
 
 // Title-screen music: one shared instance for character + boss select
 const titleMusic = new Audio('assets/audio/crown_of_mirth_2026-11-14t154354.mp3');
@@ -1656,6 +1737,7 @@ let shakeAmt = 0;
 let hitstop = 0;
 let gameTime = 0;
 const keys = {};
+const padMove = new THREE.Vector2(); // left stick (x right, y back), for the dodge direction
 
 function tryAttack(kind) {
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0) return false;
@@ -2198,6 +2280,7 @@ function tryDodge() {
   if (keys.KeyS || keys.ArrowDown) dir.sub(f);
   if (keys.KeyD || keys.ArrowRight) dir.add(r);
   if (keys.KeyA || keys.ArrowLeft) dir.sub(r);
+  if (dir.lengthSq() < 0.01) dir.addScaledVector(f, -padMove.y).addScaledVector(r, padMove.x); // left stick
   if (dir.lengthSq() < 0.01) dir.copy(f).negate();
   dir.normalize();
   dodgeDir.copy(dir);
@@ -3237,15 +3320,15 @@ function resetUlt() {
 
 // Abilities with cooldowns (Deflect, the boulder charge): a small bar each under the ultimate
 const ABILITIES = [
-  cls.deflect && { key: 'E', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
-  cls.heavy?.roll?.cooldown && { key: 'RMB', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
+  cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
+  cls.heavy?.roll?.cooldown && { key: 'RMB', padKey: 'RT', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
 ].filter(Boolean);
 let abilityEls = null;
 function updateAbilityHud() {
   if (!ABILITIES.length) return;
   if (!abilityEls) {
     const box = $('abilities');
-    box.innerHTML = ABILITIES.map(a => `<div class="ab"><span class="ab-key">${a.key}</span><span class="ab-name">${a.name}</span><div class="ab-bar"><i></i></div></div>`).join('');
+    box.innerHTML = ABILITIES.map(a => `<div class="ab"><span class="ab-key"><span class="kb">${a.key}</span><span class="gp">${a.padKey}</span></span><span class="ab-name">${a.name}</span><div class="ab-bar"><i></i></div></div>`).join('');
     abilityEls = [...box.querySelectorAll('.ab')];
   }
   ABILITIES.forEach((a, i) => {
@@ -3276,7 +3359,7 @@ function updateUltHud() {
   el.classList.toggle('ready', ready);
   el.classList.toggle('flash', flash);
   el.querySelector('.ult-fill').style.width = `${(ultMeter.value / ULTIMATE.max) * 100}%`;
-  el.querySelector('.ult-key').textContent = ready ? 'PRESS F' : `${Math.floor(ultMeter.value)}% · DAMAGE & TIMED EVADES`;
+  el.querySelector('.ult-key').textContent = ready ? (document.body.classList.contains('pad') ? 'PRESS Y' : 'PRESS F') : `${Math.floor(ultMeter.value)}% · DAMAGE & TIMED EVADES`;
 }
 
 // ---------- Input ----------
@@ -3309,6 +3392,11 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape') { clearCombatInput(); return; }
   if (!running || ended || !player.active) return;
   keys[e.code] = true;
+  fightPress(e.code, e.repeat);
+});
+// One fight key press, from the keyboard or the gamepad
+function fightPress(code, repeat = false) {
+  const e = { code, repeat };
   if (e.code === 'KeyF' && !e.repeat) requestAction('ultimate');
   if (e.code === 'Space' && !e.repeat && running && !ended && player.active && player.grounded && dodgeT <= 0) sfx('jump', { vol: 0.45 });
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
@@ -3329,10 +3417,48 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
     lockedOn = !lockedOn && boss.alive;
   }
-});
+}
 window.addEventListener('keyup', e => {
   keys[e.code] = false;
 });
+// Gamepad in the fight: left stick moves, right stick looks, Souls-style shoulders attack
+const PAD_LOOK = 1300; // right stick at full tilt, in mouse pixels per second (about 3.2 rad/s)
+let padHolding = false;
+padFight = dt => {
+  if (!(running && !ended && player.active)) {
+    if (padHolding) {
+      padHolding = false;
+      padMove.set(0, 0);
+      player.setAxis(0, 0);
+      player.setAction('jump', false);
+      player.setAction('run', false);
+      keys.Space = false;
+    }
+    return false;
+  }
+  padHolding = true;
+  padMove.set(pad.lx, pad.ly);
+  player.setAxis(pad.lx, pad.ly);
+  if (introT > 0.8 && (Math.hypot(pad.lx, pad.ly) > 0.5 || pad.pressed(PAD.A) || pad.pressed(PAD.B))) introT = 0.8;
+  if (!lockedOn && (pad.rx || pad.ry)) {
+    // Squared response: fine aim near the centre, a fast turn at full tilt
+    const k = settings.sens * PAD_LOOK * dt, inv = settings.invertY ? -1 : 1;
+    player.look(Math.sign(pad.rx) * pad.rx * pad.rx * k, Math.sign(pad.ry) * pad.ry * pad.ry * k * 0.7 * inv);
+  }
+  const P = i => pad.pressed(i);
+  if (P(PAD.A)) { keys.Space = true; player.setAction('jump', true); fightPress('Space'); }
+  if (pad.released(PAD.A)) { keys.Space = false; player.setAction('jump', false); }
+  if (P(PAD.B)) fightPress('ShiftLeft');
+  player.setAction('run', pad.held(PAD.B) || pad.held(PAD.L3));
+  if (P(PAD.RB)) requestAction('light');
+  if (P(PAD.RT)) requestAction('heavy');
+  if (P(PAD.X)) fightPress('KeyR');
+  if (P(PAD.Y) || P(PAD.LT)) fightPress('KeyF');
+  if (P(PAD.LB)) fightPress('KeyE');
+  if (P(PAD.R3)) fightPress('KeyQ');
+  if (P(PAD.START) || P(PAD.SELECT)) { clearCombatInput(); player.pause(); }
+  return true;
+};
 renderer.domElement.addEventListener('mousedown', e => {
   if (e.button === 2) requestAction('heavy');
 });
@@ -3348,9 +3474,10 @@ document.querySelectorAll('.change-class').forEach(btn => {
 $('play-btn').onclick = () => {
   if (!profile.howtoSeen) {
     $('title').classList.add('hidden');
-    $('howto-extra').innerHTML = [cls.doubleJump && 'Space in the air: double jump', cls.float && 'Hold Space: float',
-      cls.ballForm && 'Hold Space: boulder form', cls.deflect && 'E: deflect, sending projectiles back',
-      cls.dodge.strike && 'Shift: swift strike, a dash that cuts through him', ULT && `F when charged: ${ULT.name}`]
+    const kp = (kb, gp) => `<i class="kb">${kb}</i><i class="gp">${gp}</i>`;
+    $('howto-extra').innerHTML = [cls.doubleJump && `${kp('Space', 'A')} in the air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
+      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form`, cls.deflect && `${kp('E', 'LB')}: deflect, sending projectiles back`,
+      cls.dodge.strike && `${kp('Shift', 'B')}: swift strike, a dash that cuts through him`, ULT && `${kp('F', 'Y')} when charged: ${ULT.name}`]
       .filter(Boolean).map(t => `<div>${t}</div>`).join('');
     $('howto').classList.remove('hidden');
     return;
@@ -3416,12 +3543,13 @@ function beginFight() {
   $('title').classList.add('hidden');
   $('hp-bar').style.width = Math.min(100, 55 + (MAX_HP / 170) * 45) + '%';
   ['hud-top', 'boss-hud', 'controls'].forEach(id => $(id).classList.remove('hidden'));
-  if (cls.doubleJump && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Space in air: double jump';
-  if (cls.float && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: float';
-  if (cls.ballForm && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: boulder form (faster, rams the boss)<br>RMB: boulder charge (4 s cooldown)';
-  if (cls.deflect && !$('controls').dataset.extra) $('controls').innerHTML += '<br>E: deflect (projectiles fly back)';
-  if (cls.dodge.strike && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Shift: swift strike (cuts through)';
-  if (ULT && !$('controls').dataset.extra) $('controls').innerHTML += `<br>F: ultimate (${ULT.name})`;
+  if (!$('controls').dataset.extra) {
+    const kp = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
+    $('controls').innerHTML += [cls.doubleJump && `${kp('Space', 'A')} in air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
+      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form (faster, rams the boss)<br>${kp('RMB', 'RT')}: boulder charge (4 s cooldown)`,
+      cls.deflect && `${kp('E', 'LB')}: deflect (projectiles fly back)`, cls.dodge.strike && `${kp('Shift', 'B')}: swift strike (cuts through)`,
+      ULT && `${kp('F', 'Y')}: ultimate (${ULT.name})`].filter(Boolean).map(t => '<br>' + t).join('');
+  }
   $('controls').dataset.extra = '1';
   running = true;
   fight.t0 = gameTime;

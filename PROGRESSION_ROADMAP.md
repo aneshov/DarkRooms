@@ -113,7 +113,7 @@ the furthest boss reached. XP: 60 per boss felled, plus 200 for a clear and 150 
    land on the first win), and whether Depth VI is beatable by a skilled player with each fighter.
 2. **More bosses.** Content is the real limit on replay; progression cannot substitute for it.
 4. **More vestments.** Real alternate skins (Meshy) for mastery rank V, if the art budget allows.
-5. **Controller support and a key-rebinding screen.** Both are expected for a paid PC release.
+5. **Key-rebinding screen.** Expected for a paid PC release. (Controller support is in: `gamepad.js`.)
 6. **Desktop/Steam build.** Package the web game, add Steam achievements (mapped 1:1 to vows) and Steam
    Cloud for the profile JSON, then decide the price from the content scope at that point.
 7. **Co-op.** Only after the above. It needs one authoritative simulation and separate co-op records.

@@ -214,6 +214,10 @@
       .menu-buttons button { margin: 0 !important; font-size: 15px !important; padding: 14px 18px !important; }
       .menu-buttons button.on { background: #3a2a9a !important; color: #fff !important; }
       .menu-buttons button.on::before { content: '\25B6  '; color: #ffe08a; }
+      /* Controller prompts: shown instead of the keyboard ones while a gamepad is in use */
+      .gp { display: none; } body.pad .gp { display: inline; } body.pad .kb { display: none; }
+      #howto i { font-style: normal; }
+      .pad-focus { outline: 2px solid #ffe08a !important; outline-offset: 3px; }
       .menu-hint { font-size: 8px; color: #6a76b8; letter-spacing: 1px; text-transform: uppercase; }
       .menu-version { position: absolute; left: 22px; bottom: 18px; font-size: 8px; color: #4a52a0; }
       #credits, #goodbye { z-index: 7; background: rgba(5,5,25,.92) !important; }
@@ -266,7 +270,7 @@
         <div id="ult"></div>
         <div id="abilities"></div>
       </div>
-      <div id="controls" class="hidden">LMB light · RMB heavy<br>Shift dodge · Space jump · Q lock-on<br>R drink flask · Esc pause</div>
+      <div id="controls" class="hidden"><span class="kb">LMB light · RMB heavy<br>Shift dodge · Space jump · Q lock-on<br>R drink flask · Esc pause</span><span class="gp">RB light · RT heavy<br>B dodge · A jump · R3 lock-on<br>X drink flask · Start pause</span></div>
       <div id="boss-hud" class="hidden">
         <div id="boss-name">Morgrath, the Fallen Knight</div>
         <div class="bar" id="boss-bar"><div id="boss-fill"></div><div id="poise-fill" style="width:0%"></div></div>
@@ -283,7 +287,7 @@
           <button id="m-credits">Credits</button>
           <button id="m-exit">Exit</button>
         </nav>
-        <div class="menu-hint">&#9650; &#9660; to choose &nbsp;·&nbsp; Enter to confirm</div>
+        <div class="menu-hint"><span class="kb">&#9650; &#9660; to choose &nbsp;·&nbsp; Enter to confirm</span><span class="gp">D-pad to choose &nbsp;·&nbsp; A to confirm</span></div>
         <div class="menu-version">v1.1</div>
       </div>
       <div id="credits" class="screen hidden">
@@ -319,7 +323,7 @@
           <button id="sel-go">SELECT</button>
           <p id="loading">LOADING...</p>
           <button id="play-btn" class="hidden">ENTER ARENA</button>
-          <div class="sel-hint">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</div>
+          <div class="sel-hint"><span class="kb">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</span><span class="gp">D-pad to browse &nbsp;·&nbsp; A select &nbsp;·&nbsp; X progress &nbsp;·&nbsp; Y settings</span></div>
         </div>
         <div class="credit">Dark Rooms · v1.0</div>
         <button id="progress-open" class="hidden">Progress</button>
@@ -348,10 +352,10 @@
         <div class="panel">
           <p class="howto-lead">Every foe telegraphs: watch the glowing ground and the wind-up, roll <b>through</b> the blow, then punish the recovery.</p>
           <div class="howto-grid">
-            <div><b>WASD</b> move · <b>Mouse</b> look</div><div><b>LMB</b> light · <b>RMB</b> heavy</div>
-            <div><b>Shift</b> dodge (invincible for a moment)</div><div><b>Space</b> jump</div>
-            <div><b>Q</b> lock on</div><div><b>R</b> drink a flask (he may punish it)</div>
-            <div><b>F</b> ultimate when the bar is full</div><div><b>Esc</b> pause</div>
+            <div><b><i class="kb">WASD</i><i class="gp">L-stick</i></b> move · <b><i class="kb">Mouse</i><i class="gp">R-stick</i></b> look</div><div><b><i class="kb">LMB</i><i class="gp">RB</i></b> light · <b><i class="kb">RMB</i><i class="gp">RT</i></b> heavy</div>
+            <div><b><i class="kb">Shift</i><i class="gp">B</i></b> dodge (invincible for a moment)</div><div><b><i class="kb">Space</i><i class="gp">A</i></b> jump</div>
+            <div><b><i class="kb">Q</i><i class="gp">R3</i></b> lock on</div><div><b><i class="kb">R</i><i class="gp">X</i></b> drink a flask (he may punish it)</div>
+            <div><b><i class="kb">F</i><i class="gp">Y / LT</i></b> ultimate when the bar is full</div><div><b><i class="kb">Esc</i><i class="gp">Start</i></b> pause</div>
           </div>
           <div class="howto-extra" id="howto-extra"></div>
           <p class="howto-lead">Stamina runs every swing and roll: never empty it next to him. At half health he enrages.</p>
