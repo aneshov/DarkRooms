@@ -22,7 +22,7 @@ export const CLASSES = {
       // Oathbound: a roll that a blow passes through readies a counter (the next melee hit within the window)
       counter: { mul: 1.6, window: 1.6 },
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 18 },
-      light: { cost: 14, dmg: 35, poise: 14, range: 2.9, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
+      light: { cost: 14, dmg: 33, poise: 14, range: 2.9, clips: ['Sword_Regular_A', 'Sword_Regular_B'] }, // the riposte does the heavy lifting
       heavy: { cost: 28, dmg: 82, poise: 42, range: 3.3, clips: ['Sword_Attack'] },
       // Ultimate (F): three pillars of holy moonfire crash down on the boss while a sacred aegis shields him
       ult: { type: 'judgment', name: 'Oath of Judgment', active: 6, desc: 'Three pillars of moonfire smite the foe; a holy aegis halves damage taken.', clip: 'Sword_Attack' },
@@ -216,7 +216,7 @@ export const CLASSES = {
       // Swift Strike: the dodge is a dash that cuts through him (and works in the air); free during Spirit Blade
       dodge: { speed: 17, time: 0.34, iframes: 0.22, cost: 16, air: true, clip: 'Sword_Dash', strike: { dmg: 28, poise: 14 }, freeInForm: true },
       deflect: { time: 1.1, cooldown: 7 },
-      light: { cost: 10, dmg: 9, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'],
+      light: { cost: 10, dmg: 7, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'], // 3 x 7: ranged pays for its safety
         projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
       heavy: { cost: 20, dmg: 11, poise: 5, range: 0, clips: ['OverhandThrow'],
         projectile: { speed: 36, size: 0.36, color: 0x5affb0, homing: 0.3, count: 3, spread: 0.2, look: 'shuriken' } },

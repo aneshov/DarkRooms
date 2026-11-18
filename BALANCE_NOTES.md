@@ -1,3 +1,16 @@
+# Balance pass — 19 November 2026
+
+`scripts/balance-report.mjs` (ideal light DPS including stamina rest) flagged two outliers after the feel pass
+and the new E abilities:
+
+- Shinobi led every fighter at 69.3 DPS while throwing shuriken from range. Ranged fighters should pay for safety
+  (Mage 42.9, Fairy 38.5), so his light is now 3 × 7 instead of 3 × 9: 53.9.
+- Knight had the best melee DPS (61.9) on top of the second-best effective HP (129) and two defensive tools
+  (Bulwark, Oathbound Riposte). Light 35 → 33: 58.4. The riposte (×1.6) is where his damage should come from.
+
+The Ashen Widow reads lowest (35.7) but the report ignores her ×1.8 backstabs and marks; played from behind she
+sits around 55. Ossian (1,450 HP, 1.0 speed) and the Oathless (51.8) need real playtests before tuning.
+
 # Combat balance pass — 16 November 2026
 
 Blood Moon animation replacement: the previous reference-pose retarget still
