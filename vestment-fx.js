@@ -20,6 +20,7 @@ export const VESTMENT_FX = {
   moonsilver: { prop: 'crescent', motes: { colors: [0xffffff, 0xd8e4ff, 0xb8c8ff], rate: 18, rise: 0.45, spread: 0.6, size: 0.045, life: 1.5 }, light: 0xd8e4ff },
   barrow: { prop: 'candles', motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 18, rise: 0.7, spread: 0.6, size: 0.05, life: 1.4 }, light: 0x6aff4a },
   lantern: { prop: 'lantern', motes: { colors: [0xffe0a0, 0xffc870, 0xfff6e0], rate: 14, rise: 0.35, spread: 0.6, size: 0.045, life: 1.6 }, light: 0xffc870 },
+  starfall: { prop: 'starCrown', motes: { colors: [0xfff2c4, 0xffe08a, 0xc8d0ff], rate: 16, rise: -0.55, spread: 0.7, size: 0.045, life: 1.7, from: 'top' }, light: 0xffe8a8 },
   spectral: { prop: 'halo', motes: { colors: [0x6affe0, 0xd0fff4, 0x2ab8a0], rate: 22, rise: 0.3, spread: 0.55, size: 0.05, life: 1.4 }, light: 0x5affd8 },
   abyssal: { prop: 'horns', motes: { colors: [0x6a1aa0, 0x2a0a40, 0xb040ff], rate: 30, rise: 1.2, spread: 0.45, size: 0.065, life: 1.0 }, light: 0x8a2aff },
 };
@@ -204,6 +205,20 @@ function buildProp(kind) {
       g.add(ring, glow);
       g.userData.bob = true;
     }
+  } else if (kind === 'starCrown') {
+    // Seven little four-pointed stars circling over the head on a faint ring, slowly turning
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.005, 3, 32), add(0xc8d0ff, 0.35));
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU, big = i % 2 === 0;
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(big ? 0.032 : 0.022), add(big ? 0xfff2c4 : 0xffe08a, 1));
+      star.scale.set(0.45, 1, 0.45);
+      star.position.set(Math.cos(a) * 0.19, 0.02 + (big ? 0.025 : 0), Math.sin(a) * 0.19);
+      g.add(star);
+    }
+    g.position.y = 0.12;
+    g.userData.spin = 0.6;
   } else if (kind === 'crescent') {
     // A crescent moon floating above and behind the head
     const shape = new THREE.Shape();
@@ -303,7 +318,7 @@ function findHeadBone(root) {
 
 // A short description of what a vestment adds, for the wardrobe and the results card
 const PROP_NAMES = { crown: 'a golden crown', circlet: 'an ember circlet', halo: 'a halo', eclipseHalo: 'an eclipse halo',
-  crescent: 'a floating crescent moon', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
+  crescent: 'a floating crescent moon', starCrown: 'a ring of stars', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
 export function vestmentPerks(id) {
   const c = VESTMENT_FX[id];
   if (!c) return '';
