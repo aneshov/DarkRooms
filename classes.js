@@ -175,6 +175,7 @@ export const CLASSES = {
       },
       // The anchor greatsword (Meshy): barnacled iron, anchor-fluke tip, rope grip, ring pommel
       weapon: 'assets/models/ps2_anchor_greatsword.glb', weaponH: 1.8, grip: 0.36,
+      twoHanded: { at: 0.2 }, // the off hand closes on the grip just above the ring pommel (two-hand.js)
       fxColors: [0x40e0d0, 0xc8a060, 0xd8fff8, 0x06202a], // drowned aqua, brass, sea-foam, the deep
       height: 2.0, hp: 125, stamina: 115, speed: 7.2, armor: 0.12, atkSpeed: 1.05, // EHP 142, hulking but not slow
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 18 },
@@ -214,12 +215,15 @@ export const CLASSES = {
         projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
       heavy: { cost: 20, dmg: 11, poise: 5, range: 0, clips: ['OverhandThrow'],
         projectile: { speed: 36, size: 0.36, color: 0x5affb0, homing: 0.3, count: 3, spread: 0.2, look: 'shuriken' } },
-      // Ultimate (F): Spirit Blade. 6 s with the katana drawn: wide heavy slashes, and Swift Strike costs nothing
-      ult: { type: 'spiritblade', name: 'Spirit Blade', active: 6, glow: 0x3affa0, clip: 'Sword_Regular_C',
-        desc: 'Draw the spirit katana for 6s: your attacks become wide jade slashes and Swift Strike is free and hits harder.',
+      // Ultimate (F): Jade Dragon. A spirit dragon dives through the foe; 7 s with the katana drawn (ranged jade slashes)
+      ult: { type: 'spiritblade', name: 'Jade Dragon', active: 7, glow: 0x3affa0, clip: 'Sword_Regular_C',
+        desc: 'Unleash the fox spirit as a jade dragon that coils around you and dives through the foe again and again. For 7s the katana is drawn: swings throw jade crescents, the heavy hurls a cross of great slashes, and Swift Strike is free and chains dash after dash.',
+        dragon: { dmg: 30, poise: 14, size: 1 },
         attacks: {
-          light: { projectile: null, range: 3.8, dmg: 42, poise: 16, clips: ['Sword_Regular_A', 'Sword_Regular_B'], lunge: 6, lungeTime: 0.15 },
-          heavy: { projectile: null, range: 4.2, dmg: 70, poise: 30, clips: ['Sword_Regular_C'], lunge: 12, lungeTime: 0.25 },
+          light: { projectile: null, range: 3.8, dmg: 40, poise: 15, clips: ['Sword_Regular_A', 'Sword_Regular_B'], lunge: 6, lungeTime: 0.15,
+            wave: { speed: 30, size: 0.9, color: 0x3affa0, homing: 0.3, count: 1, look: 'rift', dmg: 14, poise: 4 } },
+          heavy: { range: 4.2, dmg: 44, poise: 26, clips: ['Sword_Regular_C'], lunge: 10, lungeTime: 0.22,
+            projectile: { speed: 34, size: 1.5, color: 0x3affa0, homing: 0.4, count: 2, spread: 0.18, look: 'rift' } },
         } },
       bars: { vigor: 1, might: 3, agility: 5 },
     },

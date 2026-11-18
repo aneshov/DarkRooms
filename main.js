@@ -16,6 +16,7 @@ import { createSpells } from './spells.js';
 import { createVestmentFx, vestmentPerks, applyVestmentLook } from './vestment-fx.js';
 import * as Prog from './progression.js';
 import { createGamepad, PAD } from './gamepad.js';
+import { createTwoHandGrip } from './two-hand.js';
 
 const $ = id => document.getElementById(id);
 
@@ -1632,6 +1633,9 @@ const weaponBinding = swordGltf
     grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim,
   }) : null;
 const swordInHand = !!weaponBinding;
+// A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
+const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
+let twoHandLast = 0;
 
 // Clip durations so attack timing matches the animation
 const clipDur = {};
@@ -2311,7 +2315,9 @@ const ROLL_UP_AT = 0.6;
 const ROLL_GRACE = 0.1;
 
 function tryDodge() {
-  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
+  // Jade Dragon form: Swift Strike chains, a fresh dash from halfway through the last one
+  const chain = buff.form > 0 && cls.dodge.freeInForm && dodgeT > 0 && dodgeT < DODGE_TIME * 0.55;
+  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || (dodgeT > 0 && !chain) || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
   if (!(player.grounded || cls.dodge.air) || !spendStamina(buff.form > 0 && cls.dodge.freeInForm ? 0 : cls.dodge.cost)) return false;
   dodgeStruck = false;
   attack = null;
@@ -3279,6 +3285,7 @@ function tryUlt() {
     }
     case 'spiritblade': { // Shinobi
       buff.form = ULT.active;
+      summonDragon();
       setAura(0x3affa0, 26);
       groundRing(here, 4, 0x3affa0, 0.6);
       emitGlitter(new THREE.Vector3(here.x, 1.2, here.z), [0x3affa0, 0xd0ffe8, 0x0a3a24], 40, 3);
@@ -3302,8 +3309,117 @@ function tryUlt() {
   return true;
 }
 
+// ---------- Jade Dragon (Shinobi ultimate): a spirit dragon coils around him and dives through the foe ----------
+const dragon = { on: false, segs: [], hist: [], head: new THREE.Vector3(), vel: new THREE.Vector3(), t: 0, hitCd: 0, fade: 0 };
+function buildDragon() {
+  const body = new THREE.SphereGeometry(1, 8, 6);
+  const mat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const jade = mat(0x3affa0), pale = mat(0xd0ffe8), deep = mat(0x0f8a5a);
+  for (let i = 0; i < 34; i++) {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(body, jade);
+    const glow = new THREE.Mesh(body, pale); // a brighter heart inside each scale of the body
+    glow.scale.setScalar(0.55);
+    g.add(core, glow);
+    // fins along the back, every few segments
+    if (i > 2 && i % 3 === 0) {
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.2, 4), deep);
+      fin.position.y = 0.9;
+      g.add(fin);
+    }
+    g.visible = false;
+    scene.add(g);
+    dragon.segs.push(g);
+  }
+  // the head: a long snout, two swept horns and glowing eyes
+  const head = dragon.segs[0];
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.2, 6), jade);
+  snout.rotation.x = Math.PI / 2;
+  snout.position.z = 1.3;
+  head.add(snout);
+  for (const sx of [-1, 1]) {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.6, 4), pale);
+    horn.position.set(sx * 0.5, 0.8, -0.5);
+    horn.rotation.set(-1.1, 0, sx * 0.3);
+    head.add(horn);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), mat(0xffffff));
+    eye.position.set(sx * 0.45, 0.35, 0.7);
+    head.add(eye);
+  }
+}
+function summonDragon() {
+  if (!dragon.segs.length) buildDragon();
+  const p = player.position;
+  dragon.on = true;
+  dragon.t = 0;
+  dragon.fade = 0;
+  dragon.hitCd = 0.6;
+  dragon.head.set(p.x, p.y + 0.5, p.z);
+  dragon.vel.set(0, 18, 0);
+  dragon.hist = Array.from({ length: 120 }, () => dragon.head.clone());
+  for (const s of dragon.segs) s.visible = true;
+  sfx(KIT.ult, { vol: 0.8, rate: 0.8 });
+}
+function hideDragon() {
+  dragon.on = false;
+  for (const s of dragon.segs) s.visible = false;
+}
+const _dg = new THREE.Vector3(), _dd = new THREE.Vector3();
+function updateDragon(dt) {
+  if (!dragon.on) return;
+  dragon.t += dt;
+  const live = buff.form > 0;
+  dragon.fade = THREE.MathUtils.clamp(dragon.fade + (live ? dt * 3 : -dt * 2), 0, 1);
+  if (!live && dragon.fade <= 0) { hideDragon(); return; }
+  const p = player.position, cfg = ULT.dragon || {};
+  // Coil around him, rising; then dive through the foe and out the far side; repeat
+  const cyc = dragon.t % 2.3;
+  if (cyc < 1.1 || !boss.alive) {
+    const a = dragon.t * 4.2;
+    _dg.set(p.x + Math.cos(a) * 3.4, p.y + 2.6 + Math.sin(dragon.t * 2) * 1.2, p.z + Math.sin(a) * 3.4);
+  } else {
+    _dd.set(boss.pos.x - p.x, 0, boss.pos.z - p.z).normalize();
+    _dg.set(boss.pos.x + _dd.x * 6, boss.pos.y + 1.6, boss.pos.z + _dd.z * 6);
+  }
+  _dd.subVectors(_dg, dragon.head);
+  const steer = cyc < 1.1 ? 40 : 70;
+  dragon.vel.addScaledVector(_dd.normalize(), steer * dt);
+  const maxV = cyc < 1.1 ? 16 : 30;
+  if (dragon.vel.length() > maxV) dragon.vel.setLength(maxV);
+  dragon.head.addScaledVector(dragon.vel, dt);
+  if (dragon.head.y < 0.6) { dragon.head.y = 0.6; dragon.vel.y = Math.abs(dragon.vel.y); }
+  dragon.hist.unshift(dragon.head.clone());
+  dragon.hist.length = 120;
+  const n = dragon.segs.length;
+  for (let i = 0; i < n; i++) {
+    const s = dragon.segs[i], at = dragon.hist[Math.min(119, i * 2)];
+    s.position.copy(at);
+    s.position.y += Math.sin(dragon.t * 9 - i * 0.5) * 0.15;
+    if (i === 0) s.lookAt(_dg.copy(at).add(dragon.vel));
+    else s.lookAt(dragon.hist[Math.max(0, i * 2 - 1)]);
+    // Long overlapping scales taper to a whip of a tail: one continuous serpent, not a string of beads
+    const k = (i === 0 ? 1.0 : (1 - i / n) * 0.7 + 0.12) * dragon.fade * (cfg.size || 1);
+    if (i === 0) s.scale.setScalar(k);
+    else s.scale.set(k, k * 0.8, k * 2.4);
+    s.children[0].material.opacity = 0.75 * dragon.fade;
+  }
+  if (Math.random() < dt * 30) emitGlitter(dragon.hist[Math.floor(Math.random() * 80)], [0x3affa0, 0xd0ffe8, 0xffffff], 1, 0.6);
+  // The head tears through whatever it passes
+  dragon.hitCd -= dt;
+  if (live && dragon.hitCd <= 0) {
+    boss.hitMinionAt?.(dragon.head, 2.4, cfg.dmg || 30);
+    if (boss.alive && Math.hypot(dragon.head.x - boss.pos.x, dragon.head.z - boss.pos.z) < 2.8 && Math.abs(dragon.head.y - (boss.pos.y + 1.6)) < 3) {
+      dragon.hitCd = 0.9;
+      applyBossDamage(cfg.dmg || 30, cfg.poise || 14, 'heavy', dragon.head.clone(), false, 'ultimate');
+      spells.hit('blade', dragon.head.clone(), camera, { color: 0x3affa0, heavy: true });
+      shakeAmt = Math.max(shakeAmt, 0.5);
+      sfx(KIT.strike, { vol: 0.9, rate: 0.8 });
+    }
+  }
+}
 function updateUlt(dt) {
   if (!ULT) return;
+  updateDragon(dt);
   ultLock = Math.max(0, ultLock - dt);
   ultFlash = Math.max(0, ultFlash - dt);
   bossFreezeT = Math.max(0, bossFreezeT - dt);
@@ -3429,6 +3545,7 @@ function resetUlt() {
   ultLock = 0;
   bossFreezeT = sleepT = 0;
   for (const k in buff) buff[k] = 0;
+  hideDragon();
   markT = 0;
   deflectT = deflectCd = 0;
   abilityCd = guardT = iaiT = howlT = 0;
@@ -3645,6 +3762,13 @@ function introCamera(dt) {
   const draw = renderer.render.bind(renderer);
   renderer.render = (s, cam) => {
     if (introT > 0 && cam === camera) applyIntroCamera();
+    if (twoHand && cam === camera) {
+      const now = performance.now(), dt = twoHandLast ? Math.min(0.1, (now - twoHandLast) / 1000) : 0;
+      twoHandLast = now;
+      // Let go for rolls, a flask, a blow taken, death and the take-off of a leap
+      const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
+      twoHand.apply(free ? 0 : 1, dt);
+    }
     draw(s, cam);
   };
 }
@@ -3864,7 +3988,7 @@ function updatePlayer(dt) {
     if (a.wave && !a.waved && a.t >= a.hitAt) {
       a.waved = true;
       castProjectiles({ ...a, projectile: a.wave, dmg: a.wave.dmg, poise: a.wave.poise ?? 4, kind: 'light' });
-      sfx(KIT.wave, { vol: 0.7 });
+      sfx(KIT.wave || KIT.light, { vol: 0.7 });
     }
     if (!a.hit && a.t >= a.hitAt) {
       if (a.summon) { a.hit = true; summonMinions(a.summon); }
@@ -4848,7 +4972,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
-  get sword() { return swordPivot; }, tryAbility, get abilityCd() { return abilityCd; },
+  get sword() { return swordPivot; }, get twoHand() { return twoHand; }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
   vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };
