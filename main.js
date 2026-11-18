@@ -140,10 +140,10 @@ const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultread
   // Capture before SELECT / ENTER ARENA changes or hides the menu.
   document.addEventListener('click', event => {
     const button = event.target instanceof Element
-      ? event.target.closest('button#sel-prev, button#sel-next, button#sel-go')
+      ? event.target.closest('button#sel-prev, button#sel-next, button#sel-go, .menu-buttons button')
       : null;
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return;
-    playMenuButtonClick(button.id === 'sel-go');
+    playMenuButtonClick(button.id === 'sel-go' || button.id === 'm-start');
   }, true);
 }
 
@@ -228,6 +228,57 @@ $('save-file').onchange = async () => {
   profile = res.profile;
   if (saveNow()) location.reload();
 };
+
+// ---------- Main menu ----------
+// Shown first, over the moonlit hub (the camera slowly circles it). Start eases into fighter select.
+const CREDITS = [
+  ['Dark Rooms', 'A PS2-era boss rush in the moonlit ruins'],
+  ['Engine', 'three.js · Rapier physics · Rosebud starter kit'],
+  ['Characters, bosses & textures', 'Generated with Meshy, rigged and animated in Meshy'],
+  ['Sound effects & voices', 'Generated with ElevenLabs, processed offline'],
+  ['Music', 'Title: Crown of Mirth · Fight: Boss Theme'],
+  ['Fonts', 'Press Start 2P · VT323 · Pirata One · EB Garamond'],
+  ['Thanks', 'to everyone who walks into the dark rooms'],
+];
+let menuOpen = true;
+let menuIdx = 0;
+let menuT = 0; // seconds the menu has been up (the camera's slow circle)
+const menuButtons = ['m-start', 'm-options', 'm-credits', 'm-exit'];
+function menuFocus(i) {
+  menuIdx = (i + menuButtons.length) % menuButtons.length;
+  menuButtons.forEach((id, k) => $(id).classList.toggle('on', k === menuIdx));
+}
+function closeMenu() {
+  if (!menuOpen) return;
+  menuOpen = false;
+  $('menu').classList.add('hidden');
+  $('title').classList.remove('hidden');
+}
+$('m-start').onclick = closeMenu;
+$('m-options').onclick = () => openSettings();
+$('m-credits').onclick = () => {
+  $('credits-body').innerHTML = CREDITS.map(([h, t]) => `<h3>${h}</h3><div>${t}</div>`).join('');
+  $('credits').classList.remove('hidden');
+};
+$('credits-close').onclick = () => $('credits').classList.add('hidden');
+$('m-exit').onclick = () => {
+  window.close(); // only works for windows a script opened; otherwise say goodbye
+  setTimeout(() => $('goodbye').classList.remove('hidden'), 150);
+};
+$('goodbye-back').onclick = () => $('goodbye').classList.add('hidden');
+menuButtons.forEach((id, k) => $(id).addEventListener('pointerenter', () => menuFocus(k)));
+// While the menu (or one of its pages) is up, the select screens underneath ignore the keyboard
+window.addEventListener('keydown', e => {
+  if (!menuOpen || settingsOpen()) return;
+  const page = !$('credits').classList.contains('hidden') ? 'credits' : !$('goodbye').classList.contains('hidden') ? 'goodbye' : null;
+  if (page) {
+    if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') $(page === 'credits' ? 'credits-close' : 'goodbye-back').click();
+  } else if (e.code === 'ArrowUp' || e.code === 'KeyW') menuFocus(menuIdx - 1);
+  else if (e.code === 'ArrowDown' || e.code === 'KeyS') menuFocus(menuIdx + 1);
+  else if (e.code === 'Enter' || e.code === 'Space') $(menuButtons[menuIdx]).click();
+  e.stopImmediatePropagation();
+  e.preventDefault();
+}, true);
 
 // Title-screen music: one shared instance for character + boss select
 const titleMusic = new Audio('assets/audio/crown_of_mirth_2026-11-14t154354.mp3');
@@ -936,7 +987,13 @@ renderer.setAnimationLoop(time => {
     THREE.MathUtils.lerp(0.4, bp.x, k),
     THREE.MathUtils.lerp(1.6, bp.y + (sc?.y ?? 2.4 * big), k),
     THREE.MathUtils.lerp(12.6, bp.z + (sc?.z ?? 7.5 * big), k));
-  camLook.set(
+  if (menuOpen) {
+    // Main menu: a slow circle around the moonlit ruins
+    menuT += dt;
+    const a = 0.5 + menuT * 0.05;
+    camera.position.set(Math.sin(a) * 15, 4.2, Math.cos(a) * 15 - 2);
+    camLook.set(0, 3.2, -4);
+  } else camLook.set(
     THREE.MathUtils.lerp(0.2, bp.x, k),
     THREE.MathUtils.lerp(1.9, bp.y + (sc?.look ?? 2.2 * big), k),
     THREE.MathUtils.lerp(0, bp.z, k));
@@ -954,7 +1011,7 @@ renderer.setAnimationLoop(time => {
     ring.pillars.forEach((m, i) => { m.material.opacity = e * (0.38 + 0.12 * Math.sin(time / 1000 * 1.6 + i * 1.7)); });
     if (!ring.on && turned && ring.k < 0.02) closeRing(ring.keep);
   }
-  aura.group.visible = ring.k < 0.5;
+  aura.group.visible = ring.k < 0.5 && !menuOpen;
   if (!camSmooth.init) { camSmooth.pos.copy(camera.position); camSmooth.look.copy(camLook); camSmooth.init = true; }
   const ease = 1 - Math.exp(-7 * dt);
   camSmooth.pos.lerp(camera.position, ease);
@@ -965,6 +1022,7 @@ renderer.setAnimationLoop(time => {
   aura.group.position.copy(bp);
   aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse' }[boss.def.key] || 'red');
   if (preview) {
+    preview.obj.visible = !menuOpen;
     preview.obj.rotation.y += dt * 0.5;
     preview.mixer?.update(dt);
   }

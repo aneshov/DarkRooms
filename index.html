@@ -201,6 +201,25 @@
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
       #pause button { margin-top: 12px; }
       @media (max-height: 760px) { .result .r-vows { display: none; } }
+      /* ---------- Main menu ---------- */
+      #menu { z-index: 6; justify-content: center; gap: 4vh; background: linear-gradient(rgba(5,5,25,.55), rgba(5,5,25,.15) 45%, rgba(5,5,25,.75)) !important; }
+      .menu-logo { display: flex; flex-direction: column; align-items: center; }
+      .menu-title { font-size: clamp(42px, 7vw, 92px); color: #fff; letter-spacing: 6px; padding-left: 6px;
+        text-shadow: 5px 5px 0 #3a2a9a, 10px 10px 0 #000, 0 0 40px rgba(140,150,255,.55);
+        animation: menuBob 3.2s ease-in-out infinite, menuGlow 4.5s ease-in-out infinite; }
+      .menu-sub { font-size: 10px; color: #8a96d8; letter-spacing: 3px; margin-top: 22px; text-transform: uppercase; text-shadow: 2px 2px 0 #000; }
+      @keyframes menuBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+      @keyframes menuGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.25); } }
+      .menu-buttons { display: flex; flex-direction: column; align-items: stretch; gap: 14px; width: 260px; }
+      .menu-buttons button { margin: 0 !important; font-size: 15px !important; padding: 14px 18px !important; }
+      .menu-buttons button.on { background: #3a2a9a !important; color: #fff !important; }
+      .menu-buttons button.on::before { content: '\25B6  '; color: #ffe08a; }
+      .menu-hint { font-size: 8px; color: #6a76b8; letter-spacing: 1px; text-transform: uppercase; }
+      .menu-version { position: absolute; left: 22px; bottom: 18px; font-size: 8px; color: #4a52a0; }
+      #credits, #goodbye { z-index: 7; background: rgba(5,5,25,.92) !important; }
+      #credits-body { width: min(560px, 92vw); max-height: 60vh; overflow-y: auto; padding: 18px 22px; box-sizing: border-box; background: rgba(10,10,36,.94); box-shadow: 0 0 0 4px #0a0a24, 0 0 0 6px #4a52b8; font-size: 9px; line-height: 2; text-align: center; color: #c8d0f0; }
+      #credits-body h3 { font-size: 9px; color: #9fd8ff; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: 2px; }
+      #credits-body h3:first-child { margin-top: 0; }
     </style>
   </head>
   <body>
@@ -219,7 +238,31 @@
         <div class="bar" id="boss-bar"><div id="boss-fill"></div><div id="poise-fill" style="width:0%"></div></div>
       </div>
       <div id="banner"></div>
-      <div id="title" class="screen select-screen">
+      <div id="menu" class="screen">
+        <div class="menu-logo">
+          <div class="menu-title">Dark Rooms</div>
+          <div class="menu-sub">A boss rush in the moonlit ruins</div>
+        </div>
+        <nav class="menu-buttons">
+          <button id="m-start" class="on">Start</button>
+          <button id="m-options">Options</button>
+          <button id="m-credits">Credits</button>
+          <button id="m-exit">Exit</button>
+        </nav>
+        <div class="menu-hint">&#9650; &#9660; to choose &nbsp;·&nbsp; Enter to confirm</div>
+        <div class="menu-version">v1.1</div>
+      </div>
+      <div id="credits" class="screen hidden">
+        <h1>Credits</h1>
+        <div class="panel" id="credits-body"></div>
+        <button id="credits-close">Back</button>
+      </div>
+      <div id="goodbye" class="screen hidden">
+        <h1>The rooms go dark</h1>
+        <p>You can close this tab now.</p>
+        <button id="goodbye-back">Return</button>
+      </div>
+      <div id="title" class="screen select-screen hidden">
         <div class="logo">
           <div class="game-title">Dark Rooms</div>
           <div class="ornament">✦</div>
