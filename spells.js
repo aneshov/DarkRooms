@@ -7,6 +7,8 @@
 //   star   - Fairy: a spinning four-point star with a pink glow
 //   bloom  - Fairy heavy: a six-petal flower turning in its own light
 //   knife  - Shade: a thin glowing blade pointed along its flight
+//   shuriken - Shinobi: a flat four-point star spinning along its flight
+//   rift   - Riftborn: a violet-crimson crescent wave flying flat toward the foe
 // Hit effects tell you what landed: a bright slash and a spray of sparks for blades, three parallel rakes
 // for claws, a dust shockwave for fists, and a ring and star-burst in the spell's colour for magic.
 // Everything is pooled (built once, parked, reused) so a fight never allocates GPU resources mid-swing.
@@ -91,6 +93,18 @@ export function createSpells(scene) {
       parts.inner = new THREE.Mesh(look === 'bloom' ? GEO.petal : GEO.star, add(0xffffff));
       parts.inner.scale.setScalar(0.5);
       g.add(parts.halo, parts.star, parts.inner);
+    } else if (look === 'shuriken') {
+      parts.star = new THREE.Mesh(GEO.star, add(0xffffff));
+      parts.star.scale.setScalar(0.7);
+      parts.halo = sprite(0xffffff, 1.6);
+      g.add(parts.halo, parts.star);
+    } else if (look === 'rift') {
+      parts.arc = new THREE.Mesh(GEO.slash, add(0xffffff));
+      parts.arc.scale.set(1.5, 2.2, 1);
+      parts.inner = new THREE.Mesh(GEO.slash, add(0xffffff));
+      parts.inner.scale.set(1.3, 1.6, 1);
+      parts.halo = sprite(0xffffff, 3.2);
+      g.add(parts.halo, parts.arc, parts.inner);
     } else { // knife
       parts.core = new THREE.Mesh(GEO.blade, add(0xffffff));
       parts.halo = sprite(0xffffff, 1.4);
@@ -125,7 +139,7 @@ export function createSpells(scene) {
     const look = lookOf(p);
     const g = (pools[look] ||= []).pop() || buildProjectile(look);
     tint(g, p.color);
-    g.scale.setScalar(p.size * (look === 'knife' ? 1.6 : look === 'arcane' ? 0.9 : 1));
+    g.scale.setScalar(p.size * (look === 'knife' ? 1.6 : look === 'arcane' ? 0.9 : look === 'rift' ? 1.2 : 1));
     g.userData.t = Math.random() * 10;
     g.rotation.set(0, 0, 0);
     scene.add(g);
@@ -145,6 +159,19 @@ export function createSpells(scene) {
       case 'knife':
         g.lookAt(_q.copy(pos).add(vel));
         if (p.core) p.core.rotation.z += dt * 14;
+        break;
+      case 'shuriken':
+        // Lie flat, spin fast
+        g.lookAt(_q.copy(pos).add(vel));
+        p.star.rotation.set(Math.PI / 2, 0, 0);
+        p.star.rotateZ(t * 30);
+        break;
+      case 'rift':
+        // A crescent facing its flight, wobbling a little as it tears through the air
+        g.lookAt(_q.copy(pos).add(vel));
+        p.arc.rotation.set(0, 0, Math.PI / 2 + Math.sin(t * 18) * 0.05);
+        p.inner.rotation.set(0, 0, Math.PI / 2);
+        p.halo.material.opacity = 0.6 + 0.3 * Math.sin(t * 25);
         break;
       case 'void':
         p.r1.rotation.set(t * 3.1, t * 1.7, 0);
@@ -173,6 +200,8 @@ export function createSpells(scene) {
       case 'soul': return { colors: [color, 0xb8ffe8, 0x1a6a4a], n: 2, spd: 0.7, rise: true };
       case 'star': return { colors: [color, 0xffffff, 0xfff3a0], n: 1, spd: 0.6 };
       case 'bloom': return { colors: [color, 0xfff3a0, 0xa8ffe0], n: 3, spd: 0.8 };
+      case 'shuriken': return { colors: [color, 0xd0ffe8], n: 1, spd: 0.3 };
+      case 'rift': return { colors: [color, 0xff3060, 0x200830], n: 4, spd: 1.2 };
       default: return null;
     }
   }

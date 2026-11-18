@@ -1360,11 +1360,18 @@ boss.yaw = boss.prevYaw = 0;
 boss.sync();
 boss.play(boss.def.hover ? boss.hoverClip() : boss.def.idleClip && boss.clips[boss.def.idleClip] ? boss.def.idleClip : 'Idle', { loop: true, fade: 0.4 });
 
-const [heroGltf, swordGltf, ballGltf] = await Promise.all([
+const [heroGltf, swordGltfRaw, ballGltf] = await Promise.all([
   loadModel(cls.model),
   cls.weapon ? loadModel(cls.weapon) : Promise.resolve(null),
   cls.ball ? loadModel(cls.ball) : Promise.resolve(null),
 ]);
+// A weapon model can already be in use (the Riftblade borrows Morgrath's greatsword): the fighter then gets its own
+// copy, materials included, so neither the fit nor the tint touches the boss's sword
+const swordGltf = swordGltfRaw?.scene.parent ? (() => {
+  const scene = swordGltfRaw.scene.clone(true);
+  scene.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); });
+  return { ...swordGltfRaw, scene };
+})() : swordGltfRaw;
 
 // Map Meshy/Mixamo clip names onto the names the game uses
 const CLIP_ALIASES = {
@@ -1380,7 +1387,7 @@ if (cls.animSource && heroGltf) {
     const wanted = ['Idle', 'Run', 'Sprint_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll',
       'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack', 'Consume', 'Hit_Chest', 'Death01',
       ...(cls.light?.clips || []), ...(cls.heavy?.clips || []), ...(cls.ult?.clip ? [cls.ult.clip] : []),
-      ...Object.values(cls.clipSwap || {})];
+      ...Object.values(cls.clipSwap || {}), ...(cls.extraClips || [])];
     const srcClips = src.animations.filter(c => wanted.includes(c.name));
     const clips = retargetClips(src.scene, srcClips, heroGltf.scene, 30, refPoseFor(cls, src, heroGltf));
     // clipSwap: play another borrowed clip in a role (e.g. the werewolf's hunched idle as his Idle)
@@ -1495,6 +1502,7 @@ player.root.traverse(o => {
   if (o.isMesh) o.castShadow = true;
 });
 // The equipped vestment (before the weapon is attached, so only the body is recoloured)
+if (cls.weaponInUlt) queueMicrotask(() => { swordPivot.visible = false; });
 applyVestment(player.visual, Prog.equippedVestment(profile, keyOfClass(cls)));
 const heroModel = player.visual.children[0] || null;
 if (heroModel) vfx.attach(heroModel, Prog.equippedVestment(profile, keyOfClass(cls)).id, cls.height, player.visual);
@@ -1628,11 +1636,23 @@ const keys = {};
 function tryAttack(kind) {
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0) return false;
   if (dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'attack')) return false;
-  const cfg = ATTACKS[kind];
+  // A transforming ultimate (Riftborn, Spirit Blade) swaps in its own light / heavy while it lasts
+  const formAtk = buff.form > 0 && ULT?.attacks?.[kind];
+  const cfg = formAtk ? { ...ATTACKS[kind], ...formAtk } : ATTACKS[kind];
   if (!cfg) return false;
   if (cfg.roll && gameTime < rollReadyAt) return false; // the boulder charge is on cooldown
   if (!spendStamina(cfg.cost)) return false;
   const aim = attackDirection();
+  // Rift Step: tear through the dark and come out behind him, already swinging
+  if (cfg.blinkBehind && boss.alive) {
+    const from = player.position.clone();
+    const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
+    player.teleport([boss.pos.x + bx * 2.6, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.6]);
+    aim.dir.set(-bx, 0, -bz);
+    emitGlitter(new THREE.Vector3(from.x, from.y + 1, from.z), [0xa040ff, 0xff3060, 0x200830], 24, 2.4);
+    emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [0xa040ff, 0xff3060], 24, 2.4);
+    sfx('du_step', { vol: 0.9 });
+  }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
   attack.swung = !!(cfg.lunge || cfg.roll || cfg.summon); // these sound from the first frame
@@ -1645,7 +1665,7 @@ function tryAttack(kind) {
   }
   if (clip && clipDur[clip]) {
     attack.dur = THREE.MathUtils.clamp(clipDur[clip] * 0.85, 0.45, 1.4);
-    attack.hitAt = attack.dur * (cfg.projectile ? 0.4 : 0.45);
+    attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
   const spd = cls.atkSpeed || 1;
@@ -2133,7 +2153,8 @@ const ROLL_GRACE = 0.1;
 
 function tryDodge() {
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || dodgeT > 0 || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
-  if (!player.grounded || !spendStamina(cls.dodge.cost)) return false;
+  if (!(player.grounded || cls.dodge.air) || !spendStamina(buff.form > 0 && cls.dodge.freeInForm ? 0 : cls.dodge.cost)) return false;
+  dodgeStruck = false;
   attack = null;
   releaseAttackClip();
   if (!swordInHand) swordPivot.rotation.set(REST_X, 0, 0);
@@ -2160,9 +2181,11 @@ function tryDodge() {
   const rollDur = clipDur[resolveClip('Roll')];
   const rollSpeed = borrowedClips && rollDur
     ? THREE.MathUtils.clamp(rollDur * ROLL_UP_AT / (DODGE_TIME + ROLL_GRACE), 1, 2) : 1;
-  playAction('Roll', rollSpeed, DODGE_TIME + ROLL_GRACE);
+  playAction(cls.dodge.clip || 'Roll', cls.dodge.clip ? 1.4 : rollSpeed, DODGE_TIME + ROLL_GRACE);
+  if (cls.dodge.strike) sfx(KIT.dash || 'dodge', { vol: 0.8 });
   return true;
 }
+let dodgeStruck = false;
 
 // ---------- Lock-on ----------
 const lockMarker = new THREE.Mesh(
@@ -2236,6 +2259,17 @@ function tryHeal() {
 let lastEvadeFx = -1;
 function hurtPlayer(rawDmg, from) {
   if (ended) return;
+  if (deflectT > 0) {
+    // Deflected: a blow from afar (a projectile, a wave) flies back into him; up close it is turned aside
+    const far = Math.hypot(from.x - boss.pos.x, from.z - boss.pos.z) > 3;
+    if (far && boss.alive) applyBossDamage(rawDmg * 1.2, 8, 'light', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.6, boss.pos.z), false);
+    const pp = player.position;
+    spawnSparks(new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), 14);
+    spells.hit('blade', new THREE.Vector3(pp.x, pp.y + 1.2, pp.z), camera);
+    sfx(KIT.deflect, { vol: 0.9 });
+    showBanner(far ? 'Deflected' : 'Turned Aside');
+    return;
+  }
   if (iframes > 0) {
     if (dodgeT > 0 && !dodgeRewarded) {
       dodgeRewarded = true;
@@ -2252,6 +2286,7 @@ function hurtPlayer(rawDmg, from) {
   let dmg = rawDmg * (1 - (cls.armor || 0));
   if (buff.aegis > 0) dmg *= 0.5;   // Knight: holy aegis
   if (buff.stone > 0) dmg *= 0.4;   // Golem: rune-hardened skin
+  if (buff.form > 0 && ULT?.dr) dmg *= 1 - ULT.dr; // Riftborn shrugs off a share of every blow
   const lost = Math.min(hp, dmg);
   hp = Math.max(0, hp - dmg);
   fight.hits++;
@@ -2512,6 +2547,8 @@ const KIT = {
   golem: { light: 'golem_light', heavy: 'golem_roll', hit: 'golem_hit', ult: 'golem_ult', strike: 'golem_ult' },
   fairy: { light: 'fairy_light', heavy: 'fairy_heavy', hit: 'fairy_impact', ult: 'fairy_ult', strike: 'fairy_impact' },
   shade: { light: 'shade_light', heavy: 'shade_heavy', hit: 'shade_hit', ult: 'shade_veil', strike: 'shade_hit' },
+  riftblade: { light: 'mg_swing', heavy: 'du_thrust', hit: 'knight_hit', ult: 'mg_charge', strike: 'mg_slam', wave: 'du_crescent' },
+  shinobi: { light: 'shade_light', heavy: 'shade_heavy', hit: 'sam_hit', ult: 'sam_ult', strike: 'sam_cut', deflect: 'du_parry', dash: 'du_step' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
@@ -2767,7 +2804,7 @@ function earnUltimate(kind, amount = 0) {
 }
 let bossFreezeT = 0; // boss is frozen in time (Samurai) or asleep (Fairy)
 let sleepT = 0;
-const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0 };
+const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0, form: 0 }; // form: a transforming ultimate is active (ULT.attacks override)
 // Shade's veil: where the foe last saw you (he keeps attacking it)
 const veilAnchor = new THREE.Vector3();
 let veilK = 1; // 1 fully visible .. 0.18 veiled
@@ -3011,6 +3048,26 @@ function tryUlt() {
       }
       break;
     }
+    case 'riftborn': { // Riftblade
+      buff.form = ULT.active;
+      setAura(0xa040ff, 34);
+      groundRing(here, 7, 0xa040ff, 0.7);
+      groundRing(here, 4.5, 0xff3060, 0.5);
+      beam(here, 1.4, 0xa040ff, 0.8);
+      shakeAmt = Math.max(shakeAmt, 0.9);
+      // The rift tearing open hurts anything close
+      if (boss.alive && Math.hypot(boss.pos.x - here.x, boss.pos.z - here.z) < 7) {
+        applyBossDamage(45, 30, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), false, 'ultimate');
+      }
+      break;
+    }
+    case 'spiritblade': { // Shinobi
+      buff.form = ULT.active;
+      setAura(0x3affa0, 26);
+      groundRing(here, 4, 0x3affa0, 0.6);
+      emitGlitter(new THREE.Vector3(here.x, 1.2, here.z), [0x3affa0, 0xd0ffe8, 0x0a3a24], 40, 3);
+      break;
+    }
     case 'veil': { // Shade
       buff.veil = ULT.active;
       veilAnchor.set(p.x, p.y, p.z);
@@ -3056,6 +3113,30 @@ function updateUlt(dt) {
       sleepOrb = null;
     }
   }
+  // Transformations: the Riftblade's greatsword grows and burns; the Shinobi's katana only exists in the ult
+  if (ULT?.attacks) {
+    const k = buff.form > 0 ? 1 : 0;
+    formK = THREE.MathUtils.damp(formK, k, 6, dt);
+    if (ULT.type === 'riftborn') {
+      swordPivot.scale.setScalar(1 + 0.55 * formK);
+      if (formK > 0.05 && Math.random() < dt * 30) {
+        const tip = new THREE.Vector3(0, cls.weaponH * 0.8, 0);
+        swordPivot.localToWorld(tip);
+        emitGlitter(tip, [0xa040ff, 0xff3060, 0xffc0e0], 1, 0.8);
+      }
+    }
+    if (cls.weaponInUlt) swordPivot.visible = formK > 0.5 && !(cls.dodge.shadow && dodgeT > 0);
+    setWeaponGlow(ULT.glow || 0xffffff, formK);
+  }
+  // Shinobi deflect: a jade ward for a moment, then a cooldown
+  if (cls.deflect) {
+    deflectT = Math.max(0, deflectT - dt);
+    deflectCd = Math.max(0, deflectCd - dt);
+    if (deflectT > 0 && Math.random() < dt * 40) {
+      const pp = player.position, a = Math.random() * Math.PI * 2;
+      emitGlitter(new THREE.Vector3(pp.x + Math.cos(a) * 0.9, pp.y + 0.6 + Math.random() * 1.2, pp.z + Math.sin(a) * 0.9), [0x3affa0, 0xd0ffe8], 1, 0.4);
+    }
+  }
   // Mark: teal motes over the marked foe until it is spent or fades
   if (markT > 0) {
     markT = Math.max(0, markT - dt);
@@ -3093,7 +3174,7 @@ function updateUlt(dt) {
     }
   }
   if (auraLight) {
-    const on = buff.aegis > 0 || buff.frenzy > 0 || buff.stone > 0;
+    const on = buff.aegis > 0 || buff.frenzy > 0 || buff.stone > 0 || buff.form > 0;
     const target = on ? auraLight.userData.base * (0.8 + 0.2 * Math.sin(gameTime * 10)) : 0;
     auraLight.intensity += (target - auraLight.intensity) * Math.min(1, dt * 8);
   }
@@ -3113,6 +3194,8 @@ function resetUlt() {
   bossFreezeT = sleepT = 0;
   for (const k in buff) buff[k] = 0;
   markT = 0;
+  deflectT = deflectCd = 0;
+  if (typeof formK !== 'undefined') formK = 0;
   if (cls.dodge?.shadow && heroModel) { heroModel.visible = true; swordPivot.visible = true; } // undo a cut-short shadowstep
   strikes.forEach(s => { fxDone(s.marker); if (s.rock) fxDone(s.rock); });
   strikes.length = 0;
@@ -3189,6 +3272,7 @@ window.addEventListener('keydown', e => {
     sfx('jump', { vol: 0.6, rate: 1.15 });
     spawnSparks(new THREE.Vector3(player.position.x, player.position.y + 0.2, player.position.z), 8);
   }
+  if (e.code === 'KeyE' && !e.repeat) tryDeflect();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
     lockedOn = !lockedOn && boss.alive;
   }
@@ -3214,6 +3298,8 @@ $('play-btn').onclick = () => {
   if (cls.doubleJump && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Space in air: double jump';
   if (cls.float && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: float';
   if (cls.ballForm && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Hold Space: boulder form (faster, rams the boss)<br>RMB: boulder charge (4 s cooldown)';
+  if (cls.deflect && !$('controls').dataset.extra) $('controls').innerHTML += '<br>E: deflect (projectiles fly back)';
+  if (cls.dodge.strike && !$('controls').dataset.extra) $('controls').innerHTML += '<br>Shift: swift strike (cuts through)';
   if (ULT && !$('controls').dataset.extra) $('controls').innerHTML += `<br>F: ultimate (${ULT.name})`;
   $('controls').dataset.extra = '1';
   running = true;
@@ -3276,6 +3362,14 @@ function updatePlayer(dt) {
       player.setVelocity([dodgeDir.x * s, player.velocity.y, dodgeDir.z * s]);
     }
     if (dodgeT <= 0 && !attack && healT <= 0) player.setMoveSpeed(SPEED, SPEED);
+    // Swift Strike: the dash cuts whatever it passes through, once
+    const st = cls.dodge.strike;
+    if (st && !dodgeStruck && boss.alive && Math.hypot(player.position.x - boss.pos.x, player.position.z - boss.pos.z) < 2.8) {
+      dodgeStruck = true;
+      const mul = buff.form > 0 ? 1.6 : 1;
+      applyBossDamage(st.dmg * mul, st.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), true);
+      sfx(KIT.strike, { vol: 0.9 });
+    }
     const p = 1 - Math.max(0, dodgeT) / DODGE_TIME;
     const th = Math.min(1, p * 1.3) * Math.PI * 2;
     if (heroModel && !hasClips) {
@@ -3354,6 +3448,12 @@ function updatePlayer(dt) {
     if (!a.swung && a.t >= (a.projectile || a.nova ? a.hitAt : a.hitAt * 0.6)) {
       a.swung = true;
       attackSound(a);
+    }
+    // Riftborn swings also release a flying rift wave
+    if (a.wave && !a.waved && a.t >= a.hitAt) {
+      a.waved = true;
+      castProjectiles({ ...a, projectile: a.wave, dmg: a.wave.dmg, poise: a.wave.poise ?? 4, kind: 'light' });
+      sfx(KIT.wave, { vol: 0.7 });
     }
     if (!a.hit && a.t >= a.hitAt) {
       if (a.summon) { a.hit = true; summonMinions(a.summon); }
@@ -3747,6 +3847,25 @@ function animateProcedural(dt) {
   }
 }
 
+// Transform visuals and the Shinobi's deflect
+let formK = 0;
+let deflectT = 0, deflectCd = 0;
+let weaponMats = null;
+function setWeaponGlow(color, k) {
+  weaponMats ||= (() => { const l = []; swordPivot.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.emissive) l.push([m, m.emissive.clone(), m.emissiveIntensity]); }); return l; })();
+  for (const [m, base, bi] of weaponMats) {
+    m.emissive.copy(base).lerp(new THREE.Color(color), k);
+    m.emissiveIntensity = bi + k * 1.6;
+  }
+}
+function tryDeflect() {
+  if (!cls.deflect || !running || ended || !player.active || hurtT > 0 || deflectCd > 0 || dodgeT > 0 || healT > 0 || attack) return false;
+  deflectT = cls.deflect.time;
+  deflectCd = cls.deflect.cooldown;
+  playAction('Sword_Block', 1, cls.deflect.time);
+  sfx('dodge', { vol: 0.6, rate: 1.4 });
+  return true;
+}
 // Shade: a thrown knife marks the foe; the next melee blow on a marked foe is a backstab from any side
 let markT = 0;
 function markBoss(t) {

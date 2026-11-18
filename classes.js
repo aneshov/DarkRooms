@@ -146,6 +146,68 @@ export const CLASSES = {
       ult: { type: 'veil', name: 'Veil of Night', active: 5, desc: 'Vanish for 5s: the foe loses you and strikes where you stood. Every blow from the veil is a backstab.', clip: 'Shade_Throw' },
       bars: { vigor: 1, might: 2, agility: 5 },
     },
+    riftblade: {
+      name: 'Riftblade',
+      desc: 'A girl who walked out of a rift with a greatsword taller than she is. Wide, heavy swings; a lunge that commits everything.',
+      trait: 'Committed: the Rift Lunge hits like a falling tower, then leaves her rooted while she wrenches the blade free.',
+      story: 'She fell through a crack in the world as a child and spent seven years in the place between. She came back with the blade, and with the rift still open behind her eyes.',
+      model: 'assets/models/ps2_riftblade_rigged.glb',
+      animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
+      extraAnims: {
+        src: 'assets/models/ps2_riftblade_moves.glb',
+        map: {
+          Combat_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
+          Left_Slash: ['Rift_SwingA', 0.25, 1.3], Right_Hand_Sword_Slash: ['Rift_SwingB', 0.05, 1.15],
+          Heavy_Hammer_Swing: ['Rift_Smash', 0.4, 1.83], Thrust_Slash: ['Rift_Lunge', 0.35, 1.25],
+        },
+      },
+      // Morgrath's greatsword, at her scale
+      weapon: 'assets/models/ps2_boss_greatsword.glb', weaponH: 1.65, grip: 0.12, weaponTint: 0xd8c0ff,
+      height: 1.75, hp: 112, stamina: 115, speed: 7.4, armor: 0.1, atkSpeed: 0.85, // EHP 124, slow wide arcs
+      dodge: { speed: 11, time: 0.44, iframes: 0.23, cost: 18 },
+      // The third swing of the chain is a two-handed smash whose blade lands late (hitFracs: contact frame per clip)
+      light: { cost: 15, dmg: 32, poise: 13, range: 3.6, clips: ['Rift_SwingA', 'Rift_SwingB', 'Rift_Smash'], hitFracs: { Rift_Smash: 0.78 } },
+      // Heavy: the Rift Lunge. Huge reach and damage, then a long committed recovery (no dodging out of it)
+      heavy: { cost: 30, dmg: 88, poise: 50, range: 3.8, clips: ['Rift_Lunge'], lunge: 23, lungeTime: 0.34, minDuration: 1.75 },
+      // Ultimate (F): Riftborn. 7 s: the greatsword grows and burns, swings throw rift waves, the heavy steps
+      // through the rift to cleave him from behind, and she takes a quarter less damage
+      ult: { type: 'riftborn', name: 'Riftborn', active: 7, dr: 0.25, glow: 0xa040ff, clip: 'Rift_Smash',
+        desc: 'Tear open the rift: a burst around you, then 7s with a burning greatsword. Swings hurl rift waves; the heavy steps through the rift behind the foe; you take 25% less damage.',
+        attacks: {
+          light: { wave: { speed: 26, size: 1.1, color: 0xb050ff, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
+          heavy: { blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.1 },
+        } },
+      bars: { vigor: 4, might: 5, agility: 2 },
+    },
+    shinobi: {
+      name: 'Shinobi',
+      desc: 'A fox-masked spirit ninja. Shuriken at range, a dash that cuts straight through the foe, and a ward that sends his spells back.',
+      trait: 'Ninja: double jump, an air dash, and Deflect (E) to return projectiles to their sender.',
+      story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
+      model: 'assets/models/ps2_shinobi_rigged.glb',
+      animSource: 'assets/models/samurai-rig2.glb',
+      extraClips: ['Sword_Dash', 'Sword_Block'],
+      clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
+      // The katana on his back is part of the model; the drawn blade only appears for the ultimate
+      weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.05, grip: 0.18, weaponTint: 0x9affd0, weaponInUlt: true,
+      doubleJump: true,
+      height: 1.78, hp: 92, stamina: 120, speed: 8.6, armor: 0, atkSpeed: 1.4, // EHP 92: lives by mobility
+      // Swift Strike: the dodge is a dash that cuts through him (and works in the air); free during Spirit Blade
+      dodge: { speed: 17, time: 0.34, iframes: 0.22, cost: 16, air: true, clip: 'Sword_Dash', strike: { dmg: 28, poise: 14 }, freeInForm: true },
+      deflect: { time: 1.1, cooldown: 7 },
+      light: { cost: 10, dmg: 9, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'],
+        projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
+      heavy: { cost: 20, dmg: 11, poise: 5, range: 0, clips: ['OverhandThrow'],
+        projectile: { speed: 36, size: 0.36, color: 0x5affb0, homing: 0.3, count: 3, spread: 0.2, look: 'shuriken' } },
+      // Ultimate (F): Spirit Blade. 6 s with the katana drawn: wide heavy slashes, and Swift Strike costs nothing
+      ult: { type: 'spiritblade', name: 'Spirit Blade', active: 6, glow: 0x3affa0, clip: 'Sword_Regular_C',
+        desc: 'Draw the spirit katana for 6s: your attacks become wide jade slashes and Swift Strike is free and hits harder.',
+        attacks: {
+          light: { projectile: null, range: 3.8, dmg: 42, poise: 16, clips: ['Sword_Regular_A', 'Sword_Regular_B'], lunge: 6, lungeTime: 0.15 },
+          heavy: { projectile: null, range: 4.2, dmg: 70, poise: 30, clips: ['Sword_Regular_C'], lunge: 12, lungeTime: 0.25 },
+        } },
+      bars: { vigor: 1, might: 3, agility: 5 },
+    },
     werewolf: {
       name: 'Werewolf',
       desc: 'A cursed beast of tooth and claw. Relentless clawing combos and savage pouncing lunges.',
