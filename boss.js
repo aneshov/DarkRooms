@@ -381,11 +381,12 @@ export const LAMPLIGHTER = {
   weaponH: 3.1, weaponDrop: 0.8, idleClip: 'Idle',
   grip: { clip: 'Idle', dir: [0.1, 0.95, 0.3] },
   sfx: {
-    start: { snuff: 'sh_toll', flare: 'du_charge', wicks: 've_hexcharge', projectile: 've_hexcharge', blink: 'du_step' },
-    whoosh: { swing: 'mg_swing', overhead: 'mg_swing', dash: 'du_thrust', projectile: 'mg_swing' },
+    start: { wicks: 've_hexcharge', projectile: 've_hexcharge', blink: 'du_step' },
+    whoosh: { swing: 'lm_swing', overhead: 'lm_swing', dash: 'lm_swing', projectile: 'lm_swing' },
     impact: { overhead: 'mg_slam', projectile: 've_orb' },
+    snuff: 'lm_snuff', flare: 'lm_flare', relight: 'lm_relight',
     stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.34,
-    voice: { intro: null, phase: null, death: null },
+    voice: { intro: 'vo_lm_intro', phase: 'vo_lm_phase', death: 'vo_lm_death' },
   },
 };
 export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER];

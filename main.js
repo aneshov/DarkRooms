@@ -2623,7 +2623,7 @@ function relightNear(p, reach) {
   groundRing(new THREE.Vector3(lamp.x, 0, lamp.z), 3, 0xffc870, 0.6);
   emitGlitter(lamp.head.clone(), [0xffe0a0, 0xffc870, 0xffffff], 30, 2.5);
   showBanner('The Lamps Burn Again');
-  sfx('crit', { at: lamp.head, vol: 0.8, rate: 1.3 });
+  sfx(boss.def.sfx?.relight || 'crit', { at: lamp.head, vol: 0.9 });
   return true;
 }
 
@@ -2870,7 +2870,7 @@ const KIT = {
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
-  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst].filter(Boolean) : [];
+  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst, def.sfx.snuff, def.sfx.flare, def.sfx.relight].filter(Boolean) : [];
 audio.load([...SHARED_SFX, ...Object.values(KIT), ...bossSfx(boss.def)]);
 audio.setRoom(boss.def?.sfx?.room ?? 0.22);
 // The swing or cast of an attack, timed with the motion (see updatePlayer)
@@ -4817,6 +4817,7 @@ const bossCtx = {
     darkT = t;
     arena.setDarkness?.(1);
     showBanner('The Lights Go Out');
+    sfx(boss.def.sfx?.snuff, { vol: 1, reverb: 0.5 });
     shakeAmt = Math.max(shakeAmt, 0.4);
   },
   // Ossian's flare: blinding to whoever is looking at his head when it goes off
@@ -4827,6 +4828,7 @@ const bossCtx = {
     const d = to.length();
     const looking = d < m.range && camDir.dot(to.normalize()) > Math.cos(40 * Math.PI / 180);
     groundRing(new THREE.Vector3(head.x, 0, head.z), 6, 0xfff0c8, 0.5);
+    sfx(boss.def.sfx?.flare, { at: head, vol: 1, reverb: 0.4 });
     if (looking && !ended) {
       blindT = m.blind;
       bossCtx.burn(m.dmg);
