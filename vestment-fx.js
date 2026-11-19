@@ -17,6 +17,7 @@ export const VESTMENT_FX = {
   void: { prop: 'voidHorns', motes: { colors: [0x8a3aff, 0x4a10a0, 0xc890ff], rate: 18, rise: 0.6, spread: 0.6, size: 0.06, life: 1.5 } },
   rime: { prop: 'iceCrown', motes: { colors: [0xeaf8ff, 0x9fdcff], rate: 18, rise: -0.7, spread: 0.75, size: 0.045, life: 1.6, from: 'top' }, light: 0x8ad8ff },
   eclipse: { prop: 'eclipseHalo', motes: { colors: [0x9a8aff, 0x5a3ad0, 0xe0dcff], rate: 16, rise: 0.4, spread: 0.6, size: 0.05, life: 1.6 } },
+  clockwork: { prop: 'cogHalo', motes: { colors: [0x9ae8ff, 0xd8f4ff, 0xc8a860], rate: 14, rise: 0.25, spread: 0.6, size: 0.045, life: 1.8 }, light: 0x7ae8ff },
   moonsilver: { prop: 'crescent', motes: { colors: [0xffffff, 0xd8e4ff, 0xb8c8ff], rate: 18, rise: 0.45, spread: 0.6, size: 0.045, life: 1.5 }, light: 0xd8e4ff },
   barrow: { prop: 'candles', motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 18, rise: 0.7, spread: 0.6, size: 0.05, life: 1.4 }, light: 0x6aff4a },
   lantern: { prop: 'lantern', motes: { colors: [0xffe0a0, 0xffc870, 0xfff6e0], rate: 14, rise: 0.35, spread: 0.6, size: 0.045, life: 1.6 }, light: 0xffc870 },
@@ -205,6 +206,31 @@ function buildProp(kind) {
       g.add(ring, glow);
       g.userData.bob = true;
     }
+  } else if (kind === 'cogHalo') {
+    // A brass cog standing behind the head, slowly turning, a cold glow at its hub
+    const brass = solid(0x8a7038, 0x2a2008, 0.5);
+    const cog = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 4, 24), brass);
+    cog.add(ring);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.03), brass);
+      tooth.position.set(Math.cos(a) * 0.235, Math.sin(a) * 0.235, 0);
+      tooth.rotation.z = a;
+      cog.add(tooth);
+    }
+    for (let i = 0; i < 3; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.018, 0.018), brass);
+      spoke.rotation.z = (i / 3) * Math.PI;
+      cog.add(spoke);
+    }
+    const hubGlow = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), add(0x9ae8ff, 0.95));
+    hubGlow.position.z = 0.012;
+    cog.add(hubGlow);
+    cog.position.set(0, 0.02, -0.14);
+    cog.userData.turn = true;
+    g.add(cog);
+    g.userData.cog = cog;
   } else if (kind === 'starCrown') {
     // Seven little four-pointed stars circling over the head on a faint ring, slowly turning
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.005, 3, 32), add(0xc8d0ff, 0.35));
@@ -318,7 +344,7 @@ function findHeadBone(root) {
 
 // A short description of what a vestment adds, for the wardrobe and the results card
 const PROP_NAMES = { crown: 'a golden crown', circlet: 'an ember circlet', halo: 'a halo', eclipseHalo: 'an eclipse halo',
-  crescent: 'a floating crescent moon', starCrown: 'a ring of stars', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
+  crescent: 'a floating crescent moon', cogHalo: 'a turning cog', starCrown: 'a ring of stars', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
 export function vestmentPerks(id) {
   const c = VESTMENT_FX[id];
   if (!c) return '';
@@ -411,6 +437,7 @@ export function createVestmentFx(scene) {
           a.prop.rotation.set(0, _e.y, 0);
           if (a.prop.userData.spin) a.prop.rotation.y += a.t * a.prop.userData.spin;
           if (a.prop.userData.bob) a.prop.position.y += Math.sin(a.t * 2.2) * 0.02;
+          if (a.prop.userData.cog) a.prop.userData.cog.rotation.z = a.t * 0.8;
         }
       }
       if (a.light) {

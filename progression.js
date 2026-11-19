@@ -13,10 +13,10 @@ export const PROFILE_VERSION = 1;
 export const SAVE_KEY = 'dark-rooms-profile';
 
 export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'shade', 'riftblade', 'shinobi', 'werewolf'];
-export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist', 'shepherd', 'lamplighter'];
-export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum', shepherd: 'Vorhal', lamplighter: 'Ossian' };
+export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist', 'shepherd', 'lamplighter', 'hourwarden'];
+export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum', shepherd: 'Vorhal', lamplighter: 'Ossian', hourwarden: 'Velmoor' };
 // Par time for the Swift vow, seconds (about one twelfth of the boss's health)
-export const PAR = { warden: 120, witch: 105, frost: 135, duelist: 110, shepherd: 130, lamplighter: 125 };
+export const PAR = { warden: 120, witch: 105, frost: 135, duelist: 110, shepherd: 130, lamplighter: 125, hourwarden: 130 };
 
 // ---------- Depths: cumulative difficulty, unlocked per boss ----------
 export const DEPTHS = [
@@ -91,6 +91,8 @@ export const VESTMENTS = [
     tone: [0x0c1208, 0x4c5c34, 0xd4dcac, 0.72, 0.08], rim: [0x7aff5a, 0.45] },
   { id: 'lantern', name: 'Lanternlight', how: 'Defeat Ossian with any fighter.', mul: [1.1, 0.95, 0.7],
     tone: [0x120c06, 0x5e4420, 0xffe4a8, 0.72, 0.06], rim: [0xffc870, 0.5, 1] },
+  { id: 'clockwork', name: 'Clockwork', how: 'Defeat Velmoor with any fighter.', mul: [0.9, 0.95, 1.05],
+    tone: [0x0c1218, 0x5a5034, 0xd8f4ff, 0.74, 0.08], rim: [0x7ae8ff, 0.55, 1] },
   { id: 'moonsilver', name: 'Moonsilver', how: 'Conquer the Gauntlet.', mul: [1.08, 1.12, 1.25],
     tone: [0x181c2a, 0x8090ac, 0xf6f9ff, 0.85, 0.16], rim: [0xd0dcff, 0.6, 1] },
   { id: 'starfall', name: 'Starfall', how: 'Reach the eighth round of the Endless Descent.', mul: [0.7, 0.72, 1.1],
@@ -108,7 +110,7 @@ export const vestmentSwatch = v => {
 };
 export const vestmentRim = v => (v.rim ? hex(v.rim[0]) : null);
 const RANK_VESTMENT = { midnight: 1, bone: 3, gilded: 5 };
-const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist', barrow: 'shepherd', lantern: 'lamplighter' };
+const BOSS_VESTMENT = { ember: 'warden', void: 'witch', rime: 'frost', eclipse: 'duelist', barrow: 'shepherd', lantern: 'lamplighter', clockwork: 'hourwarden' };
 
 export function vestmentUnlocked(profile, fighter, id) {
   if (id === 'default') return true;
@@ -353,7 +355,7 @@ export function recordFight(profile, r) {
 }
 
 // ---------- The Gauntlet: every boss back to back ----------
-export const GAUNTLET_ORDER = ['warden', 'witch', 'frost', 'shepherd', 'lamplighter', 'duelist'];
+export const GAUNTLET_ORDER = ['warden', 'witch', 'frost', 'shepherd', 'lamplighter', 'hourwarden', 'duelist'];
 // result: { fighter, won, time (s, whole run), felled (bosses beaten this run) }
 export function recordGauntlet(profile, r) {
   const f = profile.fighters[r.fighter];

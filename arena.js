@@ -12,10 +12,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const ARENA_RADIUS = 30;
 const TAU = Math.PI * 2;
 
-export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns', lamplight: 'The Lamplit Square' };
+export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns', lamplight: 'The Lamplit Square', belfry: 'The Stopped Belfry' };
 
 export function buildArena(scene, world, renderer, key = 'hub', sky = null) {
-  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns, lamplight: buildLamplight }[key] || buildHub;
+  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns, lamplight: buildLamplight, belfry: buildBelfry }[key] || buildHub;
   const kit = makeKit(scene, world);
   const arena = build(kit, renderer);
   kit.setSky(sky);
@@ -331,6 +331,7 @@ function buildHub(kit, renderer) {
     duelist: { torch: 0x9a8aff, flame: 0xe4e0ff, fog: 0x1c1838, ember: 0xd8d0ff },
     shepherd: { torch: 0x7aff5a, flame: 0xd8ffc8, fog: 0x14241a, ember: 0xb8ff9a },
     lamplighter: { torch: 0xffc870, flame: 0xfff0c8, fog: 0x161826, ember: 0xffe0a0 },
+    hourwarden: { torch: 0x7ae8ff, flame: 0xd8f8ff, fog: 0x121a26, ember: 0x9ae8ff },
     trial: { torch: 0xbfd8ff, flame: 0xffffff, fog: 0x161a2a, ember: 0xdfe8ff },
     gauntlet: { torch: 0xdfe6ff, flame: 0xffffff, fog: 0x14141f, ember: 0xf4f6ff },
   };
@@ -2027,4 +2028,183 @@ function buildLamplight(kit, renderer) {
     }
   }
   return { update, setDarkness, lamps };
+}
+
+// ---------- The Stopped Belfry (Velmoor): a clock-face court in the moonlight, where time has stopped ----------
+// A cog: a disc with square teeth, about r across (one geometry)
+function gearGeo(r, teeth, thick) {
+  const parts = [new THREE.CylinderGeometry(r, r, thick, Math.max(12, teeth * 2)).toNonIndexed(),
+    new THREE.CylinderGeometry(r * 0.25, r * 0.25, thick * 1.6, 10).toNonIndexed()];
+  for (let i = 0; i < teeth; i++) {
+    const a = (i / teeth) * TAU;
+    parts.push(new THREE.BoxGeometry(r * 0.22, thick, r * 0.2).translate(r * 1.06, 0, 0).rotateY(a).toNonIndexed());
+  }
+  const g = mergeGeometries(parts);
+  g.computeVertexNormals();
+  return g;
+}
+function buildBelfry(kit, renderer) {
+  const rand = mulberry(4242);
+  kit.atmosphere({ fog: 0x141a2c, density: 0.014, sky: 0.85, env: 0.75, bg: 0x0c1020 });
+  const hemi = kit.add(new THREE.HemisphereLight(0x9ab0e8, 0x20242e, 1.3));
+  const moon = moonLight(kit, 0xc8d8ff, 2.6, [-18, 36, -16]);
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x7a6230, roughness: 0.45, metalness: 0.75 });
+  const darkBrass = new THREE.MeshStandardMaterial({ color: 0x3a2e18, roughness: 0.6, metalness: 0.7 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [2, 2]), color: 0x7a7e92, roughness: 0.95 });
+
+  // ---- The floor: a vast clock face of pale stone, its numerals inlaid in brass
+  const faceTex = canvasTex(512, (g, size) => {
+    const c = size / 2;
+    g.fillStyle = '#4a4e5e';
+    g.fillRect(0, 0, size, size);
+    const r = mulberry(9);
+    for (let i = 0; i < 1400; i++) { const v = 60 + Math.floor(r() * 30); g.fillStyle = `rgba(${v},${v + 3},${v + 12},0.6)`; g.fillRect(r() * size, r() * size, 3, 3); }
+    g.strokeStyle = '#c8a050'; g.lineWidth = 5;
+    for (const rr of [250, 236, 176, 60]) { g.beginPath(); g.arc(c, c, rr, 0, TAU); g.stroke(); }
+    g.lineWidth = 2;
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * TAU, l = i % 5 ? 10 : 22;
+      g.beginPath(); g.moveTo(c + Math.cos(a) * 236, c + Math.sin(a) * 236); g.lineTo(c + Math.cos(a) * (236 - l), c + Math.sin(a) * (236 - l)); g.stroke();
+    }
+    g.fillStyle = '#e0bc64'; g.font = 'bold 34px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const ROM = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+    ROM.forEach((t, i) => {
+      const a = (i / 12) * TAU - Math.PI / 2;
+      g.save(); g.translate(c + Math.cos(a) * 200, c + Math.sin(a) * 200); g.rotate(a + Math.PI / 2); g.fillText(t, 0, 0); g.restore();
+    });
+  });
+  faceTex.wrapS = faceTex.wrapT = THREE.ClampToEdgeWrapping;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(31, 72), new THREE.MeshStandardMaterial({ map: faceTex, color: 0xd0d6ec, roughness: 0.75, metalness: 0.05 }));
+  face.rotation.x = -Math.PI / 2;
+  face.receiveShadow = true;
+  kit.solid(face);
+  // The world beyond the face: worn flagstones
+  const outer = new THREE.Mesh(new THREE.RingGeometry(31, 90, 72), new THREE.MeshStandardMaterial({ map: loadStone(renderer, [18, 18]), color: 0x5a5e70, roughness: 0.95 }));
+  outer.rotation.x = -Math.PI / 2;
+  outer.receiveShadow = true;
+  kit.add(outer);
+  boundary(kit);
+
+  // ---- The two hands of the face, lying flat: they creep forward, and run backwards when he is roused
+  const hands = new THREE.Group();
+  const hourHand = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 13).translate(0, 0, 5.5), brassMat);
+  const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 20).translate(0, 0, 9), brassMat);
+  hourHand.position.y = 0.04; minHand.position.y = 0.08;
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.6, 0.18, 16), darkBrass);
+  hub.position.y = 0.09;
+  hands.add(hourHand, minHand, hub);
+  hourHand.receiveShadow = minHand.receiveShadow = true;
+  kit.add(hands);
+  // A cold glow in the centre: his sigil, the hourglass
+  const sigilTex = canvasTex(128, (g, size) => {
+    const c = size / 2; g.clearRect(0, 0, size, size); g.strokeStyle = '#fff'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(c - 30, c - 44); g.lineTo(c + 30, c - 44); g.lineTo(c - 30, c + 44); g.lineTo(c + 30, c + 44); g.closePath(); g.stroke();
+    g.beginPath(); g.arc(c, c, 58, 0, TAU); g.stroke();
+  });
+  sigilTex.wrapS = sigilTex.wrapT = THREE.ClampToEdgeWrapping;
+  const sigilMat = new THREE.MeshBasicMaterial(additive(0x7ae8ff, 0.22, { map: sigilTex }));
+  const sigil = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), sigilMat);
+  sigil.rotation.x = -Math.PI / 2;
+  sigil.position.y = 0.2;
+  kit.add(sigil);
+
+  // ---- Twelve pillars on the numerals at the rim, each bearing a slowly turning cog
+  const pillarGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.9, 1.1, 9, 8).translate(0, 4.5, 0).toNonIndexed(),
+    new THREE.BoxGeometry(2.6, 0.6, 2.6).translate(0, 0.3, 0).toNonIndexed(),
+    new THREE.BoxGeometry(2.2, 0.5, 2.2).translate(0, 9.2, 0).toNonIndexed(),
+  ]);
+  pillarGeo.computeVertexNormals();
+  const pillarSpots = [];
+  const cogs = [];
+  const cogGeo = gearGeo(1.6, 12, 0.3);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU + TAU / 24; // between the numerals, none on the spawn line behind the camera
+    const x = Math.cos(a) * 33, z = Math.sin(a) * 33;
+    pillarSpots.push({ x, z, ry: a });
+    const cog = new THREE.Mesh(cogGeo, i % 3 ? darkBrass : brassMat);
+    cog.position.set(x * 0.97, 10.4, z * 0.97);
+    cog.rotation.set(Math.PI / 2, 0, -a + Math.PI / 2);
+    cog.castShadow = true;
+    kit.add(cog);
+    cogs.push({ m: cog, dir: i % 2 ? 1 : -1 });
+  }
+  scatter(kit, pillarGeo, stoneMat, pillarSpots);
+
+  // ---- Fallen bells at the edge: cover (r >= 25)
+  const bellGeo = (() => {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(0.9 + 0.9 * t * t + (t > 0.85 ? 0.35 : 0), 2.6 * (1 - t))); }
+    const g = new THREE.LatheGeometry(pts, 14);
+    g.computeVertexNormals();
+    return g;
+  })();
+  const bellMat = new THREE.MeshStandardMaterial({ color: 0x4a5a48, roughness: 0.55, metalness: 0.6, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.5;
+    const x = Math.cos(a) * 26.5, z = Math.sin(a) * 26.5;
+    const bell = new THREE.Mesh(bellGeo, bellMat);
+    bell.position.set(x, 1.6, z);
+    bell.rotation.set(Math.PI / 2 - 0.25, rand() * TAU, 0, 'YXZ');
+    bell.castShadow = bell.receiveShadow = true;
+    kit.add(bell);
+    trunkCollider(kit, x, z, 1.9, 3.2);
+  }
+
+  // ---- The clock tower beyond, broken open, its great face glowing and stopped
+  const tower = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(12, 34, 10), stoneMat); shaft.position.y = 17;
+  const top = new THREE.Mesh(new THREE.ConeGeometry(8.5, 10, 4).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0x1c1e28, roughness: 0.9 }));
+  top.position.y = 39;
+  const dialMat = new THREE.MeshBasicMaterial({ color: 0x8adcf0, transparent: true, opacity: 0.55 });
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(4.6, 32), dialMat); dial.position.set(0, 26, 5.05);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.7, 0.35, 6, 32), brassMat); rim.position.set(0, 26, 5.1);
+  const th1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.2, 0.1).translate(0, 1.5, 0), darkBrass); th1.position.set(0, 26, 5.2); th1.rotation.z = -0.5;
+  const th2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.2, 0.1).translate(0, 2, 0), darkBrass); th2.position.set(0, 26, 5.25); th2.rotation.z = 2.2;
+  tower.add(shaft, top, dial, rim, th1, th2);
+  tower.position.set(0, 0, -58);
+  kit.add(tower);
+  const towerGlow = new THREE.PointLight(0x7ae8ff, 40, 30, 2);
+  towerGlow.position.set(0, 26, -50);
+  kit.add(towerGlow);
+  // Wall fragments around the far ring, so the court reads as the top of a ruined tower
+  const wallSpots = ringPoints(rand, 26, 44, 52, a => Math.abs(Math.sin(a) - 1) < 0.04).map(p => ({ x: p.x, z: p.z, y: 0, ry: -p.a, s: 1, sy: 0.6 + rand() * 1.6 }));
+  scatter(kit, new THREE.BoxGeometry(6, 6, 2).translate(0, 3, 0), stoneMat, wallSpots);
+
+  // ---- Great cogs hanging in the sky, turning
+  const skyCogs = [];
+  for (let i = 0; i < 5; i++) {
+    const m = new THREE.Mesh(gearGeo(4 + rand() * 5, 16 + i * 2, 0.8), darkBrass);
+    const a = (i / 5) * TAU + 0.8;
+    m.position.set(Math.cos(a) * 60, 24 + rand() * 18, Math.sin(a) * 60 - 10);
+    m.rotation.set(Math.PI / 2 + (rand() - 0.5) * 0.6, 0, rand() * TAU);
+    kit.add(m);
+    skyCogs.push({ m, dir: i % 2 ? 1 : -1, sp: 0.03 + rand() * 0.04 });
+  }
+
+  // ---- Motes of time: pale sand hanging in the air, drifting up
+  const motes = drifters(kit, { count: 320, color: 0x9ae8ff, size: 0.06, rise: 0.12, sway: 0.25, height: 14, spread: 64, opacity: 0.6 });
+  const sand = drifters(kit, { count: 120, color: 0xe8d8a8, size: 0.05, rise: -0.35, sway: 0.1, height: 16, spread: 50, opacity: 0.5 });
+
+  let rage = 0, handA = 0;
+  const fogCalm = new THREE.Color(0x141a2c), fogRage = new THREE.Color(0x0e2430);
+  function update(dt, time, enraged) {
+    rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.9, dt);
+    // Time runs forward, slowly; in his second phase it runs backwards, fast
+    handA += dt * (0.02 - rage * 0.14);
+    minHand.rotation.y = handA * 12;
+    hourHand.rotation.y = handA;
+    for (const c of cogs) c.m.rotation.y += dt * c.dir * (0.25 - rage * 0.7);
+    for (const c of skyCogs) c.m.rotation.y += dt * c.dir * c.sp * (1 - rage * 3);
+    sigilMat.opacity = 0.16 + 0.08 * Math.sin(time * 1.4) + rage * 0.2;
+    dialMat.opacity = 0.45 + 0.1 * Math.sin(time * 0.8) + rage * 0.3;
+    towerGlow.intensity = 40 + rage * 50;
+    motes.update(dt, time, 1 - rage * 2.2); // rage: the motes fall back down
+    sand.update(dt, time, 1 + rage);
+    hemi.intensity = 1.3 - rage * 0.2;
+    moon.intensity = 2.6 * (1 - rage * 0.25);
+    const scene = kit.group.parent;
+    if (scene?.fog) { scene.fog.color.copy(fogCalm).lerp(fogRage, rage); scene.fog.density = 0.014 + rage * 0.005; }
+  }
+  return { update };
 }

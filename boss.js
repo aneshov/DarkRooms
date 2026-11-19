@@ -389,7 +389,63 @@ export const LAMPLIGHTER = {
     voice: { intro: 'vo_lm_intro', phase: 'vo_lm_phase', death: 'vo_lm_death' },
   },
 };
-export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER];
+// Velmoor, Keeper of the Last Hour: a clockwork reaper with a clock-hand glaive. Time is his:
+// - Rewind: he plants an hourglass; unless it is shattered before the sand runs out, he steps back to where he
+//   stood and the health he had when he planted it.
+// - Stasis: domes of stopped time; inside, you move and swing at half speed. In his second phase each dome
+//   strikes the hour as it closes.
+// - Pendulum: a great blade swings down a lane across the face. Jump it or roll through it.
+const HOUR_MOVES = {
+  sweep: { type: 'swing', clip: 'Hour_Sweep', dir: 1, wind: 0.6, act: 0.25, rec: 0.55, range: 6.8, arc: 200 * DEG, dmg: 26, lunge: 4 },
+  chop: { type: 'overhead', clip: 'Hour_Slam', shape: 'line', width: 2.4, wind: 0.9, act: 0.2, rec: 0.8, range: 8.2, dmg: 36, lunge: 3 },
+  wheel: { type: 'spin', clip: 'Hour_Spin', wind: 0.7, act: 0.5, rec: 0.7, range: 6.2, arc: Math.PI * 2, dmg: 28, lunge: 3 },
+  skip: { type: 'blink', clip: 'Hour_Cast', behind: 3.4, wind: 0.4, act: 0.1, rec: 0.15, range: 1.6 },
+  rewind: { type: 'rewind', clip: 'Hour_Plant', wind: 0.9, act: 0.2, rec: 0.7, hp: 70, life: 8 },
+  stasis: { type: 'stasis', clip: 'Hour_Cast', wind: 0.85, act: 0.2, rec: 0.6, count: 2, extra: 1, radius: 4.2, life: 7, dmg: 16 },
+  pendulum: { type: 'pendulum', clip: 'Hour_Pull', wind: 0.8, act: 0.2, rec: 0.6, warn: 1.15, sweep: 0.95, lanes: 1, extra: 1, dmg: 34 },
+};
+const HOUR_AI = {
+  bands: { close: 5, far: 11 },
+  punish: ['reap', 'toll'],
+  strings: [
+    { id: 'reap', moves: ['sweep'], w: { close: 30, mid: 6 }, tail: [['chop|wheel', 0.45]] },
+    { id: 'chop', moves: ['chop'], w: { close: 14, mid: 14 }, tail: [['sweep', 0.35]] },
+    { id: 'wheel', moves: ['wheel'], w: { close: 16 }, tail: [['sweep', 0.25]] },
+    { id: 'turn', moves: ['wheel'], w: { behind: 40 } },
+    { id: 'toll', moves: ['pendulum'], w: { mid: 14, far: 22 }, cooldown: 9 },
+    { id: 'stop', moves: ['stasis'], w: { close: 6, mid: 14, far: 12 }, cooldown: 13 },
+    { id: 'rewind', moves: ['rewind'], w: { close: 8, mid: 16, far: 18 }, cooldown: 20, needs: 'rewind' },
+    { id: 'skip', moves: ['skip', 'sweep'], w: { mid: 10, far: 16 }, cooldown: 7 },
+    // The last hour: stopped time and the pendulum together, and he steps between the seconds
+    { id: 'trap', moves: ['stasis', 'pendulum'], w: { close: 10, mid: 14, far: 10 }, phase: 2, cooldown: 14 },
+    { id: 'reprise', moves: ['skip', 'wheel'], w: { mid: 12, far: 10 }, phase: 2, cooldown: 8 },
+    { id: 'hours', moves: ['sweep', 'chop', 'wheel'], w: { close: 20 }, phase: 2 },
+  ],
+};
+export const HOURWARDEN = {
+  key: 'hourwarden',
+  name: 'Velmoor, Keeper of the Last Hour',
+  short: 'Velmoor',
+  epithet: 'Keeper of the Last Hour',
+  story: 'He wound the great clock of the belfry so the town would never run out of time. When the town ran out anyway, he stopped every clock but his own, and now he decides how long anything lasts.',
+  style: 'A clock-hand glaive, domes of stopped time, a pendulum that swings across the whole court, and an hourglass that undoes your work unless you break it.',
+  height: 3.3, hp: 1500, speed: 1.0,
+  arena: 'belfry', phaseText: 'The Last Hour Strikes',
+  moves: HOUR_MOVES, ai: HOUR_AI,
+  roarClip: 'Hour_Scream', landClip: null,
+  glow: [0.12, 0.3, 0.36], color: 0x7ae8ff, shotColor: 0xb0f4ff, beamColor: 0x7ae8ff, beamCore: 0xe8fcff,
+  // The glaive, grip low on the staff, the clock-hand blade up
+  weaponH: 3.0, weaponDrop: 0.85, idleClip: 'Idle',
+  grip: { clip: 'Idle', dir: [0.1, 0.95, 0.3] },
+  sfx: {
+    start: { stasis: 've_hexcharge', rewind: 've_hexcharge', pendulum: 'du_step', blink: 'du_step' },
+    whoosh: { swing: 'lm_swing', overhead: 'lm_swing', spin: 'lm_swing' },
+    impact: { overhead: 'mg_slam' },
+    stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.4,
+    voice: { intro: 'vo_hw_intro', phase: 'vo_hw_phase', death: 'vo_hw_death' },
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -698,6 +754,7 @@ export class Boss {
     if (this.chain) this.chain.visible = false;
     for (const w of this.wicks || []) this.scene.remove(w.g);
     this.wicks = [];
+    this.clearTime();
     this.darkness = 0;
     this.headBoost = 1;
     for (const s of this.shots || []) { this.scene.remove(s.mesh); this.shotPool.push(s.mesh); }
@@ -898,6 +955,7 @@ export class Boss {
     if (need === 'flock') return alive >= 2;
     if (need === 'lit') return !(this.darkness > 0);
     if (need === 'nowicks') return !(this.wicks?.length);
+    if (need === 'rewind') return !this.glass && this.hp < this.maxHp * 0.9;
     return true;
   }
 
@@ -967,6 +1025,7 @@ export class Boss {
     if (this.hazards.length || this.flames.length || this.erupt) this.updateHazards(dt, ctx);
     if (this.def.headFlame) this.updateHeadFlame(dt);
     if (this.wicks?.length) this.updateWicks(dt, ctx);
+    if (this.glass || this.domes?.length || this.pendulums?.length) this.updateTime(dt, ctx);
     if (this.chain && !(this.state === 'combo' && this.moves[this.combo?.list[this.combo.index]]?.type === 'hook')) this.chain.visible = false;
     // Beam is only shown while a beam move is running (interrupts hide it)
     this.beam.visible = false;
@@ -1446,6 +1505,12 @@ export class Boss {
         ctx.flare?.(this.headPos(), m);
       } else if (m.type === 'wicks') {
         this.hangWicks(m, player, ctx);
+      } else if (m.type === 'rewind') {
+        this.plantGlass(m, ctx);
+      } else if (m.type === 'stasis') {
+        this.castStasis(m, player, ctx);
+      } else if (m.type === 'pendulum') {
+        this.hangPendulums(m, player, ctx);
       } else if (m.type === 'toll') {
         ctx.shake(0.7);
         const n = m.count + (this.phase === 2 ? 1 : 0);
@@ -1466,7 +1531,7 @@ export class Boss {
         this.echo.hits.push({ t: this.time, m, x: this.pos.x, z: this.pos.z, yaw: this.yaw, at: m.type === 'leap' ? c.leapTo.clone() : null });
       }
       // Attacks also smash any summoned thralls nearby
-      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre', 'snuff', 'flare', 'wicks'].includes(m.type)) {
+      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre', 'snuff', 'flare', 'wicks', 'rewind', 'stasis', 'pendulum'].includes(m.type)) {
         const big = m.type === 'leap' || m.type === 'nova' || m.type === 'spin';
         ctx.area?.(this.pos, big ? m.range + 0.5 : 4);
       }
@@ -1598,6 +1663,8 @@ export class Boss {
     return n;
   }
   hitMinionAt(p, radius, dmg) {
+    const g = this.glass;
+    if (g && !g.dead && Math.hypot(g.pos.x - p.x, g.pos.z - p.z) < radius + 0.8 && p.y < 3) { this.damageGlass(dmg); return g; }
     if (this.wicks?.length) {
       const w = this.wicks.find(w => !w.dead && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < radius + 0.6 && Math.abs(w.pos.y - p.y) < 2.2);
       if (w) { this.damageWick(w, dmg); return w; }
@@ -2326,6 +2393,11 @@ export class Boss {
   }
   hitWicks(px, pz, fx, fz, range, dmg) {
     let n = 0;
+    const g = this.glass;
+    if (g && !g.dead) {
+      const dx = g.pos.x - px, dz = g.pos.z - pz, d = Math.hypot(dx, dz);
+      if (d <= range + 0.9 && (d < 0.9 || (dx * fx + dz * fz) / d > 0.2)) { this.damageGlass(dmg); n++; }
+    }
     for (const w of this.wicks || []) {
       if (w.dead) continue;
       const dx = w.pos.x - px, dz = w.pos.z - pz, d = Math.hypot(dx, dz);
@@ -2374,5 +2446,214 @@ export class Boss {
       this.wicks[keep++] = w;
     }
     this.wicks.length = keep;
+  }
+
+  // ---------- Velmoor's time ----------
+  clearTime() {
+    if (this.glass) { this.scene.remove(this.glass.g); this.glass = null; }
+    for (const d of this.domes || []) this.scene.remove(d.g);
+    this.domes = [];
+    for (const p of this.pendulums || []) { this.scene.remove(p.g); this.scene.remove(p.lane); }
+    this.pendulums = [];
+  }
+  /** How much time is stopped where the player stands: 1 free, lower inside a stasis dome */
+  timeAt(x, z) {
+    for (const d of this.domes || []) if (d.t > 0.25 && Math.hypot(x - d.pos.x, z - d.pos.z) < d.r) return 0.5;
+    return 1;
+  }
+  plantGlass(m, ctx) {
+    if (this.glass) this.scene.remove(this.glass.g);
+    const g = new THREE.Group();
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0xc8f4ff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false });
+    const brass = new THREE.MeshStandardMaterial({ color: 0x7a6230, roughness: 0.45, metalness: 0.75, emissive: 0x000000 });
+    const sandMat = new THREE.MeshBasicMaterial({ color: 0x8aeeff });
+    const upper = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.8, 10).rotateX(Math.PI).translate(0, 1.3, 0), glassMat);
+    const lower = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.8, 10).translate(0, 0.5, 0), glassMat);
+    const sandTop = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.6, 10).rotateX(Math.PI).translate(0, -0.3, 0), sandMat);
+    sandTop.position.y = 1.6;
+    const sandBot = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.6, 10).translate(0, 0.3, 0), sandMat);
+    sandBot.position.y = 0.1;
+    const capT = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 10), brass); capT.position.y = 1.75;
+    const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 10), brass); capB.position.y = 0.06;
+    const posts = [0, 1, 2].map(i => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.7, 4), brass); const a = (i / 3) * Math.PI * 2; p.position.set(Math.cos(a) * 0.5, 0.9, Math.sin(a) * 0.5); return p; });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ring.position.y = 0.05;
+    const light = new THREE.PointLight(this.def.color, 8, 8, 2);
+    light.position.y = 1;
+    g.add(upper, lower, sandTop, sandBot, capT, capB, ...posts, ring, light);
+    const pos = this.pos.clone().setY(0);
+    g.position.copy(pos);
+    g.scale.setScalar(1.25);
+    this.scene.add(g);
+    const life = m.life * (this.phase === 2 ? 0.8 : 1);
+    this.glass = { g, pos, hp: m.hp, maxHp: m.hp, t: life, life, snapHp: this.hp, snapX: this.pos.x, snapZ: this.pos.z, sandTop, sandBot, ring, brass, light, flash: 0 };
+    ctx.burst?.(pos.clone().setY(1), this.def.color);
+    ctx.onTime?.('plant');
+  }
+  damageGlass(dmg) {
+    const g = this.glass;
+    if (!g || g.dead) return;
+    g.hp -= dmg;
+    g.flash = 1;
+    if (g.hp <= 0) g.dead = true;
+  }
+  castStasis(m, player, ctx) {
+    this.domes ||= [];
+    const n = m.count + (this.phase === 2 ? m.extra : 0);
+    for (let i = 0; i < n; i++) {
+      // The first on the player, the rest around them
+      const a = Math.random() * Math.PI * 2, d = i === 0 ? 0 : 5 + Math.random() * 3;
+      const pos = new THREE.Vector3(player.x + Math.cos(a) * d, 0, player.z + Math.sin(a) * d);
+      const r0 = Math.hypot(pos.x, pos.z);
+      if (r0 > 26) pos.multiplyScalar(26 / r0);
+      const g = new THREE.Group();
+      const domeMat = new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(m.radius, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+      const faceMat = new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      const rim = new THREE.Mesh(new THREE.RingGeometry(m.radius - 0.15, m.radius, 48).rotateX(-Math.PI / 2), faceMat);
+      rim.position.y = 0.06;
+      // Twelve ticks, like a dial, around the rim; one hand that does not move
+      const ticks = [];
+      for (let k = 0; k < 12; k++) {
+        const t = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.5).rotateX(-Math.PI / 2), faceMat);
+        const ta = (k / 12) * Math.PI * 2;
+        t.position.set(Math.cos(ta) * (m.radius - 0.5), 0.07, Math.sin(ta) * (m.radius - 0.5));
+        t.rotation.y = -ta + Math.PI / 2;
+        ticks.push(t);
+      }
+      const hand = new THREE.Mesh(new THREE.PlaneGeometry(0.16, m.radius * 0.75).translate(0, m.radius * 0.37, 0).rotateX(-Math.PI / 2), faceMat);
+      hand.position.y = 0.08;
+      hand.rotation.y = Math.random() * Math.PI * 2;
+      g.add(dome, rim, ...ticks, hand);
+      g.position.copy(pos);
+      this.scene.add(g);
+      this.domes.push({ g, pos, r: m.radius, t: 0, life: m.life, domeMat, faceMat, hand, dmg: m.dmg, strike: this.phase === 2 });
+    }
+    ctx.onTime?.('stasis');
+  }
+  hangPendulums(m, player, ctx) {
+    this.pendulums ||= [];
+    const n = m.lanes + (this.phase === 2 ? m.extra : 0);
+    const base = Math.random() * Math.PI;
+    for (let i = 0; i < n; i++) {
+      const ang = base + i * (Math.PI / 2 + (Math.random() - 0.5) * 0.4); // a second lane crosses the first
+      const dir = new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang));
+      const mid = new THREE.Vector3(player.x, 0, player.z);
+      const L = 26, R = 15.5, H = 16.1;
+      const g = new THREE.Group();
+      const iron = new THREE.MeshStandardMaterial({ color: 0x24242c, roughness: 0.6, metalness: 0.8 });
+      const brass = new THREE.MeshStandardMaterial({ color: 0x8a7038, roughness: 0.4, metalness: 0.8, emissive: this.def.color, emissiveIntensity: 0 });
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, R, 5).translate(0, -R / 2, 0), iron);
+      // The blade: a broad crescent at the end of the rod, edge down, swinging along the lane
+      const blade = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.22, 4, 18, Math.PI * 0.9).rotateZ(Math.PI * 1.05), brass);
+      blade.scale.set(1, 1, 0.35);
+      blade.position.y = -R + 1.55;
+      const edge = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.07, 3, 18, Math.PI * 0.9).rotateZ(Math.PI * 1.05), new THREE.MeshBasicMaterial({ color: 0xb8f6ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      edge.position.y = -R + 1.4;
+      const weight = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), brass);
+      weight.position.y = -R + 1.8;
+      const arm = new THREE.Group();
+      arm.add(rod, blade, edge, weight);
+      g.add(arm);
+      g.position.set(mid.x, H, mid.z);
+      g.rotation.y = ang; // the arm swings in the plane of the lane (local z)
+      const laneMat = new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      const lane = new THREE.Mesh(new THREE.PlaneGeometry(2.6, L).rotateX(-Math.PI / 2), laneMat);
+      lane.position.set(mid.x, 0.09, mid.z);
+      lane.rotation.y = ang;
+      this.scene.add(g, lane);
+      const thMax = Math.asin(Math.min(0.98, (L / 2) / R));
+      this.pendulums.push({ g, arm, lane, laneMat, brass, mid, dir, R, H, thMax, t: -i * 0.45, warn: m.warn, sweep: m.sweep, dmg: m.dmg, hit: false, whoosh: false });
+    }
+    ctx.onTime?.('pendulum');
+  }
+  updateTime(dt, ctx) {
+    const pl = ctx.player;
+    // The hourglass: its sand runs down; shattered, it is gone; run out, he steps back in time
+    const g = this.glass;
+    if (g) {
+      g.t -= dt;
+      g.flash = Math.max(0, g.flash - dt * 5);
+      const k = THREE.MathUtils.clamp(g.t / g.life, 0, 1);
+      g.sandTop.scale.setScalar(Math.max(0.05, k));
+      g.sandBot.scale.setScalar(Math.max(0.05, 1 - k));
+      const beat = 0.5 + 0.5 * Math.sin(this.time * (4 + (1 - k) * 14));
+      g.ring.material.opacity = 0.25 + 0.4 * beat;
+      g.ring.scale.setScalar(1 + (1 - k) * 0.3 * beat);
+      g.light.intensity = 6 + 8 * beat + g.flash * 20;
+      g.brass.emissive.setRGB(g.flash, g.flash, g.flash);
+      g.g.rotation.y += dt * 0.6;
+      if (!this.alive) { this.scene.remove(g.g); this.glass = null; }
+      else if (g.dead) {
+        ctx.burst?.(g.pos.clone().setY(1.2), 0xe8fcff);
+        ctx.burst?.(g.pos.clone().setY(0.6), this.def.color);
+        ctx.shake?.(0.35);
+        this.scene.remove(g.g);
+        this.glass = null;
+        ctx.onTime?.('shatter');
+      } else if (g.t <= 0) {
+        const restored = Math.max(0, g.snapHp - this.hp);
+        ctx.burst?.(this.pos.clone().setY(1.6), this.def.color);
+        this.hp = Math.min(this.maxHp, Math.max(this.hp, g.snapHp));
+        this.pos.x = g.snapX; this.pos.z = g.snapZ;
+        ctx.burst?.(this.pos.clone().setY(1.6), 0xe8fcff);
+        ctx.shake?.(0.5);
+        this.scene.remove(g.g);
+        this.glass = null;
+        ctx.onTime?.('rewind', restored);
+      }
+    }
+    // Stasis domes: grow in, hold, and (enraged) strike the hour as they close
+    let keep = 0;
+    for (const d of this.domes || []) {
+      d.t += dt;
+      const fadeIn = Math.min(1, d.t / 0.35), left = d.life - d.t;
+      const closing = left < 1 ? 0.5 + 0.5 * Math.sin(d.t * 30) : 0;
+      d.domeMat.opacity = 0.12 * fadeIn * Math.min(1, left * 2) + closing * 0.1;
+      d.faceMat.opacity = 0.55 * fadeIn * Math.min(1, left * 2) + closing * 0.3;
+      d.g.scale.setScalar(0.3 + 0.7 * ease(fadeIn));
+      if (left <= 0) {
+        if (d.strike && Math.hypot(pl.x - d.pos.x, pl.z - d.pos.z) < d.r) ctx.burn?.(d.dmg, d.pos);
+        if (d.strike) ctx.burst?.(d.pos.clone().setY(0.5), this.def.color);
+        this.scene.remove(d.g);
+        continue;
+      }
+      this.domes[keep++] = d;
+    }
+    if (this.domes) this.domes.length = keep;
+    // Pendulums: the lane lights while it is held up, then it swings through
+    keep = 0;
+    for (const p of this.pendulums || []) {
+      p.t += dt;
+      if (p.t < 0) { p.g.visible = false; this.pendulums[keep++] = p; continue; }
+      p.g.visible = true;
+      let th;
+      if (p.t < p.warn) {
+        th = -p.thMax - 0.1 + 0.1 * ease(p.t / p.warn); // held up at the far end, creaking
+        p.laneMat.opacity = 0.1 + 0.3 * ease(p.t / p.warn) + 0.1 * Math.sin(p.t * 26);
+        p.brass.emissiveIntensity = 0.4 * (p.t / p.warn);
+      } else {
+        const s = (p.t - p.warn) / p.sweep;
+        th = -p.thMax + 2 * p.thMax * THREE.MathUtils.clamp(0.5 - 0.5 * Math.cos(Math.PI * Math.min(s, 1)), 0, 1);
+        if (s > 1) th = p.thMax + (s - 1) * 0.4;
+        p.laneMat.opacity = Math.max(0, 0.45 - s * 0.35);
+        p.brass.emissiveIntensity = 0.6;
+        if (!p.whoosh && s > 0.2) { p.whoosh = true; ctx.sound?.(this.def.sfx?.whoosh.swing, p.mid, { vol: 1, rate: 0.6 }); }
+        // The blade's low point, near the ground
+        const bx = p.mid.x + p.dir.x * Math.sin(th) * p.R, bz = p.mid.z + p.dir.z * Math.sin(th) * p.R;
+        const by = p.H - Math.cos(th) * p.R;
+        if (!p.hit && s < 1 && by < 2.4) {
+          const ox = pl.x - p.mid.x, oz = pl.z - p.mid.z;
+          const lateral = Math.abs(ox * p.dir.z - oz * p.dir.x);
+          const along = Math.hypot(pl.x - bx, pl.z - bz);
+          // A jump clears it at the bottom of the swing; a roll passes through it (i-frames)
+          if (lateral < 1.4 && along < 1.7 && pl.y + 0.9 < by + 1.6 && ctx.hurt(p.dmg, new THREE.Vector3(bx, 0, bz))) p.hit = true;
+        }
+        if (s > 1.6) { this.scene.remove(p.g); this.scene.remove(p.lane); continue; }
+      }
+      p.arm.rotation.x = -th; // local -X: the blade travels along +dir as th grows
+      this.pendulums[keep++] = p;
+    }
+    if (this.pendulums) this.pendulums.length = keep;
   }
 }

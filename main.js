@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
-import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, BOSSES } from './boss.js';
+import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
@@ -642,6 +642,34 @@ const getLamplighter = () => (lampReady ||= Promise.all([
   await warmBoss(b);
   return b;
 }));
+const HOUR_CLIPS = {
+  Hour_Idle: ['Idle'], Spear_Walk_inplace: ['Walk'], Hit_Reaction: ['Hit_Knockback'], Dead: ['Death01'], Zombie_Scream: ['Hour_Scream'],
+  Hour_Sweep: ['Hour_Sweep'], Hour_Slam: ['Hour_Slam'], Hour_Spin: ['Hour_Spin'], Hour_Plant: ['Hour_Plant'],
+  Hour_Cast: ['Hour_Cast'], Hour_Pull: ['Hour_Pull'],
+};
+let hourReady = null;
+const getHourwarden = () => (hourReady ||= Promise.all([
+  loadModel('assets/models/ps2_hourwarden_rigged.glb'), loadModel('assets/models/ps2_hourwarden_glaive.glb'),
+]).then(async ([g, glaive]) => {
+  if (fightChosen || !g) return null;
+  // His swings step the hips forward; the boss moves himself, so pin them over the feet
+  const rest = g.scene.getObjectByName('Hips')?.position.clone();
+  if (rest) for (const c of g.animations) {
+    if (!/^Hour_(Sweep|Slam|Spin|Plant|Cast|Pull)$/.test(c.name)) continue;
+    for (const t of c.tracks) {
+      if (!/Hips\.position$/.test(t.name)) continue;
+      for (let i = 0; i < t.values.length; i += 3) { t.values[i] = rest.x; t.values[i + 2] = rest.z; }
+    }
+  }
+  g.animations = bossClips(g, HOUR_CLIPS, 'Hour_Slam');
+  const walk = g.animations.find(c => c.name === 'Walk');
+  if (walk) { const run = walk.clone(); run.name = 'Run'; g.animations.push(run); }
+  const b = new Boss(scene, world, g, glaive, HOURWARDEN);
+  b.setActive(false);
+  showcasePose(b);
+  await warmBoss(b);
+  return b;
+}));
 let duelistReady = null;
 const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
   if (fightChosen || !g) return null;
@@ -775,6 +803,8 @@ const aura = (() => {
     ice: [0x7ad8ff, 0x9fe6ff, 0x5ac0ff, 0xc8f2ff],
     eclipse: [0x5a4ac0, 0x3a2a90, 0x7a6ae0, 0x2a1a70],
     grave: [0x6aff4a, 0x3a8a2a, 0xb8ff9a, 0x1a4a12],
+    lamp: [0xffc870, 0xffb050, 0xffe0a0, 0xa06a20],
+    time: [0x7ae8ff, 0xb0f4ff, 0xc8a860, 0x3a8aa0],
   };
   let palKey = 'red';
   return {
@@ -995,7 +1025,7 @@ function applyVestment(root, vest) {
 // A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
 // front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
 // in front again, then the camera pushes in.
-const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870 };
+const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870, hourwarden: 0x7ae8ff };
 const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
 const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
 const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
@@ -1135,7 +1165,7 @@ renderer.setAnimationLoop(time => {
   camLook.copy(camSmooth.look);
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
-  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse', shepherd: 'grave' }[boss.def.key] || 'red');
+  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse', shepherd: 'grave', lamplighter: 'lamp', hourwarden: 'time' }[boss.def.key] || 'red');
   vfx.update(dt);
   if (preview) {
     preview.obj.visible = !menuOpen;
@@ -1194,6 +1224,7 @@ function renderStats(c) {
   getDuelist();
   getShepherd();
   getLamplighter();
+  getHourwarden();
   startupLoading = false;
   selUi.forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -1272,6 +1303,7 @@ const cls = await new Promise(resolve => {
   getDuelist();
   getShepherd();
   getLamplighter();
+  getHourwarden();
     window.removeEventListener('keydown', onKey);
     resolve(list[idx]);
   };
@@ -1298,14 +1330,14 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter(), hourwarden: getHourwarden() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 // The Gauntlet: a fifth entry after the bosses, every foe back to back
 const GAUNTLET = {
   key: 'gauntlet', epithet: 'The Gauntlet', short: 'The Gauntlet', arena: 'inferno',
-  story: 'Morgrath, Vesperine, Ymir, Vorhal, Ossian, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
-  style: 'Six arenas, one life.',
+  story: 'Morgrath, Vesperine, Ymir, Vorhal, Ossian, Velmoor, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
+  style: 'Seven arenas, one life.',
 };
 let gauntlet = false;
 // The Daily Trial: today's seeded foe, depth and two mutators (progression.js), the same for everyone today
@@ -1531,13 +1563,13 @@ function applyDepth() {
 applyDepth();
 if (!gauntlet) {
   if (boss !== warden) warden.root.userData.inactiveBoss = true;
-  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
+  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter(), getHourwarden()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 }
 // The Gauntlet's running order and progress
 gauntletOrder = endless ? [boss] : gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
 const allBosses = endless ? Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v]))) : null;
 $('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
-document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${Prog.GAUNTLET_ORDER.length === 6 ? 'Six' : Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
+document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${['Four', 'Five', 'Six', 'Seven', 'Eight'][Prog.GAUNTLET_ORDER.length - 4] || Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
 
 // Remove backdrop effects before the fight, and swap the hub for this boss's own arena
 arena.dispose();
@@ -1902,7 +1934,7 @@ function tryAttack(kind) {
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
-  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (MUT.has('haste') ? 1.15 : 1) * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1);
+  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (MUT.has('haste') ? 1.15 : 1) * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1) * (boss.timeAt?.(player.position.x, player.position.z) < 1 ? 0.7 : 1);
   attack.dur /= spd;
   attack.hitAt /= spd;
   if (cfg.minDuration && attack.dur < cfg.minDuration) {
@@ -2313,7 +2345,7 @@ function updateProjectiles(dt) {
     // In Ossian's dark, a spell that reaches a lamp post lights the square again
     if (darkT > 0 && relightNear(pr.pos, 1.1)) { pr.life = 0; continue; }
     // A projectile stops in the first skeleton of Vorhal's flock (or Ossian's wick lantern) it meets
-    if ((boss.horde || boss.wicks?.length) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
+    if ((boss.horde || boss.wicks?.length || boss.glass) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
       pr.life = 0;
       spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff });
       continue;
@@ -4085,7 +4117,8 @@ function updatePlayer(dt) {
     emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.6, pp.y + 0.6 + Math.random() * 1.2, pp.z + (Math.random() - 0.5) * 0.6), [0xd8e4ff, 0x8ab0ff], 1, 0.4);
   }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
-  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride'));
+  const stopped = boss.timeAt?.(player.position.x, player.position.z) ?? 1; // Velmoor's stasis domes
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride')) * stopped;
   if (chilled !== SPEED) {
     SPEED = chilled;
     RUN = SPEED * SPRINT;
@@ -4944,6 +4977,12 @@ const bossCtx = {
       bossCtx.burn(m.dmg);
       showBanner('Blinded');
     } else showBanner('You Looked Away');
+  },
+  // Velmoor's time: the hourglass planted, shattered, or run out (he steps back to that moment)
+  onTime: (kind, n = 0) => {
+    if (kind === 'plant') { showBanner('Velmoor Turns the Hourglass'); toast('Shatter the hourglass before the sand runs out', 2600); }
+    if (kind === 'shatter') { showBanner('The Hourglass Shatters'); sfx('crit', { at: boss.pos, vol: 1, rate: 0.7 }); }
+    if (kind === 'rewind') { showBanner(n > 1 ? `Time Rewinds · ${Math.round(n)} Undone` : 'Time Rewinds'); sfx(boss.def?.sfx?.phase, { at: boss.pos, vol: 0.7, rate: 1.5 }); }
   },
   onHarvest: n => showBanner(n > 1 ? `Vorhal Devours ${n} of His Flock` : 'Vorhal Devours His Flock'),
   shake: a => {
