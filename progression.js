@@ -97,6 +97,8 @@ export const VESTMENTS = [
     tone: [0x181c2a, 0x8090ac, 0xf6f9ff, 0.85, 0.16], rim: [0xd0dcff, 0.6, 1] },
   { id: 'starfall', name: 'Starfall', how: 'Reach the eighth round of the Endless Descent.', mul: [0.7, 0.72, 1.1],
     tone: [0x070818, 0x343a7c, 0xfff2c4, 0.8, 0.12], rim: [0xffe08a, 0.6, 1] },
+  { id: 'vigil', name: 'Vigil', how: 'Survive all twenty waves of the Long Night.', mul: [1.05, 0.85, 0.85],
+    tone: [0x140c16, 0x7a4a5a, 0xffe2c4, 0.78, 0.1], rim: [0xffb890, 0.6, 1] },
   { id: 'spectral', name: 'Spectral', how: 'Complete a Flawless vow.', mul: [0.62, 1.0, 0.98],
     tone: [0x031614, 0x1c8478, 0xd0fff6, 0.8], rim: [0x48ffda, 0.9, 1] },
   { id: 'abyssal', name: 'Abyssal', how: 'Win at Depth VI.', mul: [0.34, 0.3, 0.48],
@@ -117,6 +119,7 @@ export function vestmentUnlocked(profile, fighter, id) {
   if (id in RANK_VESTMENT) return rankOf(profile.fighters[fighter]?.xp || 0) >= RANK_VESTMENT[id];
   if (id in BOSS_VESTMENT) return !!profile.bosses[BOSS_VESTMENT[id]]?.vows.felled;
   if (id === 'moonsilver') return (profile.gauntlet?.clears || 0) > 0;
+  if (id === 'vigil') return (profile.waves?.clears || 0) > 0;
   if (id === 'starfall') return (profile.endless?.best || 0) >= ENDLESS_STARFALL;
   if (id === 'spectral') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.flawless);
   if (id === 'abyssal') return BOSS_KEYS.some(b => profile.bosses[b]?.vows.deep6);
@@ -160,6 +163,14 @@ export function normalize(p) {
   g.runs = Math.max(0, Math.floor(num(g.runs)));
   g.best = Number.isFinite(g.best) && g.best > 0 ? g.best : null;
   g.reach = Math.min(BOSS_KEYS.length, Math.max(0, Math.floor(num(g.reach))));
+  // The Long Night: { runs, best (waves cleared in one run), clears, bestTime, perFighter: { key: best } }
+  const w = (p.waves = p.waves && typeof p.waves === 'object' ? p.waves : {});
+  w.runs = Math.max(0, Math.floor(num(w.runs)));
+  w.best = Math.min(20, Math.max(0, Math.floor(num(w.best))));
+  w.clears = Math.max(0, Math.floor(num(w.clears)));
+  w.bestTime = Number.isFinite(w.bestTime) && w.bestTime > 0 ? w.bestTime : null;
+  w.perFighter = w.perFighter && typeof w.perFighter === 'object' ? w.perFighter : {};
+  for (const [k, v] of Object.entries(w.perFighter)) { const n = Math.min(20, Math.max(0, Math.floor(num(v)))); if (n) w.perFighter[k] = n; else delete w.perFighter[k]; }
   // Endless Descent: { runs, best (foes felled in one run), bestFighter, perFighter: { key: best } }
   const e = (p.endless = p.endless && typeof p.endless === 'object' ? p.endless : {});
   e.runs = Math.max(0, Math.floor(num(e.runs)));
@@ -437,6 +448,39 @@ export function recordEndless(profile, r) {
   report.next = e.best < ENDLESS_STARFALL
     ? `Fell ${ENDLESS_STARFALL} foes in one descent to earn Starfall (best: ${e.best}).`
     : `Beat your deepest descent: ${e.best} foes.`;
+  return { profile, report };
+}
+
+// ---------- The Long Night: twenty waves, a boss every fifth ----------
+// result: { fighter, won, time (s), cleared (waves beaten, 0..20) }
+export function recordWaves(profile, r) {
+  const f = profile.fighters[r.fighter];
+  const w = profile.waves;
+  if (!f) return { profile, report: null };
+  const xpBefore = f.xp;
+  const unlockedBefore = new Set(unlockedVestments(profile, r.fighter).map(v => v.id));
+  const cleared = Math.min(20, Math.max(0, r.cleared | 0));
+  const report = { waves: true, won: !!r.won, fighter: r.fighter, time: r.time, cleared,
+    xpBefore, rankBefore: rankOf(xpBefore), bestTime: false, bestReach: false, newVestments: [], newVows: [], firstWin: false, newDepth: null };
+  w.runs++;
+  // 20 XP a horde wave, 90 a boss wave, and the first dawn is worth more
+  let xp = 0;
+  for (let i = 1; i <= cleared; i++) xp += i % 5 === 0 ? 90 : 20;
+  if (r.won) {
+    xp += w.clears ? 150 : 400;
+    w.clears++;
+    f.wins++;
+    if (w.bestTime === null || r.time < w.bestTime) { report.bestTime = w.bestTime !== null; w.bestTime = r.time; }
+  } else f.losses++;
+  if (cleared > w.best) { report.bestReach = w.best > 0; w.best = cleared; }
+  if (cleared > (w.perFighter[r.fighter] || 0)) w.perFighter[r.fighter] = cleared;
+  f.xp += xp;
+  Object.assign(report, { xp, xpAfter: f.xp, rankAfter: rankOf(f.xp) });
+  for (const v of unlockedVestments(profile, r.fighter)) if (!unlockedBefore.has(v.id)) report.newVestments.push(v);
+  const nextBoss = ['Morgrath', 'Vesperine', 'Ymir', 'Caelum'][Math.min(3, Math.floor(cleared / 5))];
+  report.next = r.won
+    ? (w.clears === 1 ? 'Dawn came. Now reach it faster.' : `Beat your best time to dawn: ${formatTime(w.bestTime)}.`)
+    : cleared % 5 === 4 ? `Fell ${nextBoss} on wave ${cleared + 1}.` : `Reach wave ${Math.min(20, (Math.floor(cleared / 5) + 1) * 5)} and face ${nextBoss}.`;
   return { profile, report };
 }
 

@@ -5,6 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
+import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
@@ -1356,8 +1357,17 @@ const ENDLESS = {
   style: 'How deep can you go?',
 };
 let endless = false;
+// The Long Night: twenty waves in four acts. Waves 1-4 of an act are hordes, wave 5 its boss, all in his arena;
+// three flasks an act, refilled only by felling the boss
+const WAVES = {
+  key: 'waves', epithet: 'The Long Night', short: 'the Long Night', arena: 'inferno',
+  story: 'Twenty waves until dawn. Four hordes of the risen, then Morgrath on his throne; four more, then Vesperine in her glade; four more, then Ymir on the ice; four more, then Caelum in the drowned cloister. Three flasks for every five waves, and only a felled boss refills them.',
+  style: 'Survive until dawn.',
+};
+const WAVE_BOSSES = ['warden', 'witch', 'frost', 'duelist'];
+let wavesMode = false;
 let endlessFirst = Prog.endlessNext(null);
-const ENTRIES = [...BOSSES, GAUNTLET, ENDLESS, TRIAL];
+const ENTRIES = [...BOSSES, GAUNTLET, ENDLESS, WAVES, TRIAL];
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
@@ -1367,6 +1377,12 @@ await new Promise(resolve => {
       depth = todayTrial.depth;
       const t = profile.trials, day = t.days[todayTrial.key];
       $('progress-open').textContent = day?.won ? 'Progress · Cleared today' : t.streak ? `Progress · Streak ${t.streak}` : 'Progress';
+      if (progressOpen()) renderProgress();
+      return;
+    }
+    if (ENTRIES[idx] === WAVES) {
+      depth = 0;
+      $('progress-open').textContent = profile.waves.clears ? `Progress · Dawn reached ${profile.waves.clears}×` : profile.waves.best ? `Progress · Wave ${profile.waves.best}` : 'Progress';
       if (progressOpen()) renderProgress();
       return;
     }
@@ -1405,6 +1421,17 @@ await new Promise(resolve => {
           + `<div class="pv-head">Streak</div><div class="pv-line pv-dim">${t.streak} ${t.streak === 1 ? 'day' : 'days'} · best ${t.bestStreak} · ${t.clears} trials cleared</div>`
           + (recent.length ? `<div class="pv-vows">${recent.map(k => `<div class="${t.days[k].won ? 'done' : ''}">${t.days[k].won ? '✦' : '✧'} ${k}</div>`).join('')}</div>` : '')
           + `<div class="pv-head">Reward</div><div class="pv-line pv-dim">150 mastery XP for the first clear each day, +25 for every day of your streak (up to +250).</div>`,
+      };
+    }
+    if (ENTRIES[idx] === WAVES) {
+      const w = profile.waves, mine = w.perFighter[CLASS_KEY] || 0;
+      return {
+        title: 'The Long Night',
+        html: `<div class="pv-line">${w.clears ? `Dawn reached ${w.clears} ${w.clears === 1 ? 'time' : 'times'}${w.bestTime ? ` · best ${Prog.formatTime(w.bestTime)}` : ''}` : w.best ? `Furthest: wave ${w.best} of 20` : 'Never attempted'}<span class="pv-dim">${w.runs} ${w.runs === 1 ? 'run' : 'runs'}</span></div>`
+          + `<div class="pv-line pv-dim">${cls.name}: ${mine ? `wave ${mine}` : 'no run yet'}</div>`
+          + `<div class="pv-head">Acts</div><div class="pv-vows">${WAVE_BOSSES.map((k, i) => `<div class="${w.best >= (i + 1) * 5 ? 'done' : ''}">${w.best >= (i + 1) * 5 ? '✦' : '✧'} Waves ${i * 5 + 1}–${i * 5 + 5} · ${Prog.BOSS_SHORT[k]}</div>`).join('')}</div>`
+          + `<div class="pv-head">Rules</div><div class="pv-line pv-dim">Three flasks for each act of five waves; felling the act's boss refills them and closes half your wounds. Thralls, quick runners from wave 2, brutes with a ground slam from wave 3, tougher every act.</div>`
+          + `<div class="pv-head">Reward</div><div class="pv-line pv-dim">Mastery XP for every wave, more for each boss. Vigil vestment for every fighter at dawn.</div>`,
       };
     }
     if (ENTRIES[idx] === ENDLESS) {
@@ -1446,6 +1473,7 @@ await new Promise(resolve => {
     if (done) return;
     if (ENTRIES[idx] === GAUNTLET) { toast('The Gauntlet has no depths: it is deep enough.'); return; }
     if (ENTRIES[idx] === ENDLESS) { toast('The Descent chooses its own depth: one deeper every round.'); return; }
+    if (ENTRIES[idx] === WAVES) { toast('The night has no depths: it only grows longer.'); return; }
     if (ENTRIES[idx] === TRIAL) { toast(`Today's trial is fixed at Depth ${Prog.ROMAN[todayTrial.depth]}.`); return; }
     const key = BOSSES[idx].key, max = Prog.maxDepthFor(profile, key);
     if (max === 0) { toast(`Defeat ${BOSSES[idx].short} to unlock Depth I.`); return; }
@@ -1458,7 +1486,7 @@ await new Promise(resolve => {
   document.querySelector('.sel-hint').classList.remove('hidden');
   const update = async () => {
     const def = ENTRIES[idx];
-    const g = def === GAUNTLET || def === ENDLESS;
+    const g = def === GAUNTLET || def === ENDLESS || def === WAVES;
     const tr = def === TRIAL;
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
@@ -1505,12 +1533,14 @@ await new Promise(resolve => {
     ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.add('hidden'));
     document.querySelector('.sel-hint').classList.add('hidden');
     endless = ENTRIES[idx] === ENDLESS;
-    gauntlet = ENTRIES[idx] === GAUNTLET || endless;
+    wavesMode = ENTRIES[idx] === WAVES;
+    gauntlet = ENTRIES[idx] === GAUNTLET || endless || wavesMode;
     trialRun = ENTRIES[idx] === TRIAL;
     if (trialRun) depth = todayTrial.depth;
     if (ring.members.length) {
       // Into the fight: the Gauntlet opens with Morgrath; a single foe keeps his place at the front
       if (endless) boss = ring.members.find(b => b.def.key === endlessFirst) || boss;
+      else if (wavesMode) boss = ring.members.find(b => b.def.key === WAVE_BOSSES[0]) || boss;
       else if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
       closeRing(boss);
     }
@@ -1546,9 +1576,13 @@ let gauntletT0 = 0;
 // Endless Descent boons taken this run (progression.js BOONS): { id: count }
 const BOON = {};
 const boon = id => BOON[id] || 0;
+let wave = 1;          // The Long Night: the current wave (1..20)
+let bossAway = false;  // a horde wave: the act's boss is out of the arena
+let horde = null, waveClearT = 0;
 let gauntletOrder = null; // the foes in running order (the Descent appends one per round)
 function stageTag() {
   if (endless) return `Round ${gStage + 1} · `;
+  if (wavesMode) return `Wave ${wave} / 20 · `;
   return gauntlet && gauntletOrder ? `${Prog.ROMAN[gStage + 1]} / ${Prog.ROMAN[gauntletOrder.length]} · ` : '';
 }
 let momentum = 0; // Momentum mutator: consecutive hits landed
@@ -1566,7 +1600,11 @@ if (!gauntlet) {
   for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter(), getHourwarden()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
 }
 // The Gauntlet's running order and progress
-gauntletOrder = endless ? [boss] : gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
+gauntletOrder = wavesMode ? await Promise.all(WAVE_BOSSES.map(k => bossObjs[k])) : endless ? [boss] : gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
+if (wavesMode) {
+  horde = new Horde(scene, await loadModel('assets/models/class-skeleton.glb'));
+  horde.onKill = m => { fight.hits++; earnUltimate('damage', m.maxHp * 1.5); };
+}
 const allBosses = endless ? Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v]))) : null;
 $('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${['Four', 'Five', 'Six', 'Seven', 'Eight'][Prog.GAUNTLET_ORDER.length - 4] || Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
@@ -1834,7 +1872,7 @@ const ATTACKS = {
 const MAX_HP = cls.hp;
 const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
-const maxFlasks = () => (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
+const maxFlasks = () => wavesMode ? 3 : (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
 let running = false;
 let ended = false;
 let hp = MAX_HP;
@@ -2345,7 +2383,7 @@ function updateProjectiles(dt) {
     // In Ossian's dark, a spell that reaches a lamp post lights the square again
     if (darkT > 0 && relightNear(pr.pos, 1.1)) { pr.life = 0; continue; }
     // A projectile stops in the first skeleton of Vorhal's flock (or Ossian's wick lantern) it meets
-    if ((boss.horde || boss.wicks?.length || boss.glass) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) {
+    if (((boss.horde || boss.wicks?.length || boss.glass) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) || hitHordeAt(pr.pos, 0.8, pr.dmg)) {
       pr.life = 0;
       spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff });
       continue;
@@ -2717,6 +2755,12 @@ function endGame(won) {
   // Record the attempt once, save, and fill in the results card while the death/victory beat plays
   let report = null;
   try {
+    if (wavesMode) {
+      report = Prog.recordWaves(profile, { fighter: CLASS_KEY, won, time: gameTime - gauntletT0, cleared: won ? 20 : wave - 1 }).report;
+      saveNow();
+      renderResults(report);
+      throw null;
+    }
     if (endless) {
       report = Prog.recordEndless(profile, { fighter: CLASS_KEY, felled: gStage, time: gameTime - gauntletT0 }).report;
       if (report) report.boons = Prog.BOONS.filter(b => boon(b.id)).map(b => ({ ...b, n: boon(b.id) }));
@@ -2760,10 +2804,12 @@ function endGame(won) {
 function renderResults(r) {
   const box = document.querySelector(`#${r.won ? 'won' : 'died'} .result`);
   if (!box) return;
-  const b = r.gauntlet || r.trial || r.endless ? null : profile.bosses[r.boss];
+  const b = r.gauntlet || r.trial || r.endless || r.waves ? null : profile.bosses[r.boss];
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const dlabel = r.depth ? `Depth ${Prog.ROMAN[r.depth]} · ${Prog.DEPTHS[r.depth].name}` : '';
-  const head = r.endless
+  const head = r.waves
+    ? `<div class="r-head"><span>${r.won ? `Dawn · ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Fell on wave ${r.cleared + 1} of 20${r.bestReach ? ' <b class="r-new">Furthest yet</b>' : ''}`}</span><span>The Long Night</span></div>`
+    : r.endless
     ? `<div class="r-head"><span>Felled ${r.felled} ${r.felled === 1 ? 'foe' : 'foes'}${r.bestReach ? ' <b class="r-new">Deepest yet</b>' : r.bestFighterReach ? ` <b class="r-new">Deepest for the ${esc(cls.name)}</b>` : ''}</span><span>Endless Descent · ${Prog.formatTime(r.time)}</span></div>`
     : r.trial
     ? `<div class="r-head"><span>${r.won ? `Time ${Prog.formatTime(r.time)}${r.bestTime ? ' <b class="r-new">New best</b>' : ''}` : `Dealt ${Math.round((r.dealt || 0) * 100)}% of his health`}</span><span>Daily Trial · ${todayTrial.mutators.map(m => m.name).join(' + ')}</span></div>`
@@ -2776,7 +2822,7 @@ function renderResults(r) {
   const from = up ? 0 : Prog.rankProgress(r.xpBefore) * 100;
   const to = Prog.rankProgress(r.xpAfter) * 100;
   const mastery = `<div class="r-mastery">${esc(cls.name)} · Rank ${Prog.ROMAN[r.rankAfter]} ${Prog.RANKS[r.rankAfter].title}`
-    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ` <span style="color:#6a76b8">${r.trial ? (r.won ? '(XP is for the first clear of the day)' : '(clear the trial to earn XP)') : r.endless ? '(fell a foe to earn XP)' : '(no XP: deal 10% to earn some)'}</span>`}`
+    + `${r.xp ? ` <b class="r-new">+${r.xp} XP</b>` : ` <span style="color:#6a76b8">${r.trial ? (r.won ? '(XP is for the first clear of the day)' : '(clear the trial to earn XP)') : r.endless ? '(fell a foe to earn XP)' : r.waves ? '(clear a wave to earn XP)' : '(no XP: deal 10% to earn some)'}</span>`}`
     + `<div class="r-bar"><i style="width:${from.toFixed(1)}%" data-to="${to.toFixed(1)}"></i></div>`
     + `${up ? `<div class="r-up">Rank up: ${Prog.RANKS[r.rankAfter].title}</div>` : ''}</div>`;
   const gains = [];
@@ -2789,7 +2835,9 @@ function renderResults(r) {
     return `<div class="r-vest"><i style="background:${sw}"></i><b>${esc(v.name)}</b> vestment earned${perks ? `<small>with ${esc(perks)}</small>` : ''}</div>`;
   }).join('');
   const fresh = new Set(r.newVows.map(v => v.id));
-  const vows = r.endless
+  const vows = r.waves
+    ? WAVE_BOSSES.map((k, i) => `<span class="${r.cleared >= (i + 1) * 5 ? 'done' : ''}">${r.cleared >= (i + 1) * 5 ? '✦' : '✧'} ${i * 5 + 1}–${i * 5 + 5} · ${Prog.BOSS_SHORT[k]}</span>`).join('')
+    : r.endless
     ? (r.boons.length ? r.boons.map(x => `<span class="done" title="${esc(x.desc)}">✦ ${x.name}${x.n > 1 ? ` ×${x.n}` : ''}</span>`).join('') : '<span>No boons taken</span>')
     : r.trial
     ? todayTrial.mutators.map(m => `<span class="done" title="${esc(m.desc)}">✦ ${m.name}</span>`).join('') + `<span class="${r.streak ? 'fresh' : ''}">Streak ${r.streak}</span>`
@@ -2800,7 +2848,7 @@ function renderResults(r) {
     + `<div class="r-vows">${vows}</div>`
     + `<div class="r-next">Next: ${esc(r.next)}</div>`;
   const descend = $('descend-btn');
-  const canDescend = !r.gauntlet && !r.trial && !r.endless && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
+  const canDescend = !r.gauntlet && !r.trial && !r.endless && !r.waves && r.won && depth < Prog.MAX_DEPTH && depth + 1 <= Prog.maxDepthFor(profile, r.boss);
   descend.classList.toggle('hidden', !canDescend);
   if (canDescend) descend.textContent = `Descend · Depth ${Prog.ROMAN[depth + 1]}`;
 }
@@ -2863,6 +2911,7 @@ function resetGame() {
   resetUlt();
   boss.reset();
   if (endless) applyDepth();
+  if (wavesMode) { wave = 1; startWave(); }
   releaseAttackClip();
   actionAnim = null;
   player.stopAnimation(); // get up off the floor
@@ -2910,6 +2959,7 @@ function nextFoe() {
   if (ended) return;
   gauntletSwap(gStage + 1);
   if (endless) { depth = Prog.endlessDepth(gStage + 1); applyDepth(); }
+  if (wavesMode) { wave = gStage * 5 + 1; startWave(); }
   hp = boon('mend') ? MAX_HP : Math.min(MAX_HP, hp + MAX_HP * 0.5); // wounds only half close
   flasks = maxFlasks();
   revived = false;
@@ -2922,8 +2972,49 @@ function nextFoe() {
   lockedOn = false;
   $('fade').classList.remove('on');
   startIntro();
-  setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
+  setTimeout(() => { if (running && !ended && !bossAway) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
 }
+
+// ---------- The Long Night: waves ----------
+// Wave 5 of each act is the boss; the others are hordes while he waits out of the arena
+function startWave() {
+  const inAct = (wave - 1) % 5 + 1;
+  waveClearT = 0;
+  if (inAct === 5) {
+    bossAway = false;
+    horde.clear();
+    boss.reset();
+    boss.setActive(true);
+    boss.root.userData.inactiveBoss = false;
+    $('boss-name').textContent = stageTag() + boss.def.name;
+    setTimeout(() => { if (running && !ended && !bossAway) audio.say(boss.def?.sfx?.voice.intro); }, 1100);
+    return;
+  }
+  bossAway = true;
+  boss.setActive(false);
+  boss.pos.set(0, 0, -400); // out of reach: blows and spells find only the horde
+  lockedOn = false;
+  horde.begin(waveRoster(gStage, inAct), boss.def.color);
+  $('boss-name').textContent = `Wave ${wave} / 20 · The Risen`;
+}
+function updateWaves(dt) {
+  if (!bossAway || ended) return;
+  horde.update(dt, bossCtx);
+  if (horde.remaining > 0) return;
+  if (!waveClearT) {
+    waveClearT = 3.2;
+    showBanner((wave % 5) === 4 ? `Wave ${wave} Cleared · ${boss.def.short} Comes` : `Wave ${wave} Cleared`);
+    sfx('ultready', { vol: 0.5, jitter: 0, reverb: 0.5 });
+    return;
+  }
+  waveClearT -= dt;
+  if (waveClearT <= 0) {
+    wave++;
+    startWave();
+    startIntro();
+  }
+}
+function hitHordeAt(p, r, dmg) { return horde && bossAway ? horde.hitAt(p, r, dmg) : null; }
 
 // ---------- Endless Descent: a boon between rounds ----------
 let choosingBoon = false;
@@ -3405,6 +3496,12 @@ function tryUlt() {
   sfx(KIT.ult, { vol: 1, jitter: 0, reverb: 0.6, maxDur: ULT.type === 'starfall' ? 4.5 : ULT.type === 'legion' ? 5 : undefined });
   if (ULT.type === 'legion') sfx('necro_heavy', { vol: 0.9 });
   const p = player.position;
+  // A horde wave has no boss to aim at: the ultimate's release tears through the risen around you
+  if (bossAway && horde) {
+    horde.hitAt(p, 9, 160, true);
+    bossCtx.burst?.(new THREE.Vector3(p.x, 1, p.z), cls.color || 0xffffff);
+    shakeAmt = Math.max(shakeAmt, 0.6);
+  }
   const here = new THREE.Vector3(p.x, 0, p.z);
   switch (ULT.type) {
     case 'judgment': { // Knight
@@ -3643,7 +3740,7 @@ function updateDragon(dt) {
   // The head tears through whatever it passes
   dragon.hitCd -= dt;
   if (live && dragon.hitCd <= 0) {
-    boss.hitMinionAt?.(dragon.head, 2.4, cfg.dmg || 30);
+    boss.hitMinionAt?.(dragon.head, 2.4, cfg.dmg || 30); hitHordeAt(dragon.head, 2.4, cfg.dmg || 30);
     if (boss.alive && Math.hypot(dragon.head.x - boss.pos.x, dragon.head.z - boss.pos.z) < 2.8 && Math.abs(dragon.head.y - (boss.pos.y + 1.6)) < 3) {
       dragon.hitCd = 0.9;
       applyBossDamage(cfg.dmg || 30, cfg.poise || 14, 'heavy', dragon.head.clone(), false, 'ultimate');
@@ -3895,7 +3992,7 @@ function fightPress(code, repeat = false) {
   if (introT > 0.8 && !e.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) introT = 0.8; // skip the intro
   if (e.code === 'KeyE' && !e.repeat) tryAbility();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
-    lockedOn = !lockedOn && boss.alive;
+    lockedOn = !lockedOn && boss.alive && !bossAway;
   }
 }
 window.addEventListener('keyup', e => {
@@ -3984,6 +4081,11 @@ function titleCard(main, sub, cls = '') {
   titleCard.t = setTimeout(() => el.classList.remove('show'), cls === 'felled' ? 3200 : 2600);
 }
 function startIntro() {
+  if (wavesMode && bossAway) {
+    const act = ['The Ashen Throne', 'The Weeping Glade', 'The Frozen Maw', 'The Drowned Cloister'][gStage] || '';
+    titleCard(`Wave ${wave}`, `${act} · ${horde.total} risen${(wave - 1) % 5 === 3 ? ' · the last before the boss' : ''}`);
+    return;
+  }
   introT = INTRO_TIME;
   const [name, ...rest] = boss.def.name.split(', ');
   titleCard(name, (rest.join(', ') || boss.def.epithet) + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : ''));
@@ -4044,8 +4146,9 @@ function beginFight() {
   stopTitleMusic(); // hand over to the boss theme
   music.play().catch(() => {});
   player.start();
+  if (wavesMode) startWave();
   startIntro();
-  setTimeout(() => { if (running && !ended) audio.say(boss.def?.sfx?.voice.intro); }, 900);
+  setTimeout(() => { if (running && !ended && !bossAway) audio.say(boss.def?.sfx?.voice.intro); }, 900);
 }
 $('resume-btn').onclick = () => player.start();
 $('descend-btn').onclick = () => {
@@ -4707,7 +4810,7 @@ function tryAbility() {
     for (const m of live) {
       groundRing(at(m.pos.x, 0, m.pos.z), ab.radius, 0x5fffd0, 0.45);
       spells.hit('magic', at(m.pos.x, 0.8, m.pos.z), camera, { color: 0x5fffd0, heavy: true });
-      boss.hitMinionAt?.(m.pos, ab.radius, ab.dmg);
+      boss.hitMinionAt?.(m.pos, ab.radius, ab.dmg); hitHordeAt(m.pos, ab.radius, ab.dmg);
       if (boss.alive && Math.hypot(boss.pos.x - m.pos.x, boss.pos.z - m.pos.z) < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.2, boss.pos.z), false);
       hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal);
       killMinion(m);
@@ -4722,7 +4825,7 @@ function tryAbility() {
     spells.hit('fist', at(pp.x, 0.4, pp.z), camera, { heavy: true });
     shakeAmt = Math.max(shakeAmt, 0.9);
     hitstop = Math.max(hitstop, 0.06);
-    boss.hitMinionAt?.(pp, ab.radius, ab.dmg);
+    boss.hitMinionAt?.(pp, ab.radius, ab.dmg); hitHordeAt(pp, ab.radius, ab.dmg);
     if (bossD < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1, boss.pos.z), false);
     sfx(KIT.hit, { vol: 1, rate: 0.6 });
   } else if (ab.type === 'well') {
@@ -4823,7 +4926,7 @@ function riftLand(a) {
   spells.hit('magic', new THREE.Vector3(p.x, 0.6, p.z), camera, { color: FXC[0], heavy: true });
   emitGlitter(new THREE.Vector3(p.x, 0.3, p.z), [FXC[0], FXC[1], FXC[2], FXC[3]], 40, 4.5);
   sfx(KIT.hit, { vol: 1, rate: 0.7, reverb: 0.4 });
-  boss.hitMinionAt?.(p, R, a.dmg);
+  boss.hitMinionAt?.(p, R, a.dmg); hitHordeAt(p, R, a.dmg);
   if (!boss.alive) return;
   const dx = boss.pos.x - p.x, dz = boss.pos.z - p.z;
   if (Math.hypot(dx, dz) < R + 1.2 && Math.abs(boss.pos.y - p.y) < 3) {
@@ -4835,7 +4938,8 @@ function checkPlayerHit(a) {
   const f = player.forward;
   relightNear(new THREE.Vector3(p.x + f.x * 1.2, 0, p.z + f.z * 1.2), a.range + 0.6); // strike a lamp post in the dark
   // Vorhal's flock: a swing cuts through every skeleton in front of it
-  const minions = boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0;
+  const minions = (boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0)
+    + (horde && bossAway ? horde.hitArc(p.x, p.z, f.x, f.z, a.range, a.dmg * (1 + 0.12 * boon('edge'))) : 0);
   if (minions) {
     spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), new THREE.Vector3(p.x + f.x * 1.4, p.y + 1.1, p.z + f.z * 1.4), camera);
     sfx(KIT.hit, { vol: 0.6, gap: 0.05 });
@@ -5036,7 +5140,9 @@ function updateGame(dt) {
   const p = player.position;
   if (buff.veil > 0) bossCtx.player.copy(veilAnchor);
   else bossCtx.player.set(p.x, p.y, p.z);
-  if (bossFreezeT > 0 && boss.alive) {
+  if (bossAway) {
+    updateWaves(dt);
+  } else if (bossFreezeT > 0 && boss.alive) {
     // frozen in time / asleep
   } else if (introT > 0.8) {
     boss.mixer?.update(dt); // he waits, breathing, under his title
@@ -5093,7 +5199,7 @@ function updateHud() {
   });
   hudSet('exhausted', staminaFailT > 0 || staminaPool.value < actionCost(cls.dodge.cost), v => hudEl.st.classList.toggle('exhausted', v));
   hudSet('flasks', flasks, v => { hudEl.flasks.textContent = v; });
-  hudSet('boss', pct(boss.hp / boss.maxHp), v => { hudEl.boss.style.width = v + '%'; });
+  hudSet('boss', pct(bossAway ? horde.remaining / Math.max(1, horde.total) : boss.hp / boss.maxHp), v => { hudEl.boss.style.width = v + '%'; });
   hudSet('poise', pct(boss.poise / 100), v => { hudEl.poise.style.width = v + '%'; });
   updateUltHud();
   hudSet('hurt', Math.round(hurtFlash * 20) / 20, v => { hudEl.vignette.style.opacity = v; });
@@ -5294,6 +5400,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
+  get horde() { return horde; }, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },

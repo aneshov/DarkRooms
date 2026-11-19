@@ -247,3 +247,14 @@ check('endless records: XP grows with depth, best per fighter, Starfall at seven
   assert.deepEqual(back.endless, p.endless);
   assert.deepEqual(P.normalize({}).endless, { runs: 0, best: 0, bestFighter: null, perFighter: {} });
 });
+check('long night records: XP per wave and boss, best per fighter, Vigil at dawn', () => {
+  const p = P.newProfile(0);
+  let r = P.recordWaves(p, { fighter: 'knight', won: false, time: 300, cleared: 7 }).report;
+  assert.equal(r.xp, 20 * 6 + 90); assert.equal(p.waves.best, 7); assert.equal(p.waves.perFighter.knight, 7);
+  assert.ok(!P.vestmentUnlocked(p, 'mage', 'vigil'));
+  r = P.recordWaves(p, { fighter: 'mage', won: true, time: 1500, cleared: 20 }).report;
+  assert.equal(r.xp, 16 * 20 + 4 * 90 + 400); assert.equal(p.waves.clears, 1); assert.equal(p.waves.bestTime, 1500);
+  assert.ok(r.newVestments.some(v => v.id === 'vigil')); assert.ok(P.vestmentUnlocked(p, 'knight', 'vigil'));
+  const back = P.normalize(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(back.waves, p.waves);
+});
