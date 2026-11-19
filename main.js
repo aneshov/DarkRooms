@@ -208,27 +208,15 @@ const progressOpen = () => !$('progress').classList.contains('hidden');
 // ---------- Fighter guide (the Abilities overlay: select screens and pause) ----------
 // What the fighter does: moves, the kit as chosen (with its alternatives), the ultimate, the trait and tips
 let insightOf = () => null; // the fighter browsed or chosen
-let insightEdit = true;      // the kit can be changed (select screens); in a fight it is fixed
 const insightOpen = () => !$('insight').classList.contains('hidden');
-function renderInsight(keepScroll = false) {
+function renderInsight() {
   const c = insightOf(); if (!c) return;
   const k = keyOfClass(c), g = c.insight || {};
   const esc = t => String(t ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const key = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
   const row = (keys, name, desc, extra = '') => `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(name)}</b><p>${esc(desc)}</p>${extra}</div></div>`;
   const cd = a => a?.cooldown ? ` <span class="ins-cd">· ${a.cooldown}s cooldown</span>` : '';
-  // Each slot: both choices as cards; the equipped one is lit, a locked one names the rank that opens it
-  const slot = (s, keys) => {
-    if (!c.kit) return s === 'E' && c.ownAbility ? row(keys, c.ownAbility.name, c.ownAbility.desc || '') : '';
-    const opts = s === 'E' ? [{ ...c.ownAbility, ...c.kit.E[0], name: c.ownAbility?.name || 'Ability' }, c.kit.E[1]] : c.kit.C;
-    const pick = Prog.kitChoice(profile, k, s);
-    return `<div class="ins-row"><span class="ins-key">${keys}</span><div class="ins-kit">` + opts.map((o, i) => {
-      if (!o) return '';
-      const open = Prog.kitUnlocked(profile, k, s, i), on = pick === i;
-      const state = on ? 'Equipped' : !open ? `Unlocks at mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[s][i]]}` : insightEdit ? 'Click to equip' : '';
-      return `<button class="ins-pick${on ? ' on' : ''}${open ? '' : ' locked'}${insightEdit ? '' : ' fixed'}" data-kit="${s}:${i}"><b>${esc(o.name)}</b>${cd(o)}<p>${esc(o.desc || '')}</p>${state ? `<small>${state}</small>` : ''}</button>`;
-    }).join('') + '</div></div>';
-  };
+  const slot = (a, keys) => a ? `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(a.name)}</b>${cd(a)}<p>${esc(a.desc || '')}</p></div></div>` : '';
   const trait = String(c.trait || '');
   $('ins-title').textContent = c.name;
   $('ins-body').innerHTML = `<div class="ins-role">${esc(g.role || '')}</div><p>${esc(c.desc || '')}</p>`
@@ -236,8 +224,8 @@ function renderInsight(keepScroll = false) {
     + row(key('Left click', 'RB'), 'Light attack', g.light || '')
     + row(key('Right click', 'RT'), 'Heavy attack', g.heavy || '')
     + row(key('Shift', 'B'), 'Dodge', (g.dodge || '') + ' Hold it after a roll to sprint.')
-    + `<div class="ins-head">Abilities${c.kit ? `<span class="ins-note">${insightEdit ? 'pick one for each key' : 'change them before a fight'}</span>` : ''}</div>`
-    + slot('E', key('E', 'LB')) + slot('C', key('C', 'LT'))
+    + `<div class="ins-head">Abilities</div>`
+    + slot(c.ownAbility, key('E', 'LB')) + slot(c.abilityC, key('C', 'LT'))
     + (c.ult ? `<div class="ins-row"><span class="ins-key">${key('F', 'Y')}</span><div><b>${esc(c.ult.name)}</b> <span class="ins-cd">· ultimate, when the bar is full</span><p>${esc(c.ult.desc || '')}</p></div></div>` : '')
     + (trait ? `<div class="ins-head">Trait</div><p>${esc(trait)}</p>` : '')
     + (g.tips?.length ? `<div class="ins-head">How to play</div><ul>${g.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '')
@@ -246,17 +234,7 @@ function renderInsight(keepScroll = false) {
     + `<li>${key('Q', 'R3')} lock on · ${key('Mouse wheel', 'R-stick flick')} switch target · ${key('R', 'X')} drink a flask</li>`
     + `<li>Stamina pays for every swing and roll. A melee press late in a roll becomes a rolling slash.</li>`
     + `<li>${key('Esc', 'Start')} pause</li></ul>`;
-  if (!keepScroll) $('ins-body').scrollTop = 0;
-  $('ins-body').querySelectorAll('[data-kit]').forEach(b => {
-    b.onclick = () => {
-      if (!insightEdit) { toast('Abilities are set for this fight: change them on the select screen.'); return; }
-      const [slotKey, i] = b.dataset.kit.split(':');
-      if (!Prog.setKit(profile, k, slotKey, +i)) { toast(`Reach mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slotKey][+i]]} with the ${c.name} to unlock it.`); return; }
-      saveNow();
-      sfx('dodge', { vol: 0.4, rate: 1.4 });
-      renderInsight(true);
-    };
-  });
+  $('ins-body').scrollTop = 0;
 }
 function openInsight() { renderInsight(); $('insight').classList.remove('hidden'); }
 $('insight-open').onclick = openInsight;
@@ -1650,7 +1628,6 @@ await new Promise(resolve => {
     $('progress').classList.add('hidden');
     $('insight-open').classList.add('hidden');
     $('insight').classList.add('hidden');
-    insightEdit = false; // the kit is resolved as the fight loads
     saveNow(); // remembers the depth chosen
     window.removeEventListener('keydown', onKey);
     resolve();
@@ -3345,13 +3322,6 @@ const ULT = cls.ult || null;
 // ---------- Class sounds ----------
 // light / heavy: the swing or cast; hit: what landing a blow on the boss sounds like; ult: the ultimate
 const CLASS_KEY = Object.keys(CLASSES).find(k => CLASSES[k] === cls);
-// The fighter's kit (skill tree, progression.js): the chosen E replaces her own ability (the Shinobi's Deflect
-// included), and C is a second ability with its own cooldown
-if (cls.kit) {
-  const eAlt = Prog.kitChoice(profile, CLASS_KEY, 'E') === 1 ? cls.kit.E[1] : null;
-  if (eAlt) { cls.deflect = null; cls.ability = eAlt; }
-  cls.abilityC = cls.kit.C[Prog.kitChoice(profile, CLASS_KEY, 'C')] || null;
-}
 const KIT = {
   knight: { light: 'knight_light', heavy: 'knight_heavy', hit: 'knight_hit', ult: 'knight_ult', strike: 'knight_pillar' },
   samurai: { light: 'sam_light', heavy: 'sam_heavy', hit: 'sam_hit', ult: 'sam_ult', strike: 'sam_cut' },

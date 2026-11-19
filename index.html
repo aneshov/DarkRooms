@@ -210,17 +210,6 @@
       #ins-body > p { color: #b8c0e8; }
       #ins-body .ins-role + p { text-align: center !important; }
       #ins-body ul { margin: 0; padding-left: 16px; color: #b8c0e8; }
-      #ins-body .ins-note { float: right; color: #6a76b8; font-size: 7px; letter-spacing: 0; }
-      #ins-body .ins-kit { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      #ins-body .ins-pick { margin: 0 !important; padding: 8px !important; text-align: left; text-transform: none; letter-spacing: 0; font-size: 8px !important; display: block; width: 100%; }
-      #ins-body .ins-pick b { font-size: 9px; }
-      #ins-body .ins-pick p { margin: 4px 0 0 !important; }
-      #ins-body .ins-pick small { display: block; margin-top: 5px; font-size: 7px; color: #6a76b8; text-transform: uppercase; }
-      #ins-body .ins-pick.on { box-shadow: 0 0 0 3px #ffe08a, inset -4px -4px 0 0 #0d0b35 !important; }
-      #ins-body .ins-pick.on small { color: #ffe08a; }
-      #ins-body .ins-pick.locked { opacity: .45; }
-      #ins-body .ins-pick.fixed:not(.on) { opacity: .55; cursor: default; }
-      @media (max-width: 560px) { #ins-body .ins-kit { grid-template-columns: 1fr; } }
       #ins-body li { margin: 3px 0; }
       #settings-open { position: absolute; right: 22px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
       #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -40px); opacity: 0; transition: transform .25s, opacity .25s; pointer-events: none;
@@ -231,14 +220,6 @@
       #fade.on { opacity: 1; }
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
       #pause button { margin-top: 12px; }
-      /* Kit cards (formerly the Progress panel skill tree) */
-      .pv-kit { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
-      .kit-row { display: flex; align-items: stretch; gap: 6px; }
-      .kit-key { display: flex; align-items: center; justify-content: center; min-width: 26px; font-size: 10px; color: #c8d0ff; }
-      .kit-node { flex: 1; text-align: left; }
-      .kit-node b { display: block; font-size: 10px; margin-bottom: 3px; }
-      .kit-node small { font-size: 8px; line-height: 1.4; opacity: .8; }
-      .kit-or { align-self: center; font-size: 8px; opacity: .45; }
       /* Endless Descent: a boon between rounds, drawn over the black fade */
       #boons { z-index: 5; background: rgba(5,5,15,.7) !important; }
       #boons h1 { color: #e8d8a8 !important; font-size: 38px !important; margin-bottom: 4px; }
