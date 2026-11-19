@@ -4,6 +4,7 @@
 // facing (not the head's own axes, which differ from rig to rig), so they sit right on every fighter.
 // Used on the select-screen preview and in the fight. Everything is procedural and cheap.
 import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const TAU = Math.PI * 2;
 
@@ -12,18 +13,18 @@ const TAU = Math.PI * 2;
 export const VESTMENT_FX = {
   midnight: { motes: { colors: [0x3a4ab0, 0x7a88ff], rate: 9, rise: 0.35, spread: 0.55, size: 0.045, life: 1.6 } },
   bone: { prop: 'antlers', motes: { colors: [0xe8e0c8, 0xb8b0a0], rate: 7, rise: 0.15, spread: 0.6, size: 0.04, life: 2 } },
-  gilded: { prop: 'crown', motes: { colors: [0xffd060, 0xfff0b0, 0xffb020], rate: 16, rise: 0.5, spread: 0.55, size: 0.05, life: 1.2 }, light: 0xffc050 },
-  ember: { prop: 'circlet', motes: { colors: [0xff6a1a, 0xffb040, 0xff3010], rate: 26, rise: 1.5, spread: 0.45, size: 0.055, life: 1.1 }, light: 0xff5a20 },
+  gilded: { perk: 'gold-filled seams and drifting gold leaf', motes: { colors: [0xffd060, 0xfff0b0, 0xc89020], rate: 8, rise: -0.25, spread: 0.6, size: 0.04, life: 2.2, from: 'top' } },
+  ember: { perk: 'molten cracks and a storm of embers', motes: { colors: [0xff6a1a, 0xffb040, 0xff3010], rate: 34, rise: 1.6, spread: 0.4, size: 0.05, life: 1.1 }, light: 0xff5a20 },
   void: { prop: 'voidHorns', motes: { colors: [0x8a3aff, 0x4a10a0, 0xc890ff], rate: 18, rise: 0.6, spread: 0.6, size: 0.06, life: 1.5 } },
   rime: { prop: 'iceCrown', motes: { colors: [0xeaf8ff, 0x9fdcff], rate: 18, rise: -0.7, spread: 0.75, size: 0.045, life: 1.6, from: 'top' }, light: 0x8ad8ff },
   eclipse: { prop: 'eclipseHalo', motes: { colors: [0x9a8aff, 0x5a3ad0, 0xe0dcff], rate: 16, rise: 0.4, spread: 0.6, size: 0.05, life: 1.6 } },
-  clockwork: { prop: 'cogHalo', motes: { colors: [0x9ae8ff, 0xd8f4ff, 0xc8a860], rate: 14, rise: 0.25, spread: 0.6, size: 0.045, life: 1.8 }, light: 0x7ae8ff },
+  clockwork: { perk: 'afterimages that trail behind you', echo: { count: 3, every: 0.07, color: 0x5ad8ff }, motes: { colors: [0x9ae8ff, 0xd8f4ff], rate: 8, rise: 0.2, spread: 0.6, size: 0.035, life: 1.6 } },
   moonsilver: { prop: 'crescent', motes: { colors: [0xffffff, 0xd8e4ff, 0xb8c8ff], rate: 18, rise: 0.45, spread: 0.6, size: 0.045, life: 1.5 }, light: 0xd8e4ff },
-  barrow: { prop: 'candles', motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 18, rise: 0.7, spread: 0.6, size: 0.05, life: 1.4 }, light: 0x6aff4a },
-  lantern: { prop: 'lantern', motes: { colors: [0xffe0a0, 0xffc870, 0xfff6e0], rate: 14, rise: 0.35, spread: 0.6, size: 0.045, life: 1.6 }, light: 0xffc870 },
-  starfall: { prop: 'starCrown', motes: { colors: [0xfff2c4, 0xffe08a, 0xc8d0ff], rate: 16, rise: -0.55, spread: 0.7, size: 0.045, life: 1.7, from: 'top' }, light: 0xffe8a8 },
+  barrow: { perk: 'three soul-wisps circling you', wisps: { count: 3, color: 0x8aff6a, radius: 0.75 }, motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 6, rise: 0.5, spread: 0.6, size: 0.04, life: 1.4 }, light: 0x6aff4a },
+  lantern: { perk: 'a living shadow, smoke rising off it', motes: { colors: [0x3a3a44, 0x5a5a66, 0x26262e], rate: 30, rise: 0.9, spread: 0.35, size: 0.09, life: 1.6, swirl: 0.15 } },
+  starfall: { perk: 'a night sky for skin', motes: { colors: [0xfff2c4, 0xffe08a, 0xc8d0ff], rate: 16, rise: -0.55, spread: 0.7, size: 0.045, life: 1.7, from: 'top' }, light: 0xffe8a8 },
   vigil: { prop: 'dawn', motes: { colors: [0xffd8b0, 0xffb890, 0xfff2e0], rate: 16, rise: 0.5, spread: 0.55, size: 0.045, life: 1.4 }, light: 0xffc8a0 },
-  spectral: { prop: 'halo', motes: { colors: [0x6affe0, 0xd0fff4, 0x2ab8a0], rate: 22, rise: 0.3, spread: 0.55, size: 0.05, life: 1.4 }, light: 0x5affd8 },
+  spectral: { perk: 'a body half out of this world', motes: { colors: [0x6affe0, 0xd0fff4, 0x2ab8a0], rate: 22, rise: 0.3, spread: 0.55, size: 0.05, life: 1.4 }, light: 0x5affd8 },
   abyssal: { prop: 'horns', motes: { colors: [0x6a1aa0, 0x2a0a40, 0xb040ff], rate: 30, rise: 1.2, spread: 0.45, size: 0.065, life: 1.0 }, light: 0x8a2aff },
 };
 
@@ -66,15 +67,37 @@ function vestUniforms(m) {
   const u = m.userData.vestU = {
     vestDark: { value: new THREE.Color() }, vestMid: { value: new THREE.Color() }, vestLight: { value: new THREE.Color() },
     vestAmount: { value: 0 }, vestLift: { value: 0 }, vestGain: { value: textureGain(m) }, vestRim: { value: new THREE.Color(0, 0, 0) }, vestPulse: { value: 0 }, vestTime,
+    // A pattern drawn on the body (bind-pose position, in metres): 1 veins, 2 a night sky, 3 sweeping bands, 4 a phantom
+    vestPat: { value: 0 }, vestPatCol: { value: new THREE.Color() }, vestPatCol2: { value: new THREE.Color() }, vestPatK: { value: new THREE.Vector4() }, vestUnit: { value: 1 },
   };
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
     Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float vestUnit; varying vec3 vVestP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVestP = transformed * vestUnit;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform vec3 vestDark; uniform vec3 vestMid; uniform vec3 vestLight; uniform float vestAmount; uniform float vestGain; uniform float vestLift;
-uniform vec3 vestRim; uniform float vestPulse; uniform float vestTime;`)
+uniform vec3 vestRim; uniform float vestPulse; uniform float vestTime;
+uniform float vestPat; uniform vec3 vestPatCol; uniform vec3 vestPatCol2; uniform vec4 vestPatK; varying vec3 vVestP;
+vec3 vHash3(vec3 p) { p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6))); return fract(sin(p) * 43758.5453); }
+// Distance to the nearest cell border of a 3D Voronoi pattern (x), and the cell's id (y)
+vec2 vVein(vec3 p) {
+  vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0, id = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(float(x), float(y), float(z)), h = vHash3(i + g), r = g + h - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; id = h.x; } else if (d < d2) d2 = d;
+  }
+  return vec2(sqrt(d2) - sqrt(d1), id);
+}
+float vStars(vec3 p, float density) {
+  vec3 c = floor(p), h = vHash3(c);
+  if (h.x < 1.0 - density) return 0.0;
+  float d = length(fract(p) - (0.25 + 0.5 * h));
+  return smoothstep(0.3, 0.0, d) * (0.45 + 0.55 * sin(vestTime * (1.5 + h.y * 4.0) + h.z * 40.0));
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if (vestAmount > 0.0) {
   vec3 c0 = diffuseColor.rgb;
@@ -84,7 +107,13 @@ if (vestAmount > 0.0) {
   float sat = max(c0.r, max(c0.g, c0.b)) - min(c0.r, min(c0.g, c0.b));
   // Keep only details that are both strongly coloured and bright (eyes, gems, glowing cracks)
   float keep = smoothstep(0.35, 0.65, sat / max(0.05, max(c0.r, max(c0.g, c0.b)))) * smoothstep(0.5, 0.85, pow(lum, 0.4545) * vestGain);
+  if (vestPat > 1.5 && vestPat < 2.5) keep *= step(0.9, sat / max(0.05, max(c0.r, max(c0.g, c0.b)))); // the night sky swallows all but glowing eyes
   diffuseColor.rgb = mix(c0, g, vestAmount * (1.0 - 0.85 * keep));
+}
+// The phantom: a screen-door that ripples up the body, half here, half not (no sorting, PS2-style)
+if (vestPat > 3.5) {
+  float dth = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+  if (dth > vestPatK.x + vestPatK.y * sin(vVestP.y * 7.0 - vestTime * 2.6)) discard;
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
@@ -93,6 +122,25 @@ if (vestAmount > 0.0) {
   totalEmissiveRadiance += vestRim * pow(rimK, 2.6) * breathe;
   // A little self-light that follows the recoloured texture, so pale vestments still read by moonlight
   totalEmissiveRadiance += diffuseColor.rgb * vestLift;
+  if (vestPat > 0.5 && vestPat < 1.5) {
+    // Veins: thin seams along cell borders (kintsugi gold), or molten cracks that pulse cell by cell
+    vec2 v = vVein(vVestP * vestPatK.x);
+    float seam = 1.0 - smoothstep(0.0, vestPatK.y, v.x);
+    float beat = mix(1.0, 0.35 + 0.65 * (0.5 + 0.5 * sin(vestTime * 2.2 + v.y * 6.283 + vVestP.y * 2.0)), vestPatK.z);
+    totalEmissiveRadiance += vestPatCol * seam * beat * vestPatK.w;
+    totalEmissiveRadiance += vestPatCol2 * (1.0 - smoothstep(0.0, vestPatK.y * 2.5, v.x)) * beat * vestPatK.w * 0.18;
+  } else if (vestPat > 1.5 && vestPat < 2.5) {
+    // A night sky for skin: two layers of twinkling stars over a slow nebula
+    vec3 p = vVestP * vestPatK.x;
+    float st = vStars(p, vestPatK.y) + 0.6 * vStars(p * 2.1 + 7.0, vestPatK.y);
+    float neb = 0.5 + 0.5 * sin(vVestP.x * 3.1 + vestTime * 0.21) * sin(vVestP.y * 2.3 - vestTime * 0.13) * sin(vVestP.z * 2.7 + 1.3);
+    totalEmissiveRadiance += vestPatCol * st * vestPatK.w + vestPatCol2 * pow(neb, 3.0) * vestPatK.z;
+  } else if (vestPat > 2.5 && vestPat < 3.5) {
+    // Bands of light sweeping up the body, the hours running out
+    float b = fract(vVestP.y * vestPatK.x - vestTime * vestPatK.y);
+    float line = smoothstep(0.0, 0.03, b) * (1.0 - smoothstep(0.03, 0.12, b));
+    totalEmissiveRadiance += vestPatCol * line * vestPatK.w;
+  }
 }`);
   };
   const key = m.customProgramCacheKey?.bind(m);
@@ -116,9 +164,33 @@ export function applyVestmentLook(root, vest) {
       if (vest.rim) u.vestRim.value.setHex(vest.rim[0]).multiplyScalar(vest.rim[1]);
       else u.vestRim.value.setRGB(0, 0, 0);
       u.vestPulse.value = vest.rim?.[2] ? 1 : 0;
+      // pattern: [kind, colour, second colour, k (four numbers)]
+      const pat = vest.pattern;
+      u.vestPat.value = pat ? PATTERNS[pat[0]] : 0;
+      if (pat) { u.vestPatCol.value.setHex(pat[1]); u.vestPatCol2.value.setHex(pat[2]); u.vestPatK.value.set(...pat[3]); }
+    }
+    // The pattern is measured in metres on the bind pose, whatever the rig's units
+    if (!o.userData.vestUnit) {
+      o.userData.vestUnit = true;
+      const prev = o.onBeforeRender, sc = new THREE.Vector3();
+      o.onBeforeRender = function (...args) {
+        prev?.apply(this, args);
+        // Skinned meshes often keep their geometry in other units than their bones show: measure once how big
+        // the posed mesh is against its raw geometry
+        if (this.userData.vestK == null) {
+          const g = this.geometry; if (!g.boundingBox) g.computeBoundingBox();
+          let hw = g.boundingBox.max.y - g.boundingBox.min.y;
+          if (this.isSkinnedMesh) { try { this.computeBoundingBox(); hw = this.boundingBox.max.y - this.boundingBox.min.y; } catch { /* keep the raw height */ } }
+          const hg = g.boundingBox.max.y - g.boundingBox.min.y;
+          this.userData.vestK = hg > 1e-6 ? hw / hg : 1;
+        }
+        const k = sc.setFromMatrixScale(this.matrixWorld).x * this.userData.vestK;
+        for (const m of [].concat(this.material)) if (m?.userData.vestU) m.userData.vestU.vestUnit.value = k;
+      };
     }
   });
 }
+const PATTERNS = { veins: 1, sky: 2, bands: 3, phantom: 4 };
 
 const add = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const solid = (color, emissive = 0x000000, ei = 0) => new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: ei, roughness: 0.45, metalness: 0.6, flatShading: true });
@@ -154,59 +226,15 @@ function taper(points, r0, r1, radial = 7, seg = 14) {
 // Props are built about 1 m wide for a 1.8 m fighter and scaled per fighter. Origin: the top of the head.
 function buildProp(kind) {
   const g = new THREE.Group();
-  if (kind === 'crown') {
-    const gold = solid(0xd8a830, 0x5a3a00, 0.6);
-    gold.flatShading = false;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.07, 18, 1, true), gold);
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.01, 4, 24), gold);
-    lip.rotation.x = Math.PI / 2;
-    lip.position.y = -0.035;
-    g.add(lip);
-    g.add(band);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.11, 4), gold);
-      spike.position.set(Math.cos(a) * 0.135, 0.085, Math.sin(a) * 0.135);
-      g.add(spike);
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.018), solid(0xff3050, 0xff2040, 1.2));
-      gem.position.set(Math.cos(a) * 0.142, 0.005, Math.sin(a) * 0.142);
-      if (i % 2 === 0) g.add(gem);
-    }
-    g.position.y = -0.03;
-  } else if (kind === 'circlet') {
-    // A ring of embers floating over the head, slowly turning
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 4, 24), add(0xff7a2a, 0.9));
-    ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      const f = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.09, 5), add(0xffb040, 0.95));
-      f.position.set(Math.cos(a) * 0.17, 0.04, Math.sin(a) * 0.17);
-      g.add(f);
-    }
-    g.position.y = 0.1;
-    g.userData.spin = 1.2;
-  } else if (kind === 'halo' || kind === 'eclipseHalo') {
-    const eclipse = kind === 'eclipseHalo';
-    if (eclipse) {
-      // A black sun behind the head with a burning rim
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ color: 0x050308 }));
-      const rim = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.235, 40), add(0xe0dcff, 0.95));
-      const corona = new THREE.Mesh(new THREE.RingGeometry(0.235, 0.36, 40), add(0x8a7aff, 0.35));
-      const back = new THREE.Group();
-      back.add(corona, disc, rim);
-      back.position.set(0, -0.05, -0.12);
-      g.add(back);
-    } else {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.014, 6, 36), add(0xbafff0, 1));
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.12;
-      const glow = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 6, 36), add(0x5affd8, 0.3));
-      glow.rotation.x = Math.PI / 2;
-      glow.position.y = 0.12;
-      g.add(ring, glow);
-      g.userData.bob = true;
-    }
+  if (kind === 'eclipseHalo') {
+    // A black sun behind the head with a burning rim
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ color: 0x050308 }));
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.235, 40), add(0xe0dcff, 0.95));
+    const corona = new THREE.Mesh(new THREE.RingGeometry(0.235, 0.36, 40), add(0x8a7aff, 0.35));
+    const back = new THREE.Group();
+    back.add(corona, disc, rim);
+    back.position.set(0, -0.05, -0.12);
+    g.add(back);
   } else if (kind === 'dawn') {
     // A rising sun behind the head: a half disc of light and its rays
     const sun = new THREE.Mesh(new THREE.CircleGeometry(0.12, 20, 0, Math.PI), add(0xffe2c4, 0.9));
@@ -220,45 +248,6 @@ function buildProp(kind) {
       g.add(ray);
     }
     g.userData.bob = true;
-  } else if (kind === 'cogHalo') {
-    // A brass cog standing behind the head, slowly turning, a cold glow at its hub
-    const brass = solid(0x8a7038, 0x2a2008, 0.5);
-    const cog = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 4, 24), brass);
-    cog.add(ring);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU;
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.03), brass);
-      tooth.position.set(Math.cos(a) * 0.235, Math.sin(a) * 0.235, 0);
-      tooth.rotation.z = a;
-      cog.add(tooth);
-    }
-    for (let i = 0; i < 3; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.018, 0.018), brass);
-      spoke.rotation.z = (i / 3) * Math.PI;
-      cog.add(spoke);
-    }
-    const hubGlow = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), add(0x9ae8ff, 0.95));
-    hubGlow.position.z = 0.012;
-    cog.add(hubGlow);
-    cog.position.set(0, 0.02, -0.14);
-    cog.userData.turn = true;
-    g.add(cog);
-    g.userData.cog = cog;
-  } else if (kind === 'starCrown') {
-    // Seven little four-pointed stars circling over the head on a faint ring, slowly turning
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.005, 3, 32), add(0xc8d0ff, 0.35));
-    ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * TAU, big = i % 2 === 0;
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(big ? 0.032 : 0.022), add(big ? 0xfff2c4 : 0xffe08a, 1));
-      star.scale.set(0.45, 1, 0.45);
-      star.position.set(Math.cos(a) * 0.19, 0.02 + (big ? 0.025 : 0), Math.sin(a) * 0.19);
-      g.add(star);
-    }
-    g.position.y = 0.12;
-    g.userData.spin = 0.6;
   } else if (kind === 'crescent') {
     // A crescent moon floating above and behind the head
     const shape = new THREE.Shape();
@@ -299,36 +288,6 @@ function buildProp(kind) {
       g.add(new THREE.Mesh(taper([[0.2, 0.17, -0.04], [0.25, 0.2, 0.0], [0.31, 0.22, 0.02]].map(S), 0.01, 0.003), bone));
     }
     g.position.y = -0.05;
-  } else if (kind === 'candles') {
-    // Three soul-candles circling the head, each with a green flame
-    const wax = solid(0xe8e0c8, 0x202010, 0.2);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU;
-      const c = new THREE.Group();
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.07, 6), wax);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), add(0x8aff6a, 1));
-      flame.position.y = 0.06;
-      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), add(0x5aff3a, 0.35));
-      glow.position.y = 0.06;
-      c.add(stick, flame, glow);
-      c.position.set(Math.cos(a) * 0.22, 0.12, Math.sin(a) * 0.22);
-      g.add(c);
-    }
-    g.userData.spin = 1.4;
-    g.userData.bob = true;
-  } else if (kind === 'lantern') {
-    // A little caged lantern that floats beside the head, swinging gently
-    const brass = solid(0x8a6a2a, 0x3a2408, 0.4);
-    const lantern = new THREE.Group();
-    const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 6, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2620, wireframe: true }));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.05, 6), brass); cap.position.y = 0.085;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 6), brass); base.position.y = -0.065;
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), add(0xfff0c8, 1));
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), add(0xffc870, 0.35));
-    lantern.add(cage, cap, base, flame, halo);
-    lantern.position.set(0.22, 0.05, 0.02);
-    g.add(lantern);
-    g.userData.bob = true;
   } else if (kind === 'iceCrown') {
     const ice = new THREE.MeshStandardMaterial({ color: 0xc8f2ff, emissive: 0x3aa8ff, emissiveIntensity: 0.6, roughness: 0.1, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.9 });
     for (let i = 0; i < 7; i++) {
@@ -357,12 +316,12 @@ function findHeadBone(root) {
 }
 
 // A short description of what a vestment adds, for the wardrobe and the results card
-const PROP_NAMES = { crown: 'a golden crown', circlet: 'an ember circlet', halo: 'a halo', eclipseHalo: 'an eclipse halo',
-  crescent: 'a floating crescent moon', cogHalo: 'a turning cog', dawn: 'a rising sun', starCrown: 'a ring of stars', lantern: 'a floating lantern', horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown', candles: 'circling soul-candles' };
+const PROP_NAMES = { eclipseHalo: 'an eclipse halo', crescent: 'a floating crescent moon', dawn: 'a rising sun',
+  horns: 'abyssal horns', voidHorns: 'void horns', antlers: 'bone antlers', iceCrown: 'an ice crown' };
 export function vestmentPerks(id) {
   const c = VESTMENT_FX[id];
   if (!c) return '';
-  return [c.prop && PROP_NAMES[c.prop], c.motes && 'an aura'].filter(Boolean).join(' and ');
+  return c.perk || [c.prop && PROP_NAMES[c.prop], c.motes && 'an aura'].filter(Boolean).join(' and ');
 }
 
 export function createVestmentFx(scene) {
@@ -401,6 +360,36 @@ export function createVestmentFx(scene) {
       a.light = new THREE.PointLight(cfg.light, 0, 4, 2);
       scene.add(a.light);
     }
+    // Wisps: little souls circling the body at different heights, each trailing motes
+    if (cfg.wisps) {
+      a.wisps = [];
+      for (let i = 0; i < cfg.wisps.count; i++) {
+        const w = new THREE.Group();
+        w.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), add(0xeaffe0, 1)));
+        w.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), add(cfg.wisps.color, 0.35)));
+        w.scale.setScalar(height / 1.8);
+        scene.add(w);
+        a.wisps.push(w);
+      }
+    }
+    // Echoes: copies of the fighter that replay where she was a moment ago (her pose and place, from a history)
+    if (cfg.echo) {
+      a.bones = [];
+      root.traverse(o => { if (o.isBone) a.bones.push(o); });
+      a.hist = [];
+      a.echoes = [];
+      for (let i = 0; i < cfg.echo.count; i++) {
+        const e = cloneSkinned(root);
+        const mat = new THREE.MeshBasicMaterial({ color: cfg.echo.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+        e.traverse(o => { if (o.isMesh) { o.material = mat; o.frustumCulled = false; } if (o.isLight) o.visible = false; });
+        e.matrixAutoUpdate = false;
+        e.userData.mat = mat;
+        e.userData.bones = [];
+        e.traverse(o => { if (o.isBone) e.userData.bones.push(o); });
+        scene.add(e);
+        a.echoes.push(e);
+      }
+    }
     attached.push(a);
   }
   function detach(root) {
@@ -409,6 +398,8 @@ export function createVestmentFx(scene) {
     const a = attached[i];
     if (a.prop) scene.remove(a.prop);
     if (a.light) { scene.remove(a.light); a.light.dispose(); }
+    for (const w of a.wisps || []) scene.remove(w);
+    for (const e of a.echoes || []) { scene.remove(e); e.userData.mat.dispose(); }
     attached.splice(i, 1);
   }
 
@@ -428,6 +419,16 @@ export function createVestmentFx(scene) {
     n++;
   }
 
+  function emitAt(p, colors, sz, lf) {
+    if (n >= MAX) return;
+    const k = n * 3;
+    pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z;
+    vel[k] = (Math.random() - 0.5) * 0.1; vel[k + 1] = 0.1; vel[k + 2] = (Math.random() - 0.5) * 0.1;
+    life[n] = max[n] = lf * (0.7 + Math.random() * 0.5);
+    size[n] = sz;
+    col[n] = (col[n] || new THREE.Color()).setHex(colors[(Math.random() * colors.length) | 0]);
+    n++;
+  }
   function update(dt) {
     vestTime.value += dt;
     for (const a of attached) {
@@ -451,8 +452,38 @@ export function createVestmentFx(scene) {
           a.prop.rotation.set(0, _e.y, 0);
           if (a.prop.userData.spin) a.prop.rotation.y += a.t * a.prop.userData.spin;
           if (a.prop.userData.bob) a.prop.position.y += Math.sin(a.t * 2.2) * 0.02;
-          if (a.prop.userData.cog) a.prop.userData.cog.rotation.z = a.t * 0.8;
         }
+      }
+      if (a.wisps) {
+        const W = a.cfg.wisps, s = a.height / 1.8;
+        a.wisps.forEach((w, i) => {
+          w.visible = on;
+          const ang = a.t * (1.3 + i * 0.25) + (i / a.wisps.length) * TAU;
+          w.position.set(origin.x + Math.cos(ang) * W.radius * s, origin.y + a.height * (0.35 + 0.22 * i) + Math.sin(a.t * 2 + i) * 0.08, origin.z + Math.sin(ang) * W.radius * s);
+          if (on && Math.random() < dt * 22) emitAt(w.position, [W.color, 0xd8ffc8], 0.035 * s, 0.7);
+        });
+      }
+      if (a.echoes) {
+        // Record a snapshot every `every` seconds: where she stood and every bone's pose
+        a.root.updateWorldMatrix(true, false);
+        if ((a.snap = (a.snap || 0) - dt) <= 0) {
+          a.snap = a.cfg.echo.every;
+          const q = new Float32Array(a.bones.length * 7);
+          a.bones.forEach((b, j) => { b.quaternion.toArray(q, j * 7); b.position.toArray(q, j * 7 + 4); });
+          a.hist.unshift({ m: a.root.matrixWorld.clone(), q });
+          a.hist.length = Math.min(a.hist.length, a.echoes.length + 1);
+        }
+        a.echoes.forEach((e, i) => {
+          const h = a.hist[i + 1];
+          e.visible = on && !!h;
+          if (!e.visible) return;
+          e.matrix.copy(h.m);
+          e.userData.bones.forEach((b, j) => { if (j < a.bones.length) { b.quaternion.fromArray(h.q, j * 7); b.position.fromArray(h.q, j * 7 + 4); } });
+          e.updateMatrixWorld(true);
+          // Brighter the farther it lags behind; a faint shimmer even standing still
+          const lag = _v.setFromMatrixPosition(h.m).distanceTo(origin);
+          e.userData.mat.opacity = (0.08 + 0.4 * Math.min(1, lag / 0.6)) * (1 - i / (a.echoes.length + 0.5));
+        });
       }
       if (a.light) {
         a.light.position.set(origin.x, origin.y + a.height * 0.6, origin.z);
