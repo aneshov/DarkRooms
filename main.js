@@ -1927,7 +1927,7 @@ const keys = {};
 const padMove = new THREE.Vector2(); // left stick (x right, y back), for the dodge direction
 
 function tryAttack(kind) {
-  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0) return false;
+  if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || buff.siphon > 0) return false;
   // The tail of a roll flows straight into a rolling slash (melee) instead of waiting for the roll to end
   const fromRoll = dodgeT > 0 && dodgeT < DODGE_TIME * 0.45 && !ATTACKS[kind]?.projectile && !ATTACKS[kind]?.summon && !ATTACKS[kind]?.roll && !cls.dodge.strike;
   if ((dodgeT > 0 && !fromRoll) || healT > 0 || !recoveryReady(attack, 'attack')) return false;
@@ -2532,6 +2532,7 @@ function tryDodge() {
   player.setMoveSpeed(DODGE_SPEED, DODGE_SPEED);
   player.setVelocity([dir.x * DODGE_SPEED, 0.5, dir.z * DODGE_SPEED]);
   dodgeT = DODGE_TIME;
+  buff.siphon = 0; // a dodge cuts the Ghoul's siphon short
   dodgeRewarded = false;
   iframes = cls.dodge.iframes;
   const rollDur = clipDur[resolveClip('Roll')];
@@ -3404,7 +3405,7 @@ function earnUltimate(kind, amount = 0) {
 }
 let bossFreezeT = 0; // boss is frozen in time (Samurai) or asleep (Fairy)
 let sleepT = 0;
-const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0, form: 0 }; // form: a transforming ultimate is active (ULT.attacks override)
+const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0, form: 0, siphon: 0 }; // form: a transforming ultimate is active (ULT.attacks override)
 // Shade's veil: where the foe last saw you (he keeps attacking it)
 const veilAnchor = new THREE.Vector3();
 let veilK = 1; // 1 fully visible .. 0.18 veiled
@@ -3675,6 +3676,14 @@ function tryUlt() {
       emitGlitter(new THREE.Vector3(here.x, 1.2, here.z), [0x3affa0, 0xd0ffe8, 0x0a3a24], 40, 3);
       break;
     }
+    case 'siphon': { // the Ghoul: a beam of blood that drinks from whatever it touches
+      buff.siphon = ULT.active;
+      siphonTick = 0;
+      groundRing(here, 3.5, FXC[0], 0.7);
+      emitGlitter(new THREE.Vector3(p.x, p.y + 1.2, p.z), [FXC[0], FXC[2], FXC[1]], 40, 3);
+      shakeAmt = Math.max(shakeAmt, 0.5);
+      break;
+    }
     case 'veil': { // Shade
       buff.veil = ULT.active;
       veilAnchor.set(p.x, p.y, p.z);
@@ -3801,9 +3810,102 @@ function updateDragon(dt) {
     }
   }
 }
+// ---------- Blood Siphon (the Ghoul's ultimate) ----------
+// A beam from her hands along the aim (camera yaw and pitch, or his torso when locked on). Every tick it hurts
+// what it touches and she drinks a share of it. She crawls while it pours; a dodge cuts it short.
+let siphonTick = 0, siphonSnd = 0, siphonBeam = null;
+const _up = new THREE.Vector3(0, 1, 0);
+const _so = new THREE.Vector3(), _sd = new THREE.Vector3(), _se = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = new THREE.Quaternion();
+function buildSiphonBeam() {
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ color: FXC[0], transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffb0b8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: FXC[0], transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const N = 48, pos = new Float32Array(N * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const motes = new THREE.Points(geo, new THREE.PointsMaterial({ color: FXC[2], size: 0.22, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  for (const o of [outer, inner, glow, motes]) { o.frustumCulled = false; o.visible = false; scene.add(o); }
+  return { outer, inner, glow, motes, pos, N, seeds: Array.from({ length: N }, () => Math.random()) };
+}
+function updateSiphon(dt) {
+  const B = siphonBeam;
+  const on = buff.siphon > 0 && running && !ended && hp > 0;
+  if (B) for (const o of [B.outer, B.inner, B.glow, B.motes]) o.visible = on;
+  if (!on) return;
+  siphonBeam ||= buildSiphonBeam();
+  const Bm = siphonBeam;
+  for (const o of [Bm.outer, Bm.inner, Bm.glow, Bm.motes]) o.visible = true;
+  // From her hands, along the aim
+  _sd.copy(aimDirection()).normalize();
+  _so.set(player.position.x, player.position.y + 1.25 * hs, player.position.z).addScaledVector(_sd, 0.5);
+  faceAttack(new THREE.Vector3(_sd.x, 0, _sd.z));
+  let len = ULT.range, onBoss = false;
+  // Where it meets him: the nearest point of his body axis to the beam, if within his girth
+  if (boss.alive && !bossAway) {
+    const h = boss.def.height, girth = Math.max(1, h * 0.3) + ULT.radius * 0.5;
+    for (let k = 0; k <= 4; k++) {
+      _sp.set(boss.pos.x, boss.pos.y + h * (0.3 + 0.15 * k), boss.pos.z);
+      const t = _se.subVectors(_sp, _so).dot(_sd);
+      if (t < 0 || t > len) continue;
+      if (_se.copy(_so).addScaledVector(_sd, t).distanceTo(_sp) < girth) { len = t; onBoss = true; break; }
+    }
+  }
+  if (len === ULT.range) { // or the ground it strikes first
+    if (_sd.y < -0.02) len = Math.min(len, (_so.y - 0.05) / -_sd.y);
+  }
+  _se.copy(_so).addScaledVector(_sd, len);
+  // Beam meshes
+  const t = gameTime, pulse = 1 + 0.18 * Math.sin(t * 38) + 0.1 * Math.sin(t * 17);
+  _sq.setFromUnitVectors(_up, _sd);
+  for (const [m, r] of [[Bm.outer, 0.32 * pulse], [Bm.inner, 0.11 * pulse]]) {
+    m.position.copy(_so);
+    m.quaternion.copy(_sq);
+    m.scale.set(r, len, r);
+  }
+  Bm.outer.material.opacity = 0.35 + 0.15 * Math.sin(t * 29);
+  Bm.glow.position.copy(_se);
+  Bm.glow.scale.setScalar((onBoss ? 0.9 : 0.55) * pulse);
+  // Motes drawn back up the beam into her: the feeding
+  for (let i = 0; i < Bm.N; i++) {
+    const u = 1 - ((t * 0.9 + Bm.seeds[i]) % 1); // 1 at the far end -> 0 at her hands
+    const a = t * 9 + Bm.seeds[i] * 40, r = 0.45 * u + 0.08;
+    _sp.copy(_so).addScaledVector(_sd, len * u);
+    const side = new THREE.Vector3(-_sd.z, 0, _sd.x).normalize();
+    const up = new THREE.Vector3().crossVectors(side, _sd);
+    _sp.addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r);
+    Bm.pos[i * 3] = _sp.x; Bm.pos[i * 3 + 1] = _sp.y; Bm.pos[i * 3 + 2] = _sp.z;
+  }
+  Bm.motes.geometry.attributes.position.needsUpdate = true;
+  // Ticks: hurt what it touches and drink from it
+  siphonTick -= dt;
+  if (siphonTick > 0) return;
+  siphonTick = 0.12;
+  const dmg = ULT.dps * 0.12;
+  let drunk = 0;
+  if (onBoss) {
+    const before = boss.hp;
+    applyBossDamage(dmg, ULT.poise, 'light', _se.clone(), false, 'ultimate');
+    drunk += Math.max(0, before - boss.hp);
+    if (Math.random() < 0.5) spells.hit('magic', _se.clone(), camera, { color: FXC[0] });
+  }
+  boss.hitMinionAt?.(_se, 1.2, dmg); // Ossian's wicks, Velmoor's hourglass, Vorhal's flock
+  if (horde && bossAway) for (let d = 1.5; d < len; d += 1.5) {
+    _sp.copy(_so).addScaledVector(_sd, d);
+    if (horde.hitAt(_sp, 1.0, dmg)) drunk += dmg;
+  }
+  if (drunk > 0 && hp > 0) {
+    hp = Math.min(MAX_HP, hp + drunk * ULT.heal);
+    emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z), [FXC[0], FXC[2]], 2, 0.6);
+  }
+  if ((siphonSnd -= 0.12) <= 0) { siphonSnd = 0.36; sfx(KIT.hit, { at: _se, vol: 0.35, rate: 0.75 + Math.random() * 0.2 }); }
+}
 function updateUlt(dt) {
   if (!ULT) return;
   updateDragon(dt);
+  updateSiphon(dt);
   ultLock = Math.max(0, ultLock - dt);
   ultFlash = Math.max(0, ultFlash - dt);
   bossFreezeT = Math.max(0, bossFreezeT - dt);
@@ -4273,7 +4375,7 @@ function updatePlayer(dt) {
   }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
   const stopped = boss.timeAt?.(player.position.x, player.position.z) ?? 1; // Velmoor's stasis domes
-  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride')) * stopped;
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride')) * stopped * (buff.siphon > 0 ? ULT.slow : 1);
   if (chilled !== SPEED) {
     SPEED = chilled;
     RUN = SPEED * SPRINT;

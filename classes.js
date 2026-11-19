@@ -152,9 +152,11 @@ export const CLASSES = {
       // Heavy: three bolts of blood energy in a tight fan; each that lands renews the mark
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
         projectile: { speed: 36, size: 0.55, color: 0xd0102a, homing: 0.5, count: 3, spread: 0.11, look: 'blood', mark: 5 } },
-      // Ultimate (F): she dissolves into a cloud of blood; the foe fights the place she vanished from
-      ult: { type: 'veil', name: 'Blood Shroud', active: 5, lifesteal: 0.1, clip: 'Shade_Throw',
-        desc: 'Dissolve into a cloud of blood for 5s: the foe loses you and strikes where you stood. Every blow from the mist is a backstab, and she feeds on every one.' },
+      // Ultimate (F): Blood Siphon. A beam of blood energy from her hands that she aims with the camera (or that
+      // holds on him when locked on): it tears at what it touches and she drinks back a share of it. She crawls
+      // while it pours and cannot attack; a dodge cuts it short.
+      ult: { type: 'siphon', name: 'Blood Siphon', active: 4.5, range: 24, radius: 1.3, dps: 75, poise: 3, heal: 0.45, slow: 0.35, clip: 'Shade_Throw',
+        desc: 'Pour a beam of blood energy from your hands for 4.5s and steer it with the camera. It tears at everything it touches and you drink back 45% of the damage as health. You crawl while it pours; dodging ends it early.' },
       ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into blood and drops on him from behind; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
