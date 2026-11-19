@@ -159,10 +159,10 @@ export const CLASSES = {
     },
     riftblade: { // the Oathless (key kept for saves)
       name: 'Oathless',
-      desc: 'A swordswoman half-devoured by a living black parasite. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
+      desc: 'A white-haired knight whose right arm a living black parasite has already taken. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
       trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
       story: 'She broke six of her seven oaths the night her order burned the people it swore to guard. Something old and hungry found her in the ashes and offered to keep the seventh for her. Now it wears half of her, and it is always hungry.',
-      model: 'assets/models/ps2_oathless_symbiote_rigged.glb',
+      model: 'assets/models/ps2_oathless_knight_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
@@ -174,13 +174,12 @@ export const CLASSES = {
         },
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc, not the clip
         pinHips: true,              // her clips step far: the physics body owns where she stands
-        native: true,               // made on her own rig: played as authored, no retarget
+        // made on the parasite-knight's earlier rig (same Meshy skeleton): retargeted onto this one
       },
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
       twoHanded: { at: 0.16 }, // the off hand closes on the long grip below the main hand (two-hand.js)
       baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
-      tendrils: { count: 4, length: 1.4, color: 0x050407, glow: 0x8a0a20 }, // living tendrils off her back (main.js)
       fxColors: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // crimson, silver, pale rose, the dark
       height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
@@ -195,8 +194,9 @@ export const CLASSES = {
       ability: { type: 'tendril', name: 'Tendril', cooldown: 7, range: 17, dmg: 22, poise: 18, empower: 1.5, clip: 'Oath_Grab' },
       // Ultimate (F): Unbound. She gives in: the parasite swallows her whole (her symbiote form) for 8 s
       ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
-        form: { model: 'assets/models/ps2_oathless_unbound_rigged.glb', height: 2.15, own: true },
-        desc: 'Let it in: the parasite swallows her whole for 8s. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
+        form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
+          weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22 }, // the blade grows with her
+        desc: 'Let it in: the parasite swallows her whole for 8s and her greatsword grows into a monstrous living blade. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
         lifesteal: 0.08,
         attacks: {
           light: { wave: { speed: 28, size: 1.2, color: 0xff2a44, homing: 0.4, count: 2, spread: 0.14, look: 'rift', dmg: 12, poise: 4 } },

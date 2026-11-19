@@ -3179,6 +3179,21 @@ const beastForm = await (async () => {
   if (!syncPose) return null;
   const root = fitModel(body, { height: form.height });
   root.name = 'BloodMoonForm';
+  // A form of her own keeps her weapon, transformed: its own (bigger, overgrown) blade in the form's hand
+  let formTwoHand = null;
+  if (form.own && form.weapon) {
+    const wg = await loadModel(form.weapon);
+    if (wg) {
+      const blade = fitModel(wg.scene, { height: form.weaponH });
+      blade.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+      const pv = new THREE.Group();
+      pv.add(blade);
+      root.position.copy(heroBasePos);
+      if (attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim })) {
+        if (cls.twoHanded) formTwoHand = createTwoHandGrip(root, blade, { at: form.offHand ?? cls.twoHanded.at });
+      } else root.remove(pv);
+    }
+  }
   queueMicrotask(() => vfx.attach(root, Prog.equippedVestment(profile, keyOfClass(cls)).id, form.height, player.visual));
   root.position.copy(heroBasePos);
   root.visible = false;
@@ -3213,7 +3228,7 @@ const beastForm = await (async () => {
       m.needsUpdate = true;
     }
   });
-  return { root, syncPose, roar, mats, own: !!form.own, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
+  return { root, syncPose, roar, mats, own: !!form.own, twoHand: formTwoHand, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
 })();
 
 // The transformation roar, authored on the beast's own skeleton (the werewolf's howl clip is made for a
@@ -3336,7 +3351,7 @@ function updateBeastForm(dt) {
   const showBeast = k >= 0.5;
   beastForm.root.visible = showBeast;
   heroModel.visible = !showBeast;
-  if (beastForm.own) swordPivot.visible = !showBeast; // the parasite swallows the blade too: claws and tendrils
+  if (beastForm.own) swordPivot.visible = !showBeast; // the form carries its own, overgrown blade
   if (showBeast) {
     const g = (k - 0.5) * 2; // 0 at the burst, 1 when settled
     const e = 1 - (1 - g) * (1 - g);
@@ -4142,6 +4157,7 @@ function introCamera(dt) {
       // Let go for rolls, a flask, a blow taken, death and the take-off of a leap
       const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
       twoHand.apply(free ? 0 : 1, dt);
+      if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free ? 0 : 1, dt);
     }
     draw(s, cam);
   };
@@ -4963,12 +4979,12 @@ function tryAbility() {
     sfx(KIT.ult || 'hurt', { vol: 0.6, rate: 1.2 });
     showBanner('Savage Howl');
   } else return false;
-  abilityCd = ab.cooldown * (buff.form > 0 && cls.tendrils ? 0.5 : 1); // Unbound: the parasite lashes twice as often
+  abilityCd = ab.cooldown * (buff.form > 0 && ab.type === 'tendril' ? 0.5 : 1); // Unbound: the parasite lashes twice as often
   return true;
 }
 
-// ---------- The Oathless's parasite: a lash for Tendril, and living tendrils off her back ----------
-let empowerT = 0, pullDur = 0.25, lash = null, backTendrils = null; // backTendrils is built below, once its helpers exist
+// ---------- The Oathless's parasite: the lash for Tendril ----------
+let empowerT = 0, pullDur = 0.25, lash = null;
 const lashMat = new THREE.MeshStandardMaterial({ color: 0x07060a, roughness: 0.22, metalness: 0.35, emissive: 0x9a0c26, emissiveIntensity: 0.15 });
 function boneOf(root, re) { let b = null; root?.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; }
 const lashHandBone = () => {
@@ -5000,11 +5016,11 @@ function updateLash(dt) {
   _lm.lerpVectors(_ls, _lt, 0.5);
   _lm.y += (1 - ext * 0.7) * 1.3 + Math.sin(lash.t * 30 + lash.seed) * 0.15;
   const curve = new THREE.QuadraticBezierCurve3(_ls.clone(), _lm.clone(), _lt.clone());
-  const geo = new THREE.TubeGeometry(curve, 22, 0.075, 5, false);
+  const geo = new THREE.TubeGeometry(curve, 28, 0.08, 8, false);
   // Taper toward the tip
-  const pos = geo.attributes.position, ring = 6;
-  for (let i = 0; i <= 22; i++) {
-    const c = curve.getPoint(i / 22), k = 1 - 0.75 * (i / 22);
+  const pos = geo.attributes.position, ring = 9;
+  for (let i = 0; i <= 28; i++) {
+    const c = curve.getPoint(i / 28), k = 1 - 0.8 * (i / 28);
     for (let j = 0; j < ring; j++) {
       const v = i * ring + j;
       if (v >= pos.count) break;
@@ -5015,69 +5031,7 @@ function updateLash(dt) {
   lash.mesh.geometry = geo;
   lashMat.emissiveIntensity = 0.12 + 0.3 * Math.sin(lash.t * 20) ** 2;
 }
-// Living tendrils: a few tapered chains off her upper back that sway, rear up and whip with her swings
-function buildBackTendrils() {
-  const cfg = cls.tendrils;
-  if (!cfg || !heroModel) return null;
-  const SEG = 9, N = cfg.count + 2; // two spare for Unbound
-  const geo = new THREE.CylinderGeometry(0.5, 1, 1, 5, 1).translate(0, 0.5, 0);
-  // Unlit: each segment is scaled unevenly, which bends lit normals; a near-black ooze reads as a silhouette anyway
-  const mat = new THREE.MeshBasicMaterial({ color: cfg.color });
-  const mesh = new THREE.InstancedMesh(geo, mat, N * SEG);
-  mesh.frustumCulled = false;
-  mesh.castShadow = true;
-  scene.add(mesh);
-  const roots = Array.from({ length: N }, (_, i) => ({
-    side: i % 2 ? 1 : -1, lift: 0.25 + (i >> 1) * 0.18, phase: i * 1.7, len: cfg.length * (0.85 + 0.12 * ((i * 37) % 5) / 4),
-  }));
-  return { mesh, mat, roots, SEG, N, base: cfg.count, spine: null, whip: 0 };
-}
-const _glowC = new THREE.Color(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _m4 = new THREE.Matrix4(), _sc = new THREE.Vector3();
-const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3(), _d = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3();
-function updateBackTendrils(dt) {
-  const T = backTendrils;
-  if (!T) return;
-  const formOn = !!beastForm?.root.visible;
-  const root = formOn ? beastForm.root : heroModel;
-  root.userData.spine ||= boneOf(root, /Spine0?2$/i) || boneOf(root, /Spine/i);
-  const sp = root.userData.spine;
-  T.mesh.visible = !!sp && (heroModel.visible || formOn) && player.visual.visible !== false;
-  if (!T.mesh.visible) return;
-  // Rear up and lash forward with a swing, the Tendril or a hit
-  const busy = attack ? 1 : lash ? 1.4 : 0;
-  T.whip = THREE.MathUtils.damp(T.whip, busy, busy > T.whip ? 14 : 4, dt);
-  sp.getWorldPosition(_p0);
-  _fw.set(player.forward.x, 0, player.forward.z).normalize();
-  _rt.set(-_fw.z, 0, _fw.x);
-  const n = formOn ? T.N : T.base, scale = formOn ? 1.35 : 1, t = gameTime;
-  let k = 0;
-  for (let i = 0; i < T.N; i++) {
-    const r = T.roots[i];
-    if (i >= n) { for (let s = 0; s < T.SEG; s++) { _m4.makeScale(0, 0, 0); T.mesh.setMatrixAt(k++, _m4); } continue; }
-    // Root: on the upper back, spread to the sides
-    _p1.copy(_p0).addScaledVector(_fw, -0.12).addScaledVector(_rt, r.side * (0.08 + r.lift * 0.25)).setY(_p0.y + 0.05 + r.lift * 0.3);
-    const segLen = (r.len * scale) / T.SEG;
-    for (let s = 0; s < T.SEG; s++) {
-      const u = s / T.SEG;
-      // Up and back at rest, curling with a travelling wave; forward and up when it whips
-      const wave = Math.sin(t * 2.2 + r.phase - u * 4) * (0.5 + u), whip = T.whip;
-      _d.set(0, 0, 0)
-        .addScaledVector(_up, 0.9 - u * 0.5 + whip * 0.3)
-        .addScaledVector(_fw, -0.6 + u * 0.3 + whip * (0.6 + u * 1.6))
-        .addScaledVector(_rt, r.side * (0.45 + u * 0.4) + wave * 0.35);
-      _d.normalize();
-      _q.setFromUnitVectors(_up, _d);
-      const rad = (0.055 - 0.045 * u) * scale;
-      _sc.set(rad, segLen * 1.05, rad);
-      _m4.compose(_p1, _q, _sc);
-      T.mesh.setMatrixAt(k++, _m4);
-      _p1.addScaledVector(_d, segLen);
-    }
-  }
-  T.mesh.instanceMatrix.needsUpdate = true;
-  T.mat.color.setHex(cls.tendrils.color).lerp(_glowC.setHex(cls.tendrils.glow), Math.min(0.6, T.whip * 0.35 + (formOn ? 0.15 : 0)));
-}
-backTendrils = buildBackTendrils();
+
 // Iai Counter: the stance answers a blow with a cut (dashing in if he is near)
 function iaiCounter() {
   const ab = cls.ability;
@@ -5521,7 +5475,6 @@ function frame(time) {
   { const e = camera.matrixWorld.elements; audio.update(camera.position.x, camera.position.z, e[0], e[2]); }
   updateBeastForm(paused ? 0 : dt);
   if (!paused) { updateLash(dt); empowerT = Math.max(0, empowerT - dt); }
-  updateBackTendrils(paused ? 0 : dt);
   arena.update(frameDt, time / 1000, boss.phase === 2);
   updateHud();
 
@@ -5606,7 +5559,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
-  get beastForm() { return beastForm; }, get backTendrils() { return backTendrils; },
+  get beastForm() { return beastForm; },
   get horde() { return horde; }, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
