@@ -441,6 +441,7 @@ export const HOURWARDEN = {
     start: { stasis: 've_hexcharge', rewind: 've_hexcharge', pendulum: 'du_step', blink: 'du_step' },
     whoosh: { swing: 'lm_swing', overhead: 'lm_swing', spin: 'lm_swing' },
     impact: { overhead: 'mg_slam' },
+    time: { plant: 'hw_plant', rewind: 'hw_rewind', shatter: 'hw_shatter', stasis: 'hw_stasis', pendulum: 'hw_pendulum' },
     stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.4,
     voice: { intro: 'vo_hw_intro', phase: 'vo_hw_phase', death: 'vo_hw_death' },
   },
@@ -2638,7 +2639,7 @@ export class Boss {
         if (s > 1) th = p.thMax + (s - 1) * 0.4;
         p.laneMat.opacity = Math.max(0, 0.45 - s * 0.35);
         p.brass.emissiveIntensity = 0.6;
-        if (!p.whoosh && s > 0.2) { p.whoosh = true; ctx.sound?.(this.def.sfx?.whoosh.swing, p.mid, { vol: 1, rate: 0.6 }); }
+        if (!p.whoosh && s > 0.2) { p.whoosh = true; ctx.sound?.(this.def.sfx?.time?.pendulum || this.def.sfx?.whoosh.swing, p.mid, { vol: 1 }); }
         // The blade's low point, near the ground
         const bx = p.mid.x + p.dir.x * Math.sin(th) * p.R, bz = p.mid.z + p.dir.z * Math.sin(th) * p.R;
         const by = p.H - Math.cos(th) * p.R;

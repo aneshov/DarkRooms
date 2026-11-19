@@ -3009,7 +3009,7 @@ const KIT = {
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
-  ...Object.values(def.sfx.voice), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst, def.sfx.snuff, def.sfx.flare, def.sfx.relight].filter(Boolean) : [];
+  ...Object.values(def.sfx.voice), ...Object.values(def.sfx.time || {}), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst, def.sfx.snuff, def.sfx.flare, def.sfx.relight].filter(Boolean) : [];
 audio.load([...SHARED_SFX, ...Object.values(KIT), ...bossSfx(boss.def)]);
 audio.setRoom(boss.def?.sfx?.room ?? 0.22);
 // The swing or cast of an attack, timed with the motion (see updatePlayer)
@@ -4980,9 +4980,11 @@ const bossCtx = {
   },
   // Velmoor's time: the hourglass planted, shattered, or run out (he steps back to that moment)
   onTime: (kind, n = 0) => {
+    const t = boss.def?.sfx?.time;
+    if (t?.[kind]) sfx(t[kind], { at: kind === 'shatter' || kind === 'plant' ? boss.glass?.pos || boss.pos : boss.pos, vol: 1, reverb: 0.5, maxDur: 2.2 });
     if (kind === 'plant') { showBanner('Velmoor Turns the Hourglass'); toast('Shatter the hourglass before the sand runs out', 2600); }
-    if (kind === 'shatter') { showBanner('The Hourglass Shatters'); sfx('crit', { at: boss.pos, vol: 1, rate: 0.7 }); }
-    if (kind === 'rewind') { showBanner(n > 1 ? `Time Rewinds · ${Math.round(n)} Undone` : 'Time Rewinds'); sfx(boss.def?.sfx?.phase, { at: boss.pos, vol: 0.7, rate: 1.5 }); }
+    if (kind === 'shatter') showBanner('The Hourglass Shatters');
+    if (kind === 'rewind') showBanner(n > 1 ? `Time Rewinds · ${Math.round(n)} Undone` : 'Time Rewinds');
   },
   onHarvest: n => showBanner(n > 1 ? `Vorhal Devours ${n} of His Flock` : 'Vorhal Devours His Flock'),
   shake: a => {
