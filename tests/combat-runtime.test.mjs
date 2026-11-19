@@ -170,7 +170,7 @@ check('actual damage, not overkill or ultimate damage, feeds the integrated mete
     takeDamage(n) { const d = Math.min(this.hp, n); this.hp -= d; return d; } };
   const c = context(['earnUltimate', 'applyBossDamage'], { ULT: {}, ultLock: 0, running: true, ended: false,
     ultMeter: meter, MAX_HP: 100, ultFlash: 0, showBanner() {}, boss,
-    buff: { frenzy: 0 }, sleepT: 0, cls: {}, sfx() {}, spawnSparks() {}, shakeAmt: 0, hitstop: 0, endGame() {},
+    buff: { frenzy: 0 }, sleepT: 0, cls: {}, sfx() {}, spawnSparks() {}, shakeAmt: 0, hitstop: 0, endGame() {}, bossFelled() {},
   });
   c.applyBossDamage(100, 0, 'light', new THREE.Vector3(), false);
   assert.ok(Math.abs(meter.value - 100 * 10 / 630) < 1e-8);

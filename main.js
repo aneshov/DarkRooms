@@ -2164,12 +2164,16 @@ function updateMinions(dt) {
     }
     m.life -= dt;
     if (m.hurtCd > 0) m.hurtCd -= dt;
-    if (m.life <= 0 || !boss.alive) { killMinion(m); continue; }
+    if (m.life <= 0 || (!boss.alive && !bossAway)) { killMinion(m); continue; }
     // Claw up out of the ground
     m.group.position.y = Math.min(0, -1.2 + m.t * 2.4);
     if (m.t < 0.5) continue;
-    const dx = boss.pos.x - m.pos.x;
-    const dz = boss.pos.z - m.pos.z;
+    // A horde wave: go for the nearest of the risen instead of the absent boss
+    const foe = bossAway ? horde.nearest(m.pos) : null;
+    if (bossAway && !foe) { if (m.pending < 0) playMinion(m, 'Idle', true); continue; }
+    const tx = foe ? foe.pos : boss.pos;
+    const dx = tx.x - m.pos.x;
+    const dz = tx.z - m.pos.z;
     const dist = Math.hypot(dx, dz);
     m.group.rotation.y = Math.atan2(dx, dz);
     if (dist > 2.6) {
@@ -2190,12 +2194,15 @@ function updateMinions(dt) {
     }
     if (m.pending >= 0) {
       m.pending -= dt;
-      if (m.pending < 0 && dist < 3.2 && boss.alive) {
+      if (m.pending < 0 && dist < 3.2 && foe) {
+        horde.damage(foe, m.cfg.dmg);
+        spawnSparks(new THREE.Vector3(m.pos.x + dx * 0.4, 1.4, m.pos.z + dz * 0.4), 3);
+      } else if (m.pending < 0 && dist < 3.2 && boss.alive) {
         const dealt = boss.takeDamage(m.cfg.dmg, m.cfg.poise, false);
         if (!m.cfg.ultimate) earnUltimate('damage', dealt);
         hp = Math.min(MAX_HP, hp + m.cfg.heal);
         spawnSparks(new THREE.Vector3(m.pos.x + dx * 0.4, 1.4, m.pos.z + dz * 0.4), 3);
-        if (!boss.alive) endGame(true);
+        if (!boss.alive) bossFelled();
       }
     }
     m.group.position.x = m.pos.x;
@@ -5006,15 +5013,19 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   shakeAmt = Math.max(shakeAmt, kind === 'heavy' ? 0.45 : 0.2);
   spawnSparks(at, kind === 'heavy' ? 18 : 9);
   if (boss.lastCritical) showBanner('Critical Hit');
-  if (!boss.alive) {
-    showBanner('');
-    sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
-    audio.say(boss.def?.sfx?.voice.death);
-    const more = gauntlet && (endless || gStage < gauntletOrder.length - 1);
-    setTimeout(() => titleCard(more ? 'Foe Felled' : 'Great Foe Vanquished', boss.def.name, 'felled'), 900);
-    if (more) gauntletNext();
-    else endGame(true);
-  }
+  if (!boss.alive) bossFelled();
+}
+// Every way a boss can die (a blow, a spell, a thrall) ends here: the next foe in a run, or victory
+function bossFelled() {
+  if (bossFelled.last === boss && bossFelled.at === gameTime) return;
+  bossFelled.last = boss; bossFelled.at = gameTime;
+  showBanner('');
+  sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
+  audio.say(boss.def?.sfx?.voice.death);
+  const more = gauntlet && (endless || gStage < gauntletOrder.length - 1);
+  setTimeout(() => titleCard(more ? 'Foe Felled' : 'Great Foe Vanquished', boss.def.name, 'felled'), 900);
+  if (more) gauntletNext();
+  else endGame(true);
 }
 
 const bossCtx = {
