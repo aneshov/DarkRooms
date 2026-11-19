@@ -1952,7 +1952,7 @@ function tryAttack(kind) {
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
   const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
-  // The Oathless: the swing after a Tendril pull lands harder
+  // The Symbiont: the swing after a Tendril pull lands harder
   if (melee && empowerT > 0) { attack.dmg *= cls.ability?.empower || 1.5; attack.poise *= 1.3; attack.empowered = true; empowerT = 0; }
   // Every third light swing of a chain is a finisher: harder, more poise, a heavier contact
   if (melee && kind === 'light' && cls.light.clips.length > 1 && lightChain % 3 === 0) {
@@ -3138,7 +3138,7 @@ const beastForm = await (async () => {
   let clips = [];
   try {
     if (form.own) {
-      // A form of the hero's own (the Oathless's Unbound): her clips, native and borrowed, carried over from
+      // A form of the hero's own (the Symbiont's Unbound): her clips, native and borrowed, carried over from
       // her rig in its bind pose onto the form's
       const src = SkeletonUtils.clone(heroGltf.scene);
       src.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); });
@@ -3313,7 +3313,7 @@ function makeBeastRoar(body) {
 // The change: the werewolf swells in a gathering blood mist (half a second), then bursts into the beast,
 // which grows in with a little overshoot while its cracks flare and settle. Reverting is a quicker puff.
 const BLOOD_MIST = [0xff2020, 0xc01010, 0xff5030, 0x901018]; // glitter is additive: bright reds
-const SYMBIOTE_MIST = [0xff2a44, 0x8a0a20, 0xffc0c8, 0x3a0612]; // the Oathless's parasite: crimson through black
+const SYMBIOTE_MIST = [0xff2a44, 0x8a0a20, 0xffc0c8, 0x3a0612]; // the Symbiont's parasite: crimson through black
 function updateBeastForm(dt) {
   if (!beastForm || !(dt > 0)) return;
   const want = beastForm.own ? buff.form > 0 : buff.frenzy > 0;
@@ -3654,7 +3654,7 @@ function tryUlt() {
       }
       break;
     }
-    case 'riftborn': { // the Oathless
+    case 'riftborn': { // the Symbiont
       buff.form = ULT.active;
       setAura(FXC[0], ULT.form ? 4 : 34); // a form model has its own glowing veins; a strong light floods it flat
       groundRing(here, 7, FXC[0], 0.7);
@@ -4983,7 +4983,7 @@ function tryAbility() {
   return true;
 }
 
-// ---------- The Oathless's parasite: the lash for Tendril ----------
+// ---------- The Symbiont's parasite: the lash for Tendril ----------
 let empowerT = 0, pullDur = 0.25, lash = null;
 const lashMat = new THREE.MeshStandardMaterial({ color: 0x07060a, roughness: 0.22, metalness: 0.35, emissive: 0x9a0c26, emissiveIntensity: 0.15 });
 function boneOf(root, re) { let b = null; root?.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; }

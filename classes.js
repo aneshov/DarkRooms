@@ -157,11 +157,11 @@ export const CLASSES = {
       ability: { type: 'strings', name: 'Moth Step', cooldown: 8, range: 16, mark: 5 }, // E: comes apart into moths and reforms behind him; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
-    riftblade: { // the Oathless (key kept for saves)
-      name: 'Oathless',
+    riftblade: { // the Symbiont (key kept for saves)
+      name: 'Symbiont',
       desc: 'A white-haired knight whose right arm a living black parasite has already taken. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
       trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
-      story: 'She broke six of her seven oaths the night her order burned the people it swore to guard. Something old and hungry found her in the ashes and offered to keep the seventh for her. Now it wears half of her, and it is always hungry.',
+      story: 'A knight of a burned order, left for dead in the ashes. Something old and hungry crawled into the wound and kept her heart beating. It has her right arm now, and a little more of her every night. They fight as one: she aims, it feeds.',
       model: 'assets/models/ps2_oathless_knight_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
