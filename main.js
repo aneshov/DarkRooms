@@ -169,7 +169,7 @@ const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultread
     document.dispatchEvent(new MouseEvent('mousemove', { movementX: mx, movementY: my, clientX: e.clientX, clientY: e.clientY, bubbles: true }));
   }, true);
 }
-const settingsOpen = () => !$('settings').classList.contains('hidden') || progressOpen();
+const settingsOpen = () => !$('settings').classList.contains('hidden') || progressOpen() || insightOpen();
 // Progress overlay: each select stage supplies a view ({ title, html, bind })
 
 // Keep a swing's twist but make it start and end facing forward (a ramp removes the drift between its first and
@@ -220,6 +220,47 @@ function kitTree(c, k) {
   }).join('') + '</div>';
 }
 const progressOpen = () => !$('progress').classList.contains('hidden');
+// ---------- Fighter guide (the Abilities overlay: select screens and pause) ----------
+// What the fighter does: moves, the kit as chosen (with its alternatives), the ultimate, the trait and tips
+let insightOf = () => null; // the fighter browsed or chosen
+const insightOpen = () => !$('insight').classList.contains('hidden');
+function renderInsight() {
+  const c = insightOf(); if (!c) return;
+  const k = keyOfClass(c), g = c.insight || {};
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const key = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
+  const row = (keys, name, desc, extra = '') => `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(name)}</b><p>${esc(desc)}</p>${extra}</div></div>`;
+  const cd = a => a?.cooldown ? ` <span class="ins-cd">· ${a.cooldown}s cooldown</span>` : '';
+  const slot = (s, keys) => {
+    if (!c.kit) return s === 'E' && c.ownAbility ? row(keys, c.ownAbility.name, c.ownAbility.desc || '') : '';
+    const opts = s === 'E' ? [{ ...c.ownAbility, ...c.kit.E[0], name: c.ownAbility?.name || 'Ability' }, c.kit.E[1]] : c.kit.C;
+    const pick = Prog.kitChoice(profile, k, s), a = opts[pick] || opts[0], alt = opts.find((o, i) => o && i !== pick);
+    const altLine = alt ? `<div class="ins-alt">Alternative: ${esc(alt.name)}${Prog.kitUnlocked(profile, k, s, opts.indexOf(alt)) ? '' : ` (unlocks at mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[s][opts.indexOf(alt)]]})`}. Swap it in the fighter's Progress panel.</div>` : '';
+    return `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(a.name)}</b>${cd(a)}<p>${esc(a.desc || '')}</p>${altLine}</div></div>`;
+  };
+  const trait = String(c.trait || '');
+  $('ins-title').textContent = c.name;
+  $('ins-body').innerHTML = `<div class="ins-role">${esc(g.role || '')}</div><p>${esc(c.desc || '')}</p>`
+    + `<div class="ins-head">Moves</div>`
+    + row(key('Left click', 'RB'), 'Light attack', g.light || '')
+    + row(key('Right click', 'RT'), 'Heavy attack', g.heavy || '')
+    + row(key('Shift', 'B'), 'Dodge', (g.dodge || '') + ' Hold it after a roll to sprint.')
+    + `<div class="ins-head">Abilities</div>`
+    + slot('E', key('E', 'LB')) + slot('C', key('C', 'LT'))
+    + (c.ult ? `<div class="ins-row"><span class="ins-key">${key('F', 'Y')}</span><div><b>${esc(c.ult.name)}</b> <span class="ins-cd">· ultimate, when the bar is full</span><p>${esc(c.ult.desc || '')}</p></div></div>` : '')
+    + (trait ? `<div class="ins-head">Trait</div><p>${esc(trait)}</p>` : '')
+    + (g.tips?.length ? `<div class="ins-head">How to play</div><ul>${g.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '')
+    + `<div class="ins-head">Controls</div><ul>`
+    + `<li>${key('WASD', 'L-stick')} move · ${key('Mouse', 'R-stick')} look · ${key('Space', 'A')} jump</li>`
+    + `<li>${key('Q', 'R3')} lock on · ${key('Mouse wheel', 'R-stick flick')} switch target · ${key('R', 'X')} drink a flask</li>`
+    + `<li>Stamina pays for every swing and roll. A melee press late in a roll becomes a rolling slash.</li>`
+    + `<li>${key('Esc', 'Start')} pause</li></ul>`;
+  $('ins-body').scrollTop = 0;
+}
+function openInsight() { renderInsight(); $('insight').classList.remove('hidden'); }
+$('insight-open').onclick = openInsight;
+$('pause-insight').onclick = openInsight;
+$('insight-close').onclick = () => $('insight').classList.add('hidden');
 function renderProgress() {
   if (!progressView) return;
   const v = progressView();
@@ -257,7 +298,7 @@ $('set-invert').onchange = () => { settings.invertY = $('set-invert').checked; }
 // While the overlay is open the menus underneath ignore the keyboard; Escape closes it
 window.addEventListener('keydown', e => {
   if (!settingsOpen()) return;
-  if (e.code === 'Escape') { if (progressOpen()) $('progress-close').click(); else closeSettings(); }
+  if (e.code === 'Escape') { if (insightOpen()) $('insight-close').click(); else if (progressOpen()) $('progress-close').click(); else closeSettings(); }
   e.stopImmediatePropagation();
 }, true);
 $('save-export').onclick = () => {
@@ -343,7 +384,7 @@ const shown = id => { const el = $(id); return !!el && !el.classList.contains('h
 const padKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 // Overlays of buttons, topmost first, with the button that backs out of each
-const PAD_LAYERS = [['boons', null], ['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
+const PAD_LAYERS = [['boons', null], ['insight', 'insight-close'], ['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
   ['goodbye', 'goodbye-back'], ['howto', null], ['pause', 'resume-btn'], ['died', null], ['won', null]];
 function setPadPrompts(on) {
   if (document.body.classList.contains('pad') !== on) document.body.classList.toggle('pad', on);
@@ -399,6 +440,7 @@ function padUi(dt) {
   if (ok) padKey('Enter');
   if ((pad.pressed(PAD.X) || pad.pressed(PAD.SELECT)) && shown('progress-open')) $('progress-open').click();
   if (pad.pressed(PAD.Y) && shown('settings-open')) $('settings-open').click();
+  if (pad.pressed(PAD.LB) && shown('insight-open')) $('insight-open').click();
 }
 function padLoop(t) {
   requestAnimationFrame(padLoop);
@@ -1288,6 +1330,7 @@ const cls = await new Promise(resolve => {
   let idx = 0;
   let done = false;
   // Mastery and vestments for the browsed fighter: a small button on screen, details in the Progress overlay
+  insightOf = () => list[idx];
   const fighterMeta = () => {
     const c = list[idx], k = keyOfClass(c);
     const r = Prog.rankOf(profile.fighters[k]?.xp || 0);
@@ -1382,12 +1425,14 @@ const cls = await new Promise(resolve => {
   $('sel-next').onclick = () => step(1);
   $('sel-go').onclick = confirm;
   $('progress-open').classList.remove('hidden');
+  $('insight-open').classList.remove('hidden');
   window.addEventListener('keydown', onKey);
   $('loading').textContent = '';
   update();
 });
 // Remove the preview figures before choosing the boss
 previewToken++;
+insightOf = () => cls; // from here on the guide shows the chosen fighter (boss select, pause)
 preview = null;
 for (const p of Object.values(builtPreviews)) {
   p.then(b => { if (b) { vfx.detach(b.obj); scene.remove(b.obj); b.mixer?.stopAllAction(); } });
@@ -1611,6 +1656,8 @@ await new Promise(resolve => {
     $('loading').textContent = `Summoning the ${cls.name}...`;
     $('progress-open').classList.add('hidden');
     $('progress').classList.add('hidden');
+    $('insight-open').classList.add('hidden');
+    $('insight').classList.add('hidden');
     saveNow(); // remembers the depth chosen
     window.removeEventListener('keydown', onKey);
     resolve();
