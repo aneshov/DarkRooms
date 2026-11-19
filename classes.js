@@ -149,6 +149,7 @@ export const CLASSES = {
         pinHips: ['Ghoul_Channel'], // she braces back a little: the body stays where she planted it
       },
       weapon: null, hitStyle: 'claw', hitColor: 0xe0182e, // her claws: blood-red rakes on every hit
+      glowRecolor: [255, 40, 50], // her texture's green eye glow burns blood red, like her effects
       fxColors: [0xd0102a, 0x5a0410, 0xff5a68, 0x0a0204], // blood energy, clotted dark, a bright wet red, the grave
       height: 1.72, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
       // Red Mist: she bursts into a cloud of blood for the dodge and reforms out of it

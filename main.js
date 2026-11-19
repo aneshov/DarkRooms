@@ -1822,6 +1822,36 @@ if (cls.weaponInUlt) queueMicrotask(() => { swordPivot.visible = false; });
   applyVestment(player.visual, v.id === 'default' && cls.baseRim ? { ...v, rim: cls.baseRim } : v);
 }
 const heroModel = player.visual.children[0] || null;
+// A texture's glowing accents recoloured to match the fighter's effects (the Ghoul's green eyes burn red):
+// strongly green, bright pixels are rotated to the given colour, keeping their brightness
+if (heroModel && cls.glowRecolor) heroModel.traverse(o => {
+  if (!o.isMesh) return;
+  for (const m of [].concat(o.material)) {
+    const img = m.map?.image;
+    if (!img || m.userData.recoloured) continue;
+    const cv = document.createElement('canvas');
+    cv.width = img.width; cv.height = img.height;
+    const g = cv.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, cv.width, cv.height), d = px.data;
+    const [tr, tg, tb] = cls.glowRecolor;
+    let changed = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], gg = d[i + 1], b = d[i + 2];
+      const k = gg > 150 ? Math.min(1, Math.max(0, (gg - Math.max(r, b) - 10) / 20)) : 0; // bright and green-tinted: the glow (her eyes are a pale green)
+      if (k <= 0) continue;
+      changed++;
+      const lum = Math.min(1, gg / 220);
+      d[i] = r + (tr * lum - r) * k; d[i + 1] = gg + (tg * lum - gg) * k; d[i + 2] = b + (tb * lum - b) * k;
+    }
+    g.putImageData(px, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = m.map.colorSpace; tex.flipY = m.map.flipY; tex.wrapS = m.map.wrapS; tex.wrapT = m.map.wrapT;
+    m.map = tex;
+    m.userData.recoloured = changed; // how many texels took the new colour
+    m.needsUpdate = true;
+  }
+});
 if (heroModel) vfx.attach(heroModel, Prog.equippedVestment(profile, keyOfClass(cls)).id, cls.height, player.visual);
 const heroBasePos = heroModel ? heroModel.position.clone() : new THREE.Vector3();
 const heroBaseScale = heroModel ? heroModel.scale.clone() : new THREE.Vector3(1, 1, 1);
