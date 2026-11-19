@@ -3854,9 +3854,27 @@ function updateSiphon(dt) {
   siphonBeam ||= buildSiphonBeam();
   const Bm = siphonBeam;
   for (const o of [Bm.outer, Bm.inner, Bm.glow, Bm.motes]) o.visible = true;
-  // From her hands, along the aim
-  _sd.copy(aimDirection()).normalize();
-  _so.set(player.position.x, player.position.y + 1.25 * hs, player.position.z).addScaledVector(_sd, 0.5);
+  // From her hands to what the camera is pointed at: the third-person camera looks down on her, so its own
+  // direction would drive the beam into the ground. Locked on, it holds on his torso.
+  _so.set(player.position.x, player.position.y + 1.25 * hs, player.position.z);
+  if (lockedOn && boss.alive && !bossAway) {
+    _sp.set(boss.pos.x, boss.pos.y + boss.def.height * 0.55, boss.pos.z);
+  } else {
+    const cd = new THREE.Vector3(); camera.getWorldDirection(cd);
+    let tHit = 30;
+    if (boss.alive && !bossAway) { // the camera ray crosses him: aim at that point of his body
+      const h = boss.def.height, girth = Math.max(1, h * 0.3);
+      for (let k = 0; k <= 4; k++) {
+        _sp.set(boss.pos.x, boss.pos.y + h * (0.3 + 0.15 * k), boss.pos.z);
+        const t = _se.subVectors(_sp, camera.position).dot(cd);
+        if (t > 0 && _se.copy(camera.position).addScaledVector(cd, t).distanceTo(_sp) < girth) { tHit = Math.min(tHit, t); }
+      }
+    }
+    _sp.copy(camera.position).addScaledVector(cd, tHit);
+    if (_sp.y < 0.6) _sp.y = 0.6; // aimed low: skim the ground rather than bury the beam in it
+  }
+  _sd.subVectors(_sp, _so).normalize();
+  _so.addScaledVector(_sd, 0.5);
   faceAttack(new THREE.Vector3(_sd.x, 0, _sd.z));
   let len = ULT.range, onBoss = false;
   // Where it meets him: the nearest point of his body axis to the beam, if within his girth
@@ -3883,7 +3901,9 @@ function updateSiphon(dt) {
   }
   Bm.outer.material.opacity = 0.35 + 0.15 * Math.sin(t * 29);
   Bm.glow.position.copy(_se);
-  Bm.glow.scale.setScalar((onBoss ? 0.9 : 0.55) * pulse);
+  // The bite: small, and fading when he is right on top of her so it never swallows her
+  Bm.glow.scale.setScalar((onBoss ? 0.42 : 0.3) * pulse);
+  Bm.glow.material.opacity = 0.5 * THREE.MathUtils.smoothstep(len, 1.2, 3);
   // Motes drawn back up the beam into her: the feeding
   for (let i = 0; i < Bm.N; i++) {
     const u = 1 - ((t * 0.9 + Bm.seeds[i]) % 1); // 1 at the far end -> 0 at her hands
@@ -3902,10 +3922,12 @@ function updateSiphon(dt) {
   const dmg = ULT.dps * 0.12;
   let drunk = 0;
   if (onBoss) {
-    const before = boss.hp;
+    const before = boss.hp, flashBefore = boss.flash || 0, shakeBefore = shakeAmt;
     applyBossDamage(dmg, ULT.poise, 'light', _se.clone(), false, 'ultimate');
+    shakeAmt = Math.max(shakeBefore, 0.05); // a steady hum, not a jolt every tick
+    boss.flash = Math.max(flashBefore, Math.min(boss.flash || 0, 0.3)); // a flicker, not a white-out every tick
     drunk += Math.max(0, before - boss.hp);
-    if (Math.random() < 0.5) spells.hit('magic', _se.clone(), camera, { color: FXC[0] });
+    if (Math.random() < 0.2) spells.hit('magic', _se.clone(), camera, { color: FXC[0] });
   }
   boss.hitMinionAt?.(_se, 1.2, dmg); // Ossian's wicks, Velmoor's hourglass, Vorhal's flock
   if (horde && bossAway) for (let d = 1.5; d < len; d += 1.5) {
