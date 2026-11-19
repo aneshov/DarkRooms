@@ -168,23 +168,23 @@ export const CLASSES = {
     },
     riftblade: { // the Symbiote (key kept for saves)
       name: 'Symbiote',
-      desc: 'A white-haired knight whose right arm a living black parasite has already taken. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
+      desc: 'A white-haired swordswoman whose right arm a living black parasite has already taken. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
       trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
       story: 'A knight of a burned order, left for dead in the ashes. Something old and hungry crawled into the wound and kept her heart beating. It has her right arm now, and a little more of her every night. They fight as one: she aims, it feeds.',
-      model: 'assets/models/ps2_oathless_knight_rigged.glb',
+      model: 'assets/models/ps2_symbiote_anime_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
-        src: 'assets/models/ps2_oathless_symbiote_moves.glb',
+        src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
         map: {
           Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
-          Sym_Rise: ['Oath_Rise', 0.2, 1.5], Sym_Sweep: ['Oath_Sweep', 0, 1.2], Sym_Cleave: ['Oath_Cleave', 0.2, 1.7],
+          Sym_Rise: ['Oath_Rise', 0, 1.4], Sym_Sweep: ['Oath_Sweep', 0, 1.3], Sym_Cleave: ['Oath_Cleave', 0, 1.6],
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
-        flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc, not the clip
+        flatHips: ['Oath_Verdict', 'Oath_Cleave'], // the leap's height comes from the game's arc; the chop stays on the ground
         unwindYaw: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave', 'Oath_Verdict'], // her swings pivot her round: start and end facing forward
+        yawKeep: 0.45, // and twist her hips less than authored, so a swing never turns her back on the target
         pinHips: true,              // her clips step far: the physics body owns where she stands
-        // made on the parasite-knight's earlier rig (same Meshy skeleton): retargeted onto this one
       },
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
@@ -195,7 +195,7 @@ export const CLASSES = {
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
       // Rising cut, wide sweep, then an overhead cleave
       light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
-        hitFracs: { Oath_Rise: 0.36, Oath_Sweep: 0.31, Oath_Cleave: 0.4 } },
+        hitFracs: { Oath_Rise: 0.41, Oath_Sweep: 0.36, Oath_Cleave: 0.36 } },
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
         leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4 } },
@@ -205,7 +205,12 @@ export const CLASSES = {
       // Ultimate (F): Unbound. She gives in: the parasite swallows her whole (her symbiote form) for 8 s
       ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
-          weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22 }, // the blade grows with her
+          weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22, // the blade grows with her
+          // her set, made on the form's own rig too (played as authored, not retargeted from her)
+          clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict', 'Oath_Cleave'], map: {
+            Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
+            Sym_Rise: ['Oath_Rise', 0, 1.4], Sym_Sweep: ['Oath_Sweep', 0, 1.3], Sym_Cleave: ['Oath_Cleave', 0, 1.6],
+            Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4] } } },
         desc: 'Let it in: the parasite swallows her whole for 8s and her greatsword grows into a monstrous living blade. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
         lifesteal: 0.08,
         attacks: {

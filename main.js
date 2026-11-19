@@ -171,6 +171,31 @@ const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultread
 }
 const settingsOpen = () => !$('settings').classList.contains('hidden') || progressOpen();
 // Progress overlay: each select stage supplies a view ({ title, html, bind })
+
+// Keep a swing's twist but make it start and end facing forward (a ramp removes the drift between its first and
+// last frame), and keep only `keep` of the twist that is left: a whole-body pivot no longer turns her round
+function unwindYawClip(c, keep = 1) {
+  for (const t of c.tracks) {
+    if (!/hips\.quaternion$/i.test(t.name)) continue;
+    const v = t.values, n = v.length / 4, q = new THREE.Quaternion(), tw = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+    const yaw = [];
+    for (let k = 0; k < n; k++) { // the twist about Y per frame, unwrapped
+      let a = 2 * Math.atan2(v[k * 4 + 1], v[k * 4 + 3]);
+      if (k) while (a - yaw[k - 1] > Math.PI) a -= Math.PI * 2;
+      if (k) while (a - yaw[k - 1] < -Math.PI) a += Math.PI * 2;
+      yaw.push(a);
+    }
+    const T0 = t.times[0], T1 = t.times[n - 1] || 1;
+    for (let k = 0; k < n; k++) {
+      const u = (t.times[k] - T0) / Math.max(1e-6, T1 - T0);
+      const drift = yaw[0] + (yaw[n - 1] - yaw[0]) * u;
+      const remove = drift + (yaw[k] - drift) * (1 - keep);
+      q.set(v[k * 4], v[k * 4 + 1], v[k * 4 + 2], v[k * 4 + 3]);
+      q.premultiply(tw.setFromAxisAngle(Y, -remove));
+      v[k * 4] = q.x; v[k * 4 + 1] = q.y; v[k * 4 + 2] = q.z; v[k * 4 + 3] = q.w;
+    }
+  }
+}
 let progressView = null;
 // The fighter's skill tree: E and C, two choices each, the second of each unlocked by mastery rank
 function kitTree(c, k) {
@@ -1722,26 +1747,7 @@ if (cls.animSource && heroGltf) {
           }
           // unwindYaw: swings that pivot the whole body keep their twist mid-swing but start and end facing forward
           // (a linear ramp removes the drift between first and last frame), so the next move does not snap round
-          if (cls.extraAnims.unwindYaw?.includes(c.name)) for (const t of c.tracks) {
-            if (!/hips\.quaternion$/i.test(t.name)) continue;
-            const v = t.values, n = v.length / 4, q = new THREE.Quaternion(), tw = new THREE.Quaternion();
-            const yaw = [];
-            for (let k = 0; k < n; k++) { // the twist about Y per frame, unwrapped
-              let a = 2 * Math.atan2(v[k * 4 + 1], v[k * 4 + 3]);
-              if (k) while (a - yaw[k - 1] > Math.PI) a -= Math.PI * 2;
-              if (k) while (a - yaw[k - 1] < -Math.PI) a += Math.PI * 2;
-              yaw.push(a);
-            }
-            const T0 = t.times[0], T1 = t.times[n - 1] || 1;
-            for (let k = 0; k < n; k++) {
-              const u = (t.times[k] - T0) / Math.max(1e-6, T1 - T0);
-              const remove = yaw[0] + (yaw[n - 1] - yaw[0]) * u;
-              q.set(v[k * 4], v[k * 4 + 1], v[k * 4 + 2], v[k * 4 + 3]);
-              tw.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -remove);
-              q.premultiply(tw);
-              v[k * 4] = q.x; v[k * 4 + 1] = q.y; v[k * 4 + 2] = q.z; v[k * 4 + 3] = q.w;
-            }
-          }
+          if (cls.extraAnims.unwindYaw?.includes(c.name)) unwindYawClip(c, cls.extraAnims.yawKeep ?? 1);
           // pinHips: clips that step far forward keep the hips over the feet (the physics body moves her)
           const pin = cls.extraAnims.pinHips;
           if (pin === true || pin?.includes?.(c.name)) for (const t of c.tracks) {
@@ -3313,6 +3319,44 @@ const beastForm = await (async () => {
   const roar = form.own ? null : makeBeastRoar(body); // from its clean bind pose, before anything animates it
   let clips = [];
   try {
+    if (form.own && form.clips) {
+      // The form's own clips, made on its rig: played as authored (no retarget), under the hero's role names
+      const src = await loadModel(form.clips.src);
+      const map = form.clips.map;
+      for (const c0 of src?.animations || []) {
+        const spec = map[c0.name];
+        if (!spec) continue;
+        const [name, from, to] = [].concat(spec);
+        const c = from !== undefined ? THREE.AnimationUtils.subclip(c0, name, Math.round(from * 30), Math.round(to * 30), 30) : c0.clone();
+        c.name = name;
+        if (cls.extraAnims?.unwindYaw?.includes(name)) unwindYawClip(c, cls.extraAnims.yawKeep ?? 1); // the same tidy-up as hers
+        for (const t of c.tracks) { // the physics body owns where she stands; the leap's height comes from its arc
+          if (!/hips\.position$/i.test(t.name)) continue;
+          const v = t.values;
+          for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; if (form.clips.flatHips?.includes(name)) v[i + 1] = v[1]; }
+        }
+        clips.push(c);
+      }
+      // Anything she has that the form was not given (jumps, hits, death) is retargeted from her as before
+      const have = new Set(clips.map(c => c.name));
+      const rest = Object.values(heroClips).filter(c => !have.has(c.name));
+      if (rest.length) {
+        const srcH = SkeletonUtils.clone(heroGltf.scene);
+        srcH.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); });
+        const extra = retargetClips(srcH, rest, body, 30) || [];
+        const sh = (() => { let h = null; srcH.traverse(o => { if (!h && o.isBone && /hips$/i.test(o.name)) h = o; }); return h; })();
+        const fh = (() => { let h = null; body.traverse(o => { if (!h && o.isBone && /hips$/i.test(o.name)) h = o; }); return h; })();
+        const rawIdle = (heroClips.Idle || Object.values(heroClips)[0])?.tracks.find(t => /hips\.position$/i.test(t.name))?.values[1];
+        const fix = sh && rawIdle ? sh.position.y / rawIdle : 1;
+        for (const c of extra) for (const t of c.tracks) {
+          if (!/hips\.position$/i.test(t.name)) continue;
+          const v = t.values, wrong = fh && Math.abs(v[1] - fh.position.y) > Math.abs(fh.position.y) * 0.5;
+          for (let i = 0; i < v.length; i += 3) { v[i] = fh ? fh.position.x : v[0]; v[i + 2] = fh ? fh.position.z : v[2]; if (wrong) v[i + 1] *= fix; }
+        }
+        clips.push(...extra);
+      }
+      throw 'own';
+    }
     if (form.own) {
       // A form of the hero's own (the Symbiote's Unbound): her clips, native and borrowed, carried over from
       // her rig in its bind pose onto the form's
