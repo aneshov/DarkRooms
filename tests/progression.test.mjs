@@ -258,3 +258,18 @@ check('long night records: XP per wave and boss, best per fighter, Vigil at dawn
   const back = P.normalize(JSON.parse(JSON.stringify(p)));
   assert.deepEqual(back.waves, p.waves);
 });
+check('kits: two options per slot, the second unlocked by rank, choices validated and saved', () => {
+  const p = P.newProfile(0);
+  assert.equal(P.kitChoice(p, 'knight', 'E'), 0);
+  assert.equal(P.setKit(p, 'knight', 'E', 1), false, 'rank II needed');
+  assert.ok(P.setKit(p, 'knight', 'C', 0));
+  p.fighters.knight.xp = P.RANKS[2].xp;
+  assert.ok(P.setKit(p, 'knight', 'E', 1)); assert.equal(P.kitChoice(p, 'knight', 'E'), 1);
+  assert.equal(P.setKit(p, 'knight', 'C', 1), false, 'rank III needed');
+  p.fighters.knight.xp = 0; // a reset profile falls back to the first option
+  assert.equal(P.kitChoice(p, 'knight', 'E'), 0);
+  p.fighters.knight.xp = P.RANKS[3].xp;
+  assert.ok(P.setKit(p, 'knight', 'C', 1));
+  const back = P.normalize(JSON.parse(JSON.stringify({ ...p, kit: { ...p.kit, mage: { E: 7, X: 1, C: 1 } } })));
+  assert.deepEqual(back.kit.knight, { E: 1, C: 1 }); assert.deepEqual(back.kit.mage, { C: 1 });
+});

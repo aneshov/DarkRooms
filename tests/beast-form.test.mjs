@@ -137,7 +137,7 @@ function state() {
   const c = vm.createContext({ THREE, beastForm: { root: new THREE.Group(), syncPose() {}, mats: [new THREE.MeshStandardMaterial()], k: 0, active: false, roarT: -1, roarW: 0,
       roar: { apply(t, w) { c.roarCalls.push([t, w]); } } }, roarCalls: [],
     heroModel: new THREE.Group(), heroBaseScale: new THREE.Vector3(1, 1, 1), buff: { frenzy: 0 },
-    player: { position: new THREE.Vector3() }, playClip() {}, ROAR_TIME: 1.7, spawnSparks() {}, groundRing() {}, emitGlitter() {}, BLOOD_MIST: [], shakeAmt: 0, gameTime: 0,
+    player: { position: new THREE.Vector3() }, playClip() {}, resetKit() {}, abilityCdC: 0, ROAR_TIME: 1.7, spawnSparks() {}, groundRing() {}, emitGlitter() {}, BLOOD_MIST: [], shakeAmt: 0, gameTime: 0,
     ultMeter: { reset() {} }, ultLock: 0, bossFreezeT: 0, sleepT: 0, strikes: [], ultFx: [], sleepOrb: null, cls: { dodge: {} }, markT: 0, hideDragon() {} });
   for (const name of ['updateBeastForm', 'updateBeastRoar', 'resetUlt']) {
     const start = main.indexOf(`function ${name}(`), end = main.indexOf('\n}', start) + 2;

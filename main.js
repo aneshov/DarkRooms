@@ -172,6 +172,21 @@ const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultread
 const settingsOpen = () => !$('settings').classList.contains('hidden') || progressOpen();
 // Progress overlay: each select stage supplies a view ({ title, html, bind })
 let progressView = null;
+// The fighter's skill tree: E and C, two choices each, the second of each unlocked by mastery rank
+function kitTree(c, k) {
+  if (!c.kit) return '';
+  const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const own = { name: c.deflect ? 'Deflect' : c.ability?.name || 'Ability', desc: c.kit.E[0]?.desc || '' };
+  const rows = [['E', 'LB', [own, c.kit.E[1]]], ['C', 'LT', c.kit.C]];
+  return `<div class="pv-head">Kit</div><div class="pv-kit">` + rows.map(([slot, pad, opts]) => {
+    const chosen = Prog.kitChoice(profile, k, slot);
+    return `<div class="kit-row"><span class="kit-key"><span class="kb">${slot}</span><span class="gp">${pad}</span></span>` + opts.map((o, i) => {
+      if (!o) return '';
+      const open = Prog.kitUnlocked(profile, k, slot, i), on = chosen === i;
+      return `<button class="pv-row kit-node${open ? '' : ' locked'}${on ? ' on' : ''}" data-kit="${slot}:${i}"><b>${esc(o.name)}</b><small>${open ? esc(o.desc || '') : `Mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slot][i]]}`}</small></button>`;
+    }).join('<span class="kit-or">or</span>') + '</div>';
+  }).join('') + '</div>';
+}
 const progressOpen = () => !$('progress').classList.contains('hidden');
 function renderProgress() {
   if (!progressView) return;
@@ -1275,6 +1290,7 @@ const cls = await new Promise(resolve => {
       html: `<div class="pv-line">Rank ${Prog.ROMAN[r]} · ${Prog.RANKS[r].title}<span class="pv-dim">${nextRank ? `${nextRank.xp - f.xp} XP to ${nextRank.title}` : 'Max rank'}</span></div>`
         + `<div class="pv-bar"><i style="width:${Math.round(Prog.rankProgress(f.xp) * 100)}%"></i></div>`
         + `<div class="pv-line pv-dim">${f.wins} wins · ${f.losses} deaths · ${wins.length ? `felled ${wins.join(', ')}` : 'no foe felled yet'}</div>`
+        + kitTree(c, k)
         + `<div class="pv-head">Vestments</div><div class="pv-grid">`
         + Prog.VESTMENTS.map(v => {
           const own = Prog.vestmentUnlocked(profile, k, v.id);
@@ -1282,7 +1298,17 @@ const cls = await new Promise(resolve => {
           const perks = vestmentPerks(v.id);
           return `<button class="pv-item${own ? '' : ' locked'}${v.id === cur ? ' on' : ''}" data-vest="${v.id}" title="${v.how}"><i style="background:${sw}"></i>${v.name}<small>${own ? (v.id === cur ? 'Worn' : 'Wear') : v.how}${perks ? `<br><span class="perk">+ ${perks}</span>` : ''}</small></button>`;
         }).join('') + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S on this screen</div>',
-      bind: body => body.querySelectorAll('[data-vest]').forEach(b => { b.onclick = () => equip(b.dataset.vest); }),
+      bind: body => {
+        body.querySelectorAll('[data-vest]').forEach(b => { b.onclick = () => equip(b.dataset.vest); });
+        body.querySelectorAll('[data-kit]').forEach(b => {
+          b.onclick = () => {
+            const [slot, i] = b.dataset.kit.split(':');
+            if (!Prog.setKit(profile, k, slot, +i)) { toast(`Reach mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slot][+i]]} with the ${c.name} to unlock it.`); return; }
+            saveNow();
+            renderProgress();
+          };
+        });
+      },
     };
   };
   const update = () => {
@@ -2164,7 +2190,9 @@ function tryAttack(kind) {
   if (attack.swung) attackSound(attack);
   if (clip) {
     releaseAttackClip();
-    const action = playAction(clip, 1, attack.dur);
+    // From a stance or a stride the first swing is a long way off: blend into it a little longer than a chained swing
+    const fromRest = /^(idle|walk|run|Idle|Run|Walk)$/.test(player.animation || '');
+    const action = playAction(clip, 1, attack.dur, fromRest ? 0.13 : 0.08);
     // Retime the swing so the blade connects when the hit registers
     if (action && borrowedClips && STRIKE[clip] && Number.isFinite(attack.hitAt)) {
       action.timeScale = 0;
@@ -2583,8 +2611,8 @@ function playClip(name, speed = 1, fade = 0.07) {
 }
 
 // Plays the clip for an action that hands control back after `freeIn` seconds
-function playAction(name, speed, freeIn) {
-  const action = playClip(name, speed);
+function playAction(name, speed, freeIn, fade) {
+  const action = playClip(name, speed, fade);
   if (action) actionAnim = { name: resolveClip(name), freeAt: gameTime + freeIn };
   return action;
 }
@@ -2800,6 +2828,7 @@ function hurtPlayer(rawDmg, from) {
   if (buff.aegis > 0) dmg *= 0.5;   // Knight: holy aegis
   if (buff.stone > 0) dmg *= 0.4;   // Golem: rune-hardened skin
   if (buff.form > 0 && ULT?.dr) dmg *= 1 - ULT.dr; // Riftborn shrugs off a share of every blow
+  dmg = kitShield(dmg);
   const lost = Math.min(hp, dmg);
   hp = Math.max(0, hp - dmg);
   fight.hits++;
@@ -2849,6 +2878,7 @@ function chipPlayer(rawDmg) {
   if (buff.aegis > 0) dmg *= 0.5;
   if (buff.stone > 0) dmg *= 0.4;
   if (buff.form > 0 && ULT?.dr) dmg *= 1 - ULT.dr;
+  dmg = kitShield(dmg);
   if (dmg >= hp) return hurtPlayer(rawDmg, player.position); // the killing tick is a real blow
   hp -= dmg;
   hurtFlash = Math.max(hurtFlash, 0.35);
@@ -3240,6 +3270,13 @@ const ULT = cls.ult || null;
 // ---------- Class sounds ----------
 // light / heavy: the swing or cast; hit: what landing a blow on the boss sounds like; ult: the ultimate
 const CLASS_KEY = Object.keys(CLASSES).find(k => CLASSES[k] === cls);
+// The fighter's kit (skill tree, progression.js): the chosen E replaces her own ability (the Shinobi's Deflect
+// included), and C is a second ability with its own cooldown
+if (cls.kit) {
+  const eAlt = Prog.kitChoice(profile, CLASS_KEY, 'E') === 1 ? cls.kit.E[1] : null;
+  if (eAlt) { cls.deflect = null; cls.ability = eAlt; }
+  cls.abilityC = cls.kit.C[Prog.kitChoice(profile, CLASS_KEY, 'C')] || null;
+}
 const KIT = {
   knight: { light: 'knight_light', heavy: 'knight_heavy', hit: 'knight_hit', ult: 'knight_ult', strike: 'knight_pillar' },
   samurai: { light: 'sam_light', heavy: 'sam_heavy', hit: 'sam_hit', ult: 'sam_ult', strike: 'sam_cut' },
@@ -4130,6 +4167,8 @@ function updateUlt(dt) {
   }
   // E abilities: the active window and the cooldown
   abilityCd = Math.max(0, abilityCd - dt);
+  abilityCdC = Math.max(0, abilityCdC - dt);
+  updateKit(dt);
   guardT = Math.max(0, guardT - dt);
   iaiT = Math.max(0, iaiT - dt);
   howlT = Math.max(0, howlT - dt);
@@ -4217,6 +4256,7 @@ function resetUlt() {
   markT = 0;
   deflectT = deflectCd = 0;
   abilityCd = guardT = iaiT = howlT = 0;
+  abilityCdC = 0; resetKit();
   wells = [];
   if (typeof formK !== 'undefined') formK = 0;
   if (cls.dodge?.shadow && heroModel) { heroModel.visible = true; swordPivot.visible = true; } // undo a cut-short shadowstep
@@ -4231,6 +4271,7 @@ function resetUlt() {
 const ABILITIES = [
   cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
   cls.ability && { key: 'E', padKey: 'LB', name: cls.ability.name, left: () => abilityCd, max: cls.ability.cooldown, live: () => guardT > 0 || iaiT > 0 || howlT > 0 },
+  cls.abilityC && { key: 'C', padKey: 'LT', name: cls.abilityC.name, left: () => abilityCdC, max: cls.abilityC.cooldown, live: () => kitLive('C') },
   cls.flow && { key: '', padKey: '', name: 'Flow', left: () => cls.flow.max - flow, max: cls.flow.max, live: () => flow >= cls.flow.max },
   cls.counter && { key: '', padKey: '', name: 'Riposte', left: () => counterT > 0 ? 0 : 1, max: 1, live: () => counterT > 0 },
   cls.heavy?.roll?.cooldown && { key: 'RMB', padKey: 'RT', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
@@ -4326,6 +4367,7 @@ function fightPress(code, repeat = false) {
   }
   if (introT > 0.8 && !e.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) introT = 0.8; // skip the intro
   if (e.code === 'KeyE' && !e.repeat) tryAbility();
+  if (e.code === 'KeyC' && !e.repeat) tryAbilityC();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
     if (lockedOn) { lockedOn = false; lockFoe = null; }
     else if (bossAway) { lockFoe = pickFoe(); lockedOn = !!lockFoe; }
@@ -4371,7 +4413,8 @@ padFight = dt => {
   if (P(PAD.RB)) requestAction('light');
   if (P(PAD.RT)) requestAction('heavy');
   if (P(PAD.X)) fightPress('KeyR');
-  if (P(PAD.Y) || P(PAD.LT)) fightPress('KeyF');
+  if (P(PAD.Y)) fightPress('KeyF');
+  if (P(PAD.LT)) fightPress('KeyC');
   if (P(PAD.LB)) fightPress('KeyE');
   if (P(PAD.R3)) fightPress('KeyQ');
   if (P(PAD.START) || P(PAD.SELECT)) { clearCombatInput(); player.pause(); }
@@ -4394,7 +4437,7 @@ $('play-btn').onclick = () => {
     $('title').classList.add('hidden');
     const kp = (kb, gp) => `<i class="kb">${kb}</i><i class="gp">${gp}</i>`;
     $('howto-extra').innerHTML = [cls.doubleJump && `${kp('Space', 'A')} in the air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
-      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form`, cls.deflect && `${kp('E', 'LB')}: deflect, sending projectiles back`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`,
+      cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form`, cls.deflect && `${kp('E', 'LB')}: deflect, sending projectiles back`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`, cls.abilityC && `${kp('C', 'LT')}: ${cls.abilityC.name}`,
       cls.dodge.strike && `${kp('Shift', 'B')}: swift strike, a dash that cuts through him`, ULT && `${kp('F', 'Y')} when charged: ${ULT.name}`]
       .filter(Boolean).map(t => `<div>${t}</div>`).join('');
     $('howto').classList.remove('hidden');
@@ -4478,7 +4521,7 @@ function beginFight() {
     const kp = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
     $('controls').innerHTML += [cls.doubleJump && `${kp('Space', 'A')} in air: double jump`, cls.float && `Hold ${kp('Space', 'A')}: float`,
       cls.ballForm && `Hold ${kp('Space', 'A')}: boulder form (faster, rams the boss)<br>${kp('RMB', 'RT')}: boulder charge (4 s cooldown)`,
-      cls.deflect && `${kp('E', 'LB')}: deflect (projectiles fly back)`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`, cls.dodge.strike && `${kp('Shift', 'B')}: swift strike (cuts through)`,
+      cls.deflect && `${kp('E', 'LB')}: deflect (projectiles fly back)`, cls.ability && `${kp('E', 'LB')}: ${cls.ability.name}`, cls.abilityC && `${kp('C', 'LT')}: ${cls.abilityC.name}`, cls.dodge.strike && `${kp('Shift', 'B')}: swift strike (cuts through)`,
       ULT && `${kp('F', 'Y')}: ultimate (${ULT.name})`].filter(Boolean).map(t => '<br>' + t).join('');
   }
   $('controls').dataset.extra = '1';
@@ -4563,7 +4606,7 @@ function updatePlayer(dt) {
   }
   if (chill > 0 && (chillT -= dt) <= 0) { chill--; chillT = CHILL_THAW; }
   const stopped = boss.timeAt?.(player.position.x, player.position.z) ?? 1; // Velmoor's stasis domes
-  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride')) * stopped * (buff.siphon > 0 ? ULT.slow : 1);
+  const chilled = BASE_SPEED * (1 - CHILL_SLOW * chill) * (howlT > 0 ? 1.25 : 1) * (1 + 0.08 * boon('stride')) * stopped * (buff.siphon > 0 ? ULT.slow : 1) * (kitBuff.t > 0 ? kitBuff.speedMul || 1 : 1);
   if (chilled !== SPEED) {
     SPEED = chilled;
     RUN = SPEED * SPRINT;
@@ -5122,6 +5165,70 @@ function setWeaponGlow(color, k) {
 }
 // ---------- E abilities: one per fighter (cls.ability), on a cooldown ----------
 let abilityCd = 0, guardT = 0, iaiT = 0, howlT = 0, wells = [];
+// The kit's second slot (C) and the state its generic abilities leave behind
+let abilityCdC = 0, kitBuff = { t: 0 }, kitWard = { hp: 0, t: 0 }, kitHex = { t: 0, mul: 1 }, kitZones = [];
+function kitLive(slot) {
+  const ab = slot === 'C' ? cls.abilityC : cls.ability;
+  if (!ab) return false;
+  return (ab.type === 'surge' && kitBuff.t > 0) || (ab.type === 'ward' && kitWard.t > 0) || (ab.type === 'hex' && kitHex.t > 0) || (ab.type === 'zone' && kitZones.length > 0);
+}
+/** C: the same ability code as E, on its own cooldown (and never Deflect) */
+function tryAbilityC() {
+  if (!cls.abilityC) return false;
+  const keep = [cls.ability, abilityCd, cls.deflect];
+  cls.ability = cls.abilityC; abilityCd = abilityCdC; cls.deflect = null;
+  let ok = false;
+  try { ok = tryAbility(); } finally { abilityCdC = abilityCd; [cls.ability, abilityCd, cls.deflect] = keep; }
+  return ok;
+}
+function kitDamageMul() {
+  return (kitBuff.t > 0 ? kitBuff.dmgMul || 1 : 1) * (kitHex.t > 0 ? kitHex.mul : 1);
+}
+/** Incoming damage through a surge's reduction and a ward's soak */
+function kitShield(dmg) {
+  if (kitBuff.t > 0 && kitBuff.dr) dmg *= 1 - kitBuff.dr;
+  if (kitWard.t > 0 && kitWard.hp > 0) {
+    const soak = Math.min(kitWard.hp, dmg);
+    kitWard.hp -= soak; dmg -= soak;
+    const pp = player.position;
+    emitGlitter(new THREE.Vector3(pp.x, pp.y + 1.1, pp.z), [kitWard.color, 0xffffff], 10, 1.2);
+    if (kitWard.hp <= 0) { kitWard.t = 0; showBanner('Ward Broken'); }
+  }
+  return dmg;
+}
+function resetKit() {
+  kitBuff = { t: 0 }; kitWard = { hp: 0, t: 0 }; kitHex = { t: 0, mul: 1 }; kitZones = [];
+}
+function updateKit(dt) {
+  const pp = player.position;
+  if (kitBuff.t > 0) {
+    kitBuff.t -= dt;
+    if (Math.random() < dt * 14) emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.8, pp.y + 0.4 + Math.random() * 1.4, pp.z + (Math.random() - 0.5) * 0.8), [kitBuff.color, 0xffffff], 1, 0.4);
+  }
+  if (kitWard.t > 0) {
+    kitWard.t -= dt;
+    if (Math.random() < dt * 18) { const a = Math.random() * Math.PI * 2; emitGlitter(new THREE.Vector3(pp.x + Math.cos(a) * 0.8, pp.y + 0.3 + Math.random() * 1.6, pp.z + Math.sin(a) * 0.8), [kitWard.color, 0xffffff], 1, 0.2); }
+  }
+  if (kitHex.t > 0) {
+    kitHex.t -= dt;
+    if (boss.alive && Math.random() < dt * 10) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * (0.3 + Math.random() * 0.6), boss.pos.z), [kitHex.color], 1, 0.6);
+  }
+  for (const z of kitZones) {
+    z.t += dt;
+    if ((z.pulse -= dt) <= 0) { z.pulse = 0.4; groundRing(new THREE.Vector3(z.x, 0, z.z), z.r, z.color, 0.45); emitGlitter(new THREE.Vector3(z.x, 0.3, z.z), [z.color, 0xffffff], 6, z.r * 0.6); }
+    if ((z.tick -= dt) > 0) continue;
+    z.tick = 0.25;
+    const dmg = z.dps * 0.25, at = new THREE.Vector3(z.x, 0.5, z.z);
+    if (boss.alive && !bossAway && Math.hypot(boss.pos.x - z.x, boss.pos.z - z.z) < z.r + 1) {
+      const before = boss.hp, flash = boss.flash || 0;
+      applyBossDamage(dmg, 1, 'light', new THREE.Vector3(boss.pos.x, boss.pos.y + 1, boss.pos.z), false, 'zone');
+      boss.flash = Math.max(flash, Math.min(boss.flash || 0, 0.3));
+      if (z.drain) hp = Math.min(MAX_HP, hp + (before - boss.hp) * z.drain);
+    }
+    if (hitHordeAt(at, z.r, dmg) && z.drain) hp = Math.min(MAX_HP, hp + dmg * z.drain);
+  }
+  kitZones = kitZones.filter(z => z.t < z.life);
+}
 function moveInputDir() {
   const f = new THREE.Vector3();
   camera.getWorldDirection(f);
@@ -5263,6 +5370,81 @@ function tryAbility() {
       abilityCd = 2; // a miss: the tendril comes back quickly
       return true;
     }
+  } else if (ab.type === 'nova') {
+    // A burst around her
+    if (resolveClip(cls.light.clips[0])) playAction(cls.light.clips[0], 1.1, 0.45);
+    if (ab.iframes) iframes = Math.max(iframes, ab.iframes);
+    groundRing(at(pp.x, 0, pp.z), ab.radius, ab.color, 0.7);
+    groundRing(at(pp.x, 0, pp.z), ab.radius * 0.55, 0xffffff, 0.35);
+    emitGlitter(at(pp.x, pp.y + 1, pp.z), [ab.color, 0xffffff, ab.color], 46, ab.radius * 0.9);
+    shakeAmt = Math.max(shakeAmt, 0.45);
+    if (boss.alive && !bossAway && bossD < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), false);
+    boss.hitMinionAt?.(pp, ab.radius, ab.dmg); hitHordeAt(pp, ab.radius, ab.dmg);
+    sfx(KIT.heavy || KIT.hit, { vol: 0.85, rate: 0.85 });
+  } else if (ab.type === 'volley') {
+    // Projectiles along the aim, homing when locked on
+    const dir = attackDirection().dir;
+    faceAttack(dir);
+    const clip = cls.heavy.projectile ? cls.heavy.clips[0] : cls.light.clips[0];
+    if (resolveClip(clip)) playAction(clip, 1.15, 0.45);
+    castProjectiles({ kind: 'heavy', dmg: ab.dmg, poise: ab.poise, targetLocked: !!lockTarget(), faceDir: dir, projectile: ab.projectile });
+    sfx(KIT.heavy || KIT.light, { vol: 0.85 });
+  } else if (ab.type === 'dash') {
+    // A damaging dash along the aim (onto the locked target if there is one), untouchable on the way
+    const dir = attackDirection().dir;
+    faceAttack(dir);
+    const lt = lockTarget();
+    let dist = ab.dist;
+    if (lt) dist = THREE.MathUtils.clamp(Math.hypot(lt.pos.x - pp.x, lt.pos.z - pp.z) - 1.6, 2, ab.dist);
+    const to = pp.clone().addScaledVector(dir, dist).setY(0);
+    const r = Math.hypot(to.x, to.z);
+    if (r > 28) to.multiplyScalar(28 / r);
+    pullFrom.copy(pp); pullTo.copy(to);
+    pullDur = pullT = 0.22;
+    iframes = Math.max(iframes, 0.38);
+    if (resolveClip(cls.light.clips[0])) playAction(cls.light.clips[0], 1.2, 0.4);
+    for (let k = 0; k <= 12; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, to.x, k / 12), 1, THREE.MathUtils.lerp(pp.z, to.z, k / 12)), [ab.color, 0xffffff], 2, 0.5);
+    // Whatever lies along the line
+    if (boss.alive && !bossAway) {
+      const seg = to.clone().sub(pp).setY(0), L = seg.length() || 1, u = THREE.MathUtils.clamp(((boss.pos.x - pp.x) * seg.x + (boss.pos.z - pp.z) * seg.z) / (L * L), 0, 1);
+      if (Math.hypot(pp.x + seg.x * u - boss.pos.x, pp.z + seg.z * u - boss.pos.z) < 2.4) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), true);
+    }
+    for (let k = 1; k <= 4; k++) hitHordeAt(at(THREE.MathUtils.lerp(pp.x, to.x, k / 4), 0.5, THREE.MathUtils.lerp(pp.z, to.z, k / 4)), 1.6, ab.dmg);
+    sfx('dodge', { vol: 0.9, rate: 1.1 });
+  } else if (ab.type === 'surge') {
+    kitBuff = { t: ab.time, max: ab.time, dmgMul: ab.dmgMul || 1, speedMul: ab.speedMul || 1, dr: ab.dr || 0, lifesteal: ab.lifesteal || 0, color: ab.color };
+    groundRing(at(pp.x, 0, pp.z), 3, ab.color, 0.6);
+    emitGlitter(at(pp.x, pp.y + 1.1, pp.z), [ab.color, 0xffffff], 30, 2.4);
+    sfx(KIT.ult || 'ultready', { vol: 0.5, rate: 1.3 });
+    showBanner(ab.name);
+  } else if (ab.type === 'ward') {
+    kitWard = { hp: ab.amount, t: ab.time, color: ab.color };
+    groundRing(at(pp.x, 0, pp.z), 2.4, ab.color, 0.6);
+    emitGlitter(at(pp.x, pp.y + 1.1, pp.z), [ab.color, 0xffffff], 34, 1.6);
+    sfx('dodge', { vol: 0.6, rate: 0.7 });
+    showBanner(ab.name);
+  } else if (ab.type === 'hex') {
+    if (!boss.alive || bossAway || bossD > ab.range) { showBanner('Too Far'); return false; }
+    kitHex = { t: ab.time, mul: ab.mul, color: ab.color };
+    groundRing(at(boss.pos.x, 0, boss.pos.z), 3.2, ab.color, 0.7);
+    emitGlitter(at(boss.pos.x, boss.pos.y + boss.def.height * 0.6, boss.pos.z), [ab.color, 0xffffff], 40, 2.5);
+    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 1.6, THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [ab.color], 1, 0.2);
+    sfx(KIT.hit || 'hit', { vol: 0.7, rate: 0.7 });
+    showBanner(ab.name);
+  } else if (ab.type === 'zone') {
+    kitZones.push({ x: pp.x, z: pp.z, r: ab.radius, t: 0, life: ab.time, dps: ab.dps, drain: ab.drain || 0, color: ab.color, tick: 0, pulse: 0 });
+    groundRing(at(pp.x, 0, pp.z), ab.radius, ab.color, 0.8);
+    sfx(KIT.heavy || KIT.hit, { vol: 0.7, rate: 0.75 });
+    showBanner(ab.name);
+  } else if (ab.type === 'mend') {
+    hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal);
+    emitGlitter(at(pp.x, pp.y + 1, pp.z), [ab.color, 0xffffff], 30, 1.6);
+    sfx('heal', { vol: 0.7 });
+  } else if (ab.type === 'summon') {
+    if (!cls.heavy.summon) return false;
+    summonMinions({ ...cls.heavy.summon, count: ab.count });
+    sfx(KIT.heavy, { vol: 0.8 });
+    showBanner(ab.name);
   } else if (ab.type === 'howl') {
     howlT = ab.time;
     playAction(resolveClip('Idle_Rail_Call') ? 'Idle_Rail_Call' : 'Idle', 1, 0.6);
@@ -5430,6 +5612,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (buff.frenzy > 0) dmg *= 1.3;
   if (MUT.has('glass')) dmg *= 1.5;
   if (boon('edge')) dmg *= 1 + 0.12 * boon('edge');
+  dmg *= kitDamageMul();
   if (MUT.has('iron')) poise *= 0.7;
   if (MUT.has('momentum') && source === 'direct') { dmg *= 1 + Math.min(0.6, 0.06 * momentum); momentum++; }
   if (sleepT > 0) dmg *= 1.25;
@@ -5437,6 +5620,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   const dealt = boss.takeDamage(dmg, poise, source === 'direct');
   if (source !== 'ultimate') earnUltimate('damage', dealt * (1 + 0.3 * boon('spark')));
   if (boon('leech') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.04 * boon('leech'));
+  if (kitBuff.t > 0 && kitBuff.lifesteal && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * kitBuff.lifesteal);
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
   if (melee && buff.form > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // Unbound feeds
   if (melee && buff.veil > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // the Ghoul feeds from the mist
@@ -5852,7 +6036,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },

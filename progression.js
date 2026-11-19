@@ -135,6 +135,24 @@ export function equippedVestment(profile, fighter) {
   return VESTMENTS.find(v => v.id === id && vestmentUnlocked(profile, fighter, id)) || VESTMENTS[0];
 }
 
+// ---------- Kits: a small skill tree per fighter ----------
+// Two slots, E and C, each with two abilities to choose between; the second of each unlocks with mastery rank.
+export const KIT_SLOTS = ['E', 'C'];
+export const KIT_UNLOCK = { E: [0, 2], C: [0, 3] }; // the mastery rank each option needs
+export function kitUnlocked(profile, fighter, slot, i) {
+  return rankOf(profile.fighters[fighter]?.xp || 0) >= (KIT_UNLOCK[slot]?.[i] ?? Infinity);
+}
+/** The chosen option for a slot (0 or 1), falling back to 0 if the choice is not unlocked (any more) */
+export function kitChoice(profile, fighter, slot) {
+  const i = profile.kit?.[fighter]?.[slot] ?? 0;
+  return kitUnlocked(profile, fighter, slot, i) ? i : 0;
+}
+export function setKit(profile, fighter, slot, i) {
+  if (!KIT_SLOTS.includes(slot) || !kitUnlocked(profile, fighter, slot, i)) return false;
+  (profile.kit[fighter] ||= {})[slot] = i;
+  return true;
+}
+
 // ---------- Profile ----------
 export function newProfile(now = Date.now()) {
   const p = {
@@ -158,6 +176,11 @@ export function normalize(p) {
   p.fighters ||= {};
   p.bosses ||= {};
   p.equipped ||= {};
+  p.kit = p.kit && typeof p.kit === 'object' ? p.kit : {};
+  for (const [f, k] of Object.entries(p.kit)) {
+    if (!k || typeof k !== 'object') { delete p.kit[f]; continue; }
+    for (const slot of Object.keys(k)) if (!KIT_SLOTS.includes(slot) || ![0, 1].includes(k[slot])) delete k[slot];
+  }
   p.lastDepth = p.lastDepth && typeof p.lastDepth === 'object' ? p.lastDepth : {};
   p.howtoSeen = !!p.howtoSeen;
   const g = (p.gauntlet = p.gauntlet && typeof p.gauntlet === 'object' ? p.gauntlet : {});
