@@ -1679,6 +1679,11 @@ if (cls.animSource && heroGltf) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) t.values[k + 1] = t.values[1];
           }
+          // pinHips: clips that step far forward keep the hips over the feet (the physics body moves her)
+          if (cls.extraAnims.pinHips) for (const t of c.tracks) {
+            if (!/hips\.position$/i.test(t.name)) continue;
+            for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
+          }
           const old = clips.findIndex(k => k.name === c.name);
           if (old >= 0) clips.splice(old, 1);
           clips.push(c);
@@ -1947,6 +1952,8 @@ function tryAttack(kind) {
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
   const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
+  // The Oathless: the swing after a Tendril pull lands harder
+  if (melee && empowerT > 0) { attack.dmg *= cls.ability?.empower || 1.5; attack.poise *= 1.3; attack.empowered = true; empowerT = 0; }
   // Every third light swing of a chain is a finisher: harder, more poise, a heavier contact
   if (melee && kind === 'light' && cls.light.clips.length > 1 && lightChain % 3 === 0) {
     attack.finisher = true;
@@ -3127,9 +3134,29 @@ const beastForm = await (async () => {
   const gltf = await loadModel(form.model);
   if (!gltf) return null;
   const body = gltf.scene;
-  const roar = makeBeastRoar(body); // from its clean bind pose, before anything animates it
+  const roar = form.own ? null : makeBeastRoar(body); // from its clean bind pose, before anything animates it
   let clips = [];
   try {
+    if (form.own) {
+      // A form of the hero's own (the Oathless's Unbound): her clips, native and borrowed, carried over from
+      // her rig in its bind pose onto the form's
+      const src = SkeletonUtils.clone(heroGltf.scene);
+      src.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); });
+      clips = retargetClips(src, Object.values(heroClips), body, 30) || [];
+      // Hip height: the retarget scales it by the form's bind height over hers, but her posed clone reports
+      // its bind in metres while her clip values are centimetres. Undo that mismatch against her idle's start.
+      const hipOf = r => { let h = null; r.traverse(o => { if (!h && o.isBone && /hips$/i.test(o.name)) h = o; }); return h; };
+      const sh = hipOf(src), fh = hipOf(body);
+      const rawIdle = (heroClips.Idle || Object.values(heroClips)[0])?.tracks.find(t => /hips\.position$/i.test(t.name))?.values[1];
+      const fix = sh && rawIdle ? sh.position.y / rawIdle : 1;
+      for (const clip of clips) for (const t of clip.tracks) {
+        if (!/hips\.position$/i.test(t.name)) continue;
+        const v = t.values;
+        const wrong = fh && Math.abs(v[1] - fh.position.y) > Math.abs(fh.position.y) * 0.5;
+        for (let i = 0; i < v.length; i += 3) { v[i] = fh ? fh.position.x : v[0]; v[i + 2] = fh ? fh.position.z : v[2]; if (wrong) v[i + 1] *= fix; }
+      }
+      throw 'own';
+    }
     const src = await loadModel(cls.animSource);
     const swap = cls.clipSwap || {};
     const role = Object.fromEntries(Object.entries(swap).map(([r, from]) => [from, r]));
@@ -3146,8 +3173,7 @@ const beastForm = await (async () => {
       if (clip.name === 'Run') dampArmSwing(clip, RUN_ARM);
     }
   } catch (e) {
-    console.warn('Blood Moon form: retarget failed', e);
-    return null;
+    if (e !== 'own') { console.warn('Blood Moon form: retarget failed', e); return null; }
   }
   const syncPose = createAnimationFollower(player.mixer, Object.values(heroClips), body, clips);
   if (!syncPose) return null;
@@ -3187,7 +3213,7 @@ const beastForm = await (async () => {
       m.needsUpdate = true;
     }
   });
-  return { root, syncPose, roar, mats, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
+  return { root, syncPose, roar, mats, own: !!form.own, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
 })();
 
 // The transformation roar, authored on the beast's own skeleton (the werewolf's howl clip is made for a
@@ -3272,9 +3298,11 @@ function makeBeastRoar(body) {
 // The change: the werewolf swells in a gathering blood mist (half a second), then bursts into the beast,
 // which grows in with a little overshoot while its cracks flare and settle. Reverting is a quicker puff.
 const BLOOD_MIST = [0xff2020, 0xc01010, 0xff5030, 0x901018]; // glitter is additive: bright reds
+const SYMBIOTE_MIST = [0xff2a44, 0x8a0a20, 0xffc0c8, 0x3a0612]; // the Oathless's parasite: crimson through black
 function updateBeastForm(dt) {
   if (!beastForm || !(dt > 0)) return;
-  const want = buff.frenzy > 0;
+  const want = beastForm.own ? buff.form > 0 : buff.frenzy > 0;
+  const MIST = beastForm.own ? SYMBIOTE_MIST : BLOOD_MIST;
   if (!want && !beastForm.active && beastForm.k === 0) return;
   const p = player.position;
   const at = (y) => new THREE.Vector3(p.x, p.y + y, p.z);
@@ -3286,28 +3314,29 @@ function updateBeastForm(dt) {
     beastForm.mist = (beastForm.mist || 0) - dt;
     if (beastForm.mist <= 0) {
       beastForm.mist = 0.03;
-      emitGlitter(at(0.6 + Math.random() * 1.6), BLOOD_MIST, 6, 2.5);
+      emitGlitter(at(0.6 + Math.random() * 1.6), MIST, 6, 2.5);
     }
   }
   if (before < 0.5 && k >= 0.5) { // the burst into the beast
     spawnSparks(at(1.4), 46);
-    emitGlitter(at(1.2), BLOOD_MIST, 110, 6);
-    groundRing(at(0), 6, 0xff2020, 0.7);
+    emitGlitter(at(1.2), MIST, 110, 6);
+    groundRing(at(0), 6, beastForm.own ? 0xff2a44 : 0xff2020, 0.7);
     groundRing(at(0), 3, 0xff6040, 0.4);
     shakeAmt = Math.max(shakeAmt, 0.7);
-    if (typeof sfx === 'function') sfx(KIT.transform, { vol: 1, jitter: 0, reverb: 0.5 });
+    if (typeof sfx === 'function') sfx(KIT.transform || KIT.ult, { vol: 1, jitter: 0, reverb: 0.5 });
     beastForm.flare = 1;
-    beastForm.roarT = 0;
+    beastForm.roarT = beastForm.own ? -1 : 0;
     beastForm.roarW = 1;
   }
   if (before >= 0.5 && k < 0.5) { // back to the werewolf
-    emitGlitter(at(1.2), BLOOD_MIST, 60, 4);
+    emitGlitter(at(1.2), MIST, 60, 4);
     spawnSparks(at(1.2), 16);
     groundRing(at(0), 3, 0xff2020, 0.45);
   }
   const showBeast = k >= 0.5;
   beastForm.root.visible = showBeast;
   heroModel.visible = !showBeast;
+  if (beastForm.own) swordPivot.visible = !showBeast; // the parasite swallows the blade too: claws and tendrils
   if (showBeast) {
     const g = (k - 0.5) * 2; // 0 at the burst, 1 when settled
     const e = 1 - (1 - g) * (1 - g);
@@ -3610,9 +3639,9 @@ function tryUlt() {
       }
       break;
     }
-    case 'riftborn': { // Riftblade
+    case 'riftborn': { // the Oathless
       buff.form = ULT.active;
-      setAura(FXC[0], 34);
+      setAura(FXC[0], ULT.form ? 4 : 34); // a form model has its own glowing veins; a strong light floods it flat
       groundRing(here, 7, FXC[0], 0.7);
       groundRing(here, 4.5, FXC[1], 0.5);
       beam(here, 1.4, FXC[0], 0.8);
@@ -4240,8 +4269,9 @@ function updatePlayer(dt) {
   }
   if (pullT > 0) {
     pullT = Math.max(0, pullT - dt);
-    const k = 1 - pullT / 0.25;
+    const k = 1 - pullT / (pullDur || 0.25);
     player.teleport([THREE.MathUtils.lerp(pullFrom.x, pullTo.x, k), Math.max(0.2, player.position.y), THREE.MathUtils.lerp(pullFrom.z, pullTo.z, k)]);
+    if (pullT === 0) player.setVelocity([0, Math.min(0, player.velocity.y), 0]); // arrive and stop: no sliding on into him
   }
   hurtFlash = Math.max(0, hurtFlash - dt * 2);
   if (hurtT > 0) {
@@ -4308,8 +4338,21 @@ function updatePlayer(dt) {
     }
     if (a.leapFrom) {
       const p = Math.min(1, a.t / a.leapT);
-      const e = p < 1 ? p * (2 - p) * 0.35 + p * 0.65 : 1; // eases a touch at take-off, hammers down at the end
-      const h = a.leap.height * 4 * p * (1 - p);
+      let e, h;
+      if (a.leap.crouch !== undefined) {
+        // A crouch on the ground, a fast rise to an early apex, a float, then the dive: matched to her clip
+        const c0 = a.leap.crouch, ap = a.leap.apex ?? 0.45;
+        const q = Math.max(0, (p - c0) / (1 - c0));
+        h = q < ap ? a.leap.height * (1 - (1 - q / ap) ** 2) : a.leap.height * (1 - ((q - ap) / (1 - ap)) ** 2.2);
+        e = q * q * (3 - 2 * q) * 0.55 + q * 0.45; // smooth across the ground, no jerk at either end
+        if (q > ap && Math.random() < dt * 60) { // the blade coming down from the air leaves a crimson trail
+          const f = player.forward;
+          emitGlitter(new THREE.Vector3(player.position.x + f.x * 1.2, player.position.y + 1.6 + Math.random(), player.position.z + f.z * 1.2), [FXC[0], FXC[2], 0x200810], 2, 0.5);
+        }
+      } else {
+        e = p < 1 ? p * (2 - p) * 0.35 + p * 0.65 : 1; // eases a touch at take-off, hammers down at the end
+        h = a.leap.height * 4 * p * (1 - p);
+      }
       if (!a.landed) player.teleport([THREE.MathUtils.lerp(a.leapFrom.x, a.leapTo.x, e), a.leapFrom.y + h, THREE.MathUtils.lerp(a.leapFrom.z, a.leapTo.z, e)]);
       if (p > 0.3 && p < 1 && Math.random() < dt * 40) emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [FXC[0], FXC[2]], 1, 0.4);
     }
@@ -4861,7 +4904,7 @@ function tryAbility() {
     to.normalize();
     pullFrom.copy(player.position);
     pullTo.set(boss.pos.x - to.x * 2.2, 0, boss.pos.z - to.z * 2.2);
-    pullT = 0.25;
+    pullDur = pullT = 0.25;
     iframes = Math.max(iframes, 0.3);
     faceAttack(to);
     applyBossDamage(ab.dmg, ab.poise, 'heavy', end, false);
@@ -4876,6 +4919,43 @@ function tryAbility() {
     groundRing(at(pp.x, 0, pp.z), 2.2, FXC[0], 0.4);
     shakeAmt = Math.max(shakeAmt, 0.5);
     sfx(KIT.wave || KIT.heavy, { vol: 0.9, rate: 0.8 });
+  } else if (ab.type === 'tendril') {
+    // A living lash: onto the boss (reels her in), onto the nearest small foe (drags it to her), or out and back
+    const dir = attackDirection().dir;
+    faceAttack(dir);
+    if (resolveClip(ab.clip)) playAction(ab.clip, 1, 0.55);
+    sfx('dodge', { vol: 0.9, rate: 0.6 });
+    const foe = bossAway && horde ? horde.list.filter(m => (m.state === 'walk' || m.state === 'attack')
+      && Math.hypot(m.pos.x - pp.x, m.pos.z - pp.z) < ab.range
+      && ((m.pos.x - pp.x) * dir.x + (m.pos.z - pp.z) * dir.z) / Math.max(0.01, Math.hypot(m.pos.x - pp.x, m.pos.z - pp.z)) > 0.82)
+      .sort((a, b) => Math.hypot(a.pos.x - pp.x, a.pos.z - pp.z) - Math.hypot(b.pos.x - pp.x, b.pos.z - pp.z))[0] : null;
+    const to = boss.alive && !bossAway ? new THREE.Vector3(boss.pos.x - pp.x, 0, boss.pos.z - pp.z) : null;
+    const onBoss = to && bossD < ab.range && (lockedOn || to.clone().normalize().dot(dir) > 0.9);
+    if (foe) {
+      castLash(foe.pos, 0.12, () => {
+        horde.damage(foe, ab.dmg);
+        if (foe.state !== 'dead') { foe.pos.set(pp.x + dir.x * 1.6, 0, pp.z + dir.z * 1.6); foe.state = 'walk'; foe.atk = 1.2; }
+        empowerT = 2;
+        spells.hit('magic', foe.pos.clone().setY(1), camera, { color: FXC[0] });
+      });
+    } else if (onBoss) {
+      to.normalize();
+      const end = new THREE.Vector3(boss.pos.x, boss.pos.y + 1.6, boss.pos.z);
+      castLash(end, 0.12, () => {
+        applyBossDamage(ab.dmg, ab.poise, 'heavy', end, false);
+        spells.hit('magic', end, camera, { color: FXC[0], heavy: true });
+        pullFrom.copy(player.position);
+        pullTo.set(boss.pos.x - to.x * 2.6, 0, boss.pos.z - to.z * 2.6);
+        pullDur = pullT = 0.32;
+        iframes = Math.max(iframes, 0.45);
+        empowerT = 2;
+        showBanner('Bound');
+      }, () => boss.alive ? end.set(boss.pos.x, boss.pos.y + 1.6, boss.pos.z) : end);
+    } else {
+      castLash(pp.clone().addScaledVector(dir, ab.range * 0.8).setY(1.3), 0.14, null);
+      abilityCd = 2; // a miss: the tendril comes back quickly
+      return true;
+    }
   } else if (ab.type === 'howl') {
     howlT = ab.time;
     playAction(resolveClip('Idle_Rail_Call') ? 'Idle_Rail_Call' : 'Idle', 1, 0.6);
@@ -4883,9 +4963,121 @@ function tryAbility() {
     sfx(KIT.ult || 'hurt', { vol: 0.6, rate: 1.2 });
     showBanner('Savage Howl');
   } else return false;
-  abilityCd = ab.cooldown;
+  abilityCd = ab.cooldown * (buff.form > 0 && cls.tendrils ? 0.5 : 1); // Unbound: the parasite lashes twice as often
   return true;
 }
+
+// ---------- The Oathless's parasite: a lash for Tendril, and living tendrils off her back ----------
+let empowerT = 0, pullDur = 0.25, lash = null, backTendrils = null; // backTendrils is built below, once its helpers exist
+const lashMat = new THREE.MeshStandardMaterial({ color: 0x07060a, roughness: 0.22, metalness: 0.35, emissive: 0x9a0c26, emissiveIntensity: 0.15 });
+function boneOf(root, re) { let b = null; root?.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; }
+const lashHandBone = () => {
+  const formOn = beastForm?.root.visible;
+  const root = formOn ? beastForm.root : heroModel;
+  return root && (root.userData.lHand ||= boneOf(root, /(^|[:_|])LeftHand$/i));
+};
+/** A tendril from her off hand to `target` (a Vector3, or `follow()` keeps it on a moving foe), reaching it in `reach` s */
+function castLash(target, reach, onHit, follow = null) {
+  if (lash) { scene.remove(lash.mesh); lash.mesh.geometry.dispose(); }
+  lash = { target: target.clone(), follow, reach, onHit, t: 0, hold: onHit ? 0.32 : 0.05, back: 0.16, hit: false,
+    mesh: new THREE.Mesh(new THREE.BufferGeometry(), lashMat), seed: Math.random() * 6 };
+  lash.mesh.frustumCulled = false;
+  scene.add(lash.mesh);
+}
+const _ls = new THREE.Vector3(), _lm = new THREE.Vector3(), _lt = new THREE.Vector3();
+function updateLash(dt) {
+  if (!lash) return;
+  lash.t += dt;
+  if (lash.follow) lash.target.copy(lash.follow());
+  const { reach, hold, back } = lash;
+  const ext = lash.t < reach ? 1 - (1 - lash.t / reach) ** 2 : lash.t < reach + hold ? 1 : 1 - (lash.t - reach - hold) / back;
+  if (!lash.hit && lash.t >= reach) { lash.hit = true; lash.onHit?.(); }
+  if (ext <= 0) { scene.remove(lash.mesh); lash.mesh.geometry.dispose(); lash = null; return; }
+  const hand = lashHandBone();
+  if (hand) hand.getWorldPosition(_ls); else _ls.set(player.position.x, player.position.y + 1.3, player.position.z);
+  _lt.lerpVectors(_ls, lash.target, ext);
+  // A whip's curve: up and to the side while it flies, straightening as it bites
+  _lm.lerpVectors(_ls, _lt, 0.5);
+  _lm.y += (1 - ext * 0.7) * 1.3 + Math.sin(lash.t * 30 + lash.seed) * 0.15;
+  const curve = new THREE.QuadraticBezierCurve3(_ls.clone(), _lm.clone(), _lt.clone());
+  const geo = new THREE.TubeGeometry(curve, 22, 0.075, 5, false);
+  // Taper toward the tip
+  const pos = geo.attributes.position, ring = 6;
+  for (let i = 0; i <= 22; i++) {
+    const c = curve.getPoint(i / 22), k = 1 - 0.75 * (i / 22);
+    for (let j = 0; j < ring; j++) {
+      const v = i * ring + j;
+      if (v >= pos.count) break;
+      pos.setXYZ(v, c.x + (pos.getX(v) - c.x) * k, c.y + (pos.getY(v) - c.y) * k, c.z + (pos.getZ(v) - c.z) * k);
+    }
+  }
+  lash.mesh.geometry.dispose();
+  lash.mesh.geometry = geo;
+  lashMat.emissiveIntensity = 0.12 + 0.3 * Math.sin(lash.t * 20) ** 2;
+}
+// Living tendrils: a few tapered chains off her upper back that sway, rear up and whip with her swings
+function buildBackTendrils() {
+  const cfg = cls.tendrils;
+  if (!cfg || !heroModel) return null;
+  const SEG = 9, N = cfg.count + 2; // two spare for Unbound
+  const geo = new THREE.CylinderGeometry(0.5, 1, 1, 5, 1).translate(0, 0.5, 0);
+  // Unlit: each segment is scaled unevenly, which bends lit normals; a near-black ooze reads as a silhouette anyway
+  const mat = new THREE.MeshBasicMaterial({ color: cfg.color });
+  const mesh = new THREE.InstancedMesh(geo, mat, N * SEG);
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  scene.add(mesh);
+  const roots = Array.from({ length: N }, (_, i) => ({
+    side: i % 2 ? 1 : -1, lift: 0.25 + (i >> 1) * 0.18, phase: i * 1.7, len: cfg.length * (0.85 + 0.12 * ((i * 37) % 5) / 4),
+  }));
+  return { mesh, mat, roots, SEG, N, base: cfg.count, spine: null, whip: 0 };
+}
+const _glowC = new THREE.Color(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _m4 = new THREE.Matrix4(), _sc = new THREE.Vector3();
+const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3(), _d = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3();
+function updateBackTendrils(dt) {
+  const T = backTendrils;
+  if (!T) return;
+  const formOn = !!beastForm?.root.visible;
+  const root = formOn ? beastForm.root : heroModel;
+  root.userData.spine ||= boneOf(root, /Spine0?2$/i) || boneOf(root, /Spine/i);
+  const sp = root.userData.spine;
+  T.mesh.visible = !!sp && (heroModel.visible || formOn) && player.visual.visible !== false;
+  if (!T.mesh.visible) return;
+  // Rear up and lash forward with a swing, the Tendril or a hit
+  const busy = attack ? 1 : lash ? 1.4 : 0;
+  T.whip = THREE.MathUtils.damp(T.whip, busy, busy > T.whip ? 14 : 4, dt);
+  sp.getWorldPosition(_p0);
+  _fw.set(player.forward.x, 0, player.forward.z).normalize();
+  _rt.set(-_fw.z, 0, _fw.x);
+  const n = formOn ? T.N : T.base, scale = formOn ? 1.35 : 1, t = gameTime;
+  let k = 0;
+  for (let i = 0; i < T.N; i++) {
+    const r = T.roots[i];
+    if (i >= n) { for (let s = 0; s < T.SEG; s++) { _m4.makeScale(0, 0, 0); T.mesh.setMatrixAt(k++, _m4); } continue; }
+    // Root: on the upper back, spread to the sides
+    _p1.copy(_p0).addScaledVector(_fw, -0.12).addScaledVector(_rt, r.side * (0.08 + r.lift * 0.25)).setY(_p0.y + 0.05 + r.lift * 0.3);
+    const segLen = (r.len * scale) / T.SEG;
+    for (let s = 0; s < T.SEG; s++) {
+      const u = s / T.SEG;
+      // Up and back at rest, curling with a travelling wave; forward and up when it whips
+      const wave = Math.sin(t * 2.2 + r.phase - u * 4) * (0.5 + u), whip = T.whip;
+      _d.set(0, 0, 0)
+        .addScaledVector(_up, 0.9 - u * 0.5 + whip * 0.3)
+        .addScaledVector(_fw, -0.6 + u * 0.3 + whip * (0.6 + u * 1.6))
+        .addScaledVector(_rt, r.side * (0.45 + u * 0.4) + wave * 0.35);
+      _d.normalize();
+      _q.setFromUnitVectors(_up, _d);
+      const rad = (0.055 - 0.045 * u) * scale;
+      _sc.set(rad, segLen * 1.05, rad);
+      _m4.compose(_p1, _q, _sc);
+      T.mesh.setMatrixAt(k++, _m4);
+      _p1.addScaledVector(_d, segLen);
+    }
+  }
+  T.mesh.instanceMatrix.needsUpdate = true;
+  T.mat.color.setHex(cls.tendrils.color).lerp(_glowC.setHex(cls.tendrils.glow), Math.min(0.6, T.whip * 0.35 + (formOn ? 0.15 : 0)));
+}
+backTendrils = buildBackTendrils();
 // Iai Counter: the stance answers a blow with a cut (dashing in if he is near)
 function iaiCounter() {
   const ab = cls.ability;
@@ -5001,6 +5193,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (source !== 'ultimate') earnUltimate('damage', dealt * (1 + 0.3 * boon('spark')));
   if (boon('leech') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.04 * boon('leech'));
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
+  if (melee && buff.form > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // Unbound feeds
   if (MUT.has('drought') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.06); // Drought: blows heal a little
   if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
   sfx(KIT.hit, { at, vol: source === 'ultimate' ? 0.45 : kind === 'heavy' ? 1 : 0.75, rate: kind === 'heavy' ? 0.9 : 1, gap: 0.05, reverb: 0.3 });
@@ -5053,7 +5246,7 @@ const bossCtx = {
   pull: (x, z) => {
     pullFrom.copy(player.position);
     pullTo.set(x, 0, z);
-    pullT = 0.25;
+    pullDur = pullT = 0.25;
   },
   breath: (pos, yaw, range, arc, y, color) => {
     for (let i = 0; i < 5; i++) {
@@ -5327,6 +5520,8 @@ function frame(time) {
   presentProjectiles(stepAlpha);
   { const e = camera.matrixWorld.elements; audio.update(camera.position.x, camera.position.z, e[0], e[2]); }
   updateBeastForm(paused ? 0 : dt);
+  if (!paused) { updateLash(dt); empowerT = Math.max(0, empowerT - dt); }
+  updateBackTendrils(paused ? 0 : dt);
   arena.update(frameDt, time / 1000, boss.phase === 2);
   updateHud();
 
@@ -5411,6 +5606,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
+  get beastForm() { return beastForm; }, get backTendrils() { return backTendrils; },
   get horde() { return horde; }, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },

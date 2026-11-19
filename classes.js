@@ -159,44 +159,48 @@ export const CLASSES = {
     },
     riftblade: { // the Oathless (key kept for saves)
       name: 'Oathless',
-      desc: 'A knight who broke every vow but the last. A long cathedral greatsword in both hands: fast, wide two-handed cuts, a leap that brings the blade down like a verdict, and a shockwave that tears along the ground.',
-      trait: 'Verdict: the heavy is a high leap that crashes down in a two-handed overhead chop, hitting all around where she lands; blows pass under her in the air. Severance (E) sends a crimson shockwave along the ground.',
-      story: 'She swore seven oaths to a holy order and watched it burn the people it swore to guard. She broke six of them that night. The seventh she keeps: that every one of them will answer to her blade. The visor cracked when she tore the order\'s sigil from it.',
-      model: 'assets/models/ps2_oathless_rigged.glb',
+      desc: 'A swordswoman half-devoured by a living black parasite. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
+      trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
+      story: 'She broke six of her seven oaths the night her order burned the people it swore to guard. Something old and hungry found her in the ashes and offered to keep the seventh for her. Now it wears half of her, and it is always hungry.',
+      model: 'assets/models/ps2_oathless_symbiote_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
-      // Two-handed greatsword clips made natively on her own rig, trimmed so each strike falls where the game deals damage
+      // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
-        src: 'assets/models/ps2_oathless_moves.glb',
+        src: 'assets/models/ps2_oathless_symbiote_moves.glb',
         map: {
-          // the custom two-handed set (Meshy text-to-motion, both hands on the hilt throughout)
-          TwoHand_Stance: 'Idle', Lean_Forward_Sprint_inplace: 'Run',
-          TwoHand_Rise: ['Oath_Rise', 0, 1.0], TwoHand_Sweep: ['Oath_Sweep', 0, 1.1], TwoHand_Cleave: ['Oath_Cleave', 0.2, 1.6],
-          Attack: ['Oath_Verdict', 0.35, 1.7], Two_Handed_Parry: ['Oath_Guard', 0, 1.33],
+          Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
+          Sym_Rise: ['Oath_Rise', 0.2, 1.5], Sym_Sweep: ['Oath_Sweep', 0, 1.2], Sym_Cleave: ['Oath_Cleave', 0.2, 1.7],
+          Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc, not the clip
-        native: true, // made on her own rig: played as authored, no retarget
+        pinHips: true,              // her clips step far: the physics body owns where she stands
+        native: true,               // made on her own rig: played as authored, no retarget
       },
-      // Her cathedral greatsword (Meshy): long dark blade, silver edges, a glowing crimson channel, crimson grip
-      weapon: 'assets/models/ps2_oathless_greatsword.glb', weaponH: 1.7, grip: 0.26,
-      twoHanded: { at: 0.12 }, // the off hand closes on the grip just above the pommel (two-hand.js)
-      baseRim: [0x8c9cd8, 0.4], // a cold moonlit edge on the black lacquer, so she reads at night
+      // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
+      weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
+      twoHanded: { at: 0.16 }, // the off hand closes on the long grip below the main hand (two-hand.js)
+      baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
+      tendrils: { count: 4, length: 1.4, color: 0x050407, glow: 0x8a0a20 }, // living tendrils off her back (main.js)
       fxColors: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // crimson, silver, pale rose, the dark
-      height: 1.78, hp: 108, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15, // EHP 117, quick for a greatsword
+      height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
-      // Rising cut, wide sweep, then a cleaving finisher whose blade lands late
-      light: { cost: 14, dmg: 31, poise: 12, range: 3.7, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
-        hitFracs: { Oath_Rise: 0.3, Oath_Sweep: 0.32, Oath_Cleave: 0.44 } },
-      // Heavy: the Verdict. Up and over, then down in a two-handed overhead chop that hits all around the landing
-      heavy: { cost: 30, dmg: 86, poise: 50, range: 0, clips: ['Oath_Verdict'],
-        leap: { height: 3.4, dist: 7, maxDist: 11, time: 0.62, recover: 0.5, radius: 3.5 } },
-      ability: { type: 'severance', name: 'Severance', cooldown: 6, dmg: 30, poise: 22, clip: 'Oath_Cleave' }, // E: a crimson shockwave along the ground
-      // Ultimate (F): Oath Unbound. 7 s: the blade burns crimson, swings throw crimson waves, the heavy steps
-      // behind the foe, and she takes a quarter less damage
-      ult: { type: 'riftborn', name: 'Oath Unbound', active: 7, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
-        desc: 'Break the last oath: a crimson burst around you, then 7s with a burning blade. Swings hurl crimson waves; the heavy steps behind the foe; you take 25% less damage.',
+      // Rising cut, wide sweep, then an overhead cleave
+      light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
+        hitFracs: { Oath_Rise: 0.36, Oath_Sweep: 0.31, Oath_Cleave: 0.4 } },
+      // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
+      heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
+        leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4 } },
+      // E: Tendril. A living lash reels her onto the boss (a hit, i-frames on the way in, and her next swing
+      // lands harder), or drags the nearest small foe to her; a miss recoils in 2 s
+      ability: { type: 'tendril', name: 'Tendril', cooldown: 7, range: 17, dmg: 22, poise: 18, empower: 1.5, clip: 'Oath_Grab' },
+      // Ultimate (F): Unbound. She gives in: the parasite swallows her whole (her symbiote form) for 8 s
+      ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
+        form: { model: 'assets/models/ps2_oathless_unbound_rigged.glb', height: 2.15, own: true },
+        desc: 'Let it in: the parasite swallows her whole for 8s. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
+        lifesteal: 0.08,
         attacks: {
-          light: { wave: { speed: 28, size: 1.15, color: 0xff2a44, homing: 0.4, count: 1, look: 'rift', dmg: 16, poise: 5 } },
-          heavy: { leap: null, blinkBehind: true, lunge: 0, dmg: 95, poise: 55, range: 4.2, minDuration: 1.0, clips: ['Oath_Cleave'] },
+          light: { wave: { speed: 28, size: 1.2, color: 0xff2a44, homing: 0.4, count: 2, spread: 0.14, look: 'rift', dmg: 12, poise: 4 } },
+          heavy: { dmg: 110, poise: 60, leap: { height: 5.2, dist: 10, maxDist: 17, time: 0.9, recover: 0.26, radius: 5, crouch: 0.2, apex: 0.4 } },
         } },
       bars: { vigor: 3, might: 5, agility: 4 },
     },
