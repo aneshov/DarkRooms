@@ -5,10 +5,10 @@ import * as THREE from '../vendor/three/build/three.module.js';
 import { CLASSES } from '../classes.js';
 const source = await readFile(new URL('../main.js', import.meta.url), 'utf8');
 function setup(names, extra = {}) {
-  const c = vm.createContext({ THREE, darkT: 0, relightNear: () => false, hitHordeAt: () => null, horde: null, bossAway: false, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, lockedOn: false, hs: 1,
+  const c = vm.createContext({ THREE, darkT: 0, relightNear: () => false, hitHordeAt: () => null, horde: null, bossAway: false, lockFoe: null, foeLive: () => false, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, lockedOn: false, hs: 1,
     camera: new THREE.PerspectiveCamera(), player: { position: new THREE.Vector3() },
-    boss: { alive: true, pos: new THREE.Vector3(3, 0, -12) }, ...extra });
-  for (const name of names) {
+    boss: { alive: true, pos: new THREE.Vector3(3, 0, -12), def: { height: 3 } }, ...extra });
+  for (const name of ['lockTarget', ...names]) {
     const start = source.indexOf(`function ${name}(`), end = source.indexOf('\n}', start) + 2;
     assert.ok(start >= 0); vm.runInContext(source.slice(start, end), c);
   }

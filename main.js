@@ -290,7 +290,7 @@ window.addEventListener('keydown', e => {
 // the arrow / Enter keys they already understand; overlays of plain buttons get a highlighted cursor;
 // the fight hook (padFight, set once the player exists) maps the sticks and buttons onto the same actions.
 const pad = createGamepad();
-let padFight = null;
+let padFight = null, padFlick = false;
 let padLast = 0, padLayer = null, padSel = null;
 const shown = id => { const el = $(id); return !!el && !el.classList.contains('hidden'); };
 const padKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
@@ -1984,6 +1984,44 @@ let flow = 0, flowT = 0; // Samurai: clean hits build Flow (faster swings); a hi
 let castCount = 0;  // Mage: every third bolt splits
 const dodgeDir = new THREE.Vector3();
 let lockedOn = false;
+// Lock-on can hold a horde foe instead of the boss (the Long Night's horde waves): `lockFoe` is that foe
+let lockFoe = null;
+const LOCK_RANGE = 26, RETARGET_RANGE = 12; // lock onto foes this near; after a kill, retarget only this near
+const foeLive = m => m && (m.state === 'walk' || m.state === 'attack' || m.state === 'rise');
+/** What lock-on is holding: { pos, h (its height), foe } or null */
+function lockTarget() {
+  if (!lockedOn) return null;
+  if (lockFoe) return foeLive(lockFoe) ? { pos: lockFoe.pos, h: lockFoe.cfg.height, foe: lockFoe } : null;
+  return boss.alive && !bossAway ? { pos: boss.pos, h: boss.def.height, foe: null } : null;
+}
+/** The horde foe nearest the middle of the view (and near enough), for locking on */
+function pickFoe(max = LOCK_RANGE) {
+  if (!horde || !bossAway) return null;
+  const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+  let best = null, bs = Infinity;
+  for (const m of horde.list) {
+    if (!foeLive(m)) continue;
+    const dx = m.pos.x - player.position.x, dz = m.pos.z - player.position.z, d = Math.hypot(dx, dz);
+    if (d > max) continue;
+    const ang = Math.acos(THREE.MathUtils.clamp((dx * f.x + dz * f.z) / Math.max(d, 1e-3), -1, 1));
+    const score = ang * 6 + d * 0.15; // in front of the camera first, then near
+    if (score < bs) { bs = score; best = m; }
+  }
+  return best;
+}
+/** Switch to the next foe to the right (dir 1) or left (-1) of the current one, around the player */
+function cycleFoe(dir) {
+  if (!lockFoe || !horde) return;
+  const p = player.position, cur = Math.atan2(lockFoe.pos.x - p.x, lockFoe.pos.z - p.z);
+  let best = null, bd = Infinity;
+  for (const m of horde.list) {
+    if (!foeLive(m) || m === lockFoe || Math.hypot(m.pos.x - p.x, m.pos.z - p.z) > LOCK_RANGE) continue;
+    let a = Math.atan2(m.pos.x - p.x, m.pos.z - p.z) - cur;
+    a = ((a * -dir) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); // how far round in the chosen direction
+    if (a < bd) { bd = a; best = m; }
+  }
+  if (best) { lockFoe = best; sfx('dodge', { vol: 0.25, rate: 1.8 }); }
+}
 let hurtT = 0;
 let iframes = 0;
 let healT = 0;
@@ -2019,7 +2057,7 @@ function tryAttack(kind) {
     sfx(KIT.step || 'du_step', { vol: 0.9 });
   }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
-  attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: lockedOn && boss.alive };
+  attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: !!lockTarget() };
   const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
   // The Symbiont: the swing after a Tendril pull lands harder
   if (melee && empowerT > 0) { attack.dmg *= cls.ability?.empower || 1.5; attack.poise *= 1.3; attack.empowered = true; empowerT = 0; }
@@ -2077,16 +2115,19 @@ function tryAttack(kind) {
     attack.stepDir = aim.dir.clone();
     attack.stepSpeed = attack.rolling ? 10 : kind === 'heavy' ? 6.5 : 5;
     attack.stepTime = attack.rolling ? 0.2 : 0.13;
-    if (lockedOn && boss.alive) {
-      const d = Math.hypot(boss.pos.x - player.position.x, boss.pos.z - player.position.z);
-      attack.stepLeft = Math.max(0, d - 1.9);
+    const lt = lockTarget();
+    if (lt) {
+      const d = Math.hypot(lt.pos.x - player.position.x, lt.pos.z - player.position.z);
+      attack.stepLeft = Math.max(0, d - (lt.foe ? 1.3 : 1.9));
     }
   }
   // Rift Leap (Riftblade heavy): a high arcing jump that crashes down in an overhead slam
   if (cfg.leap) {
     const L = cfg.leap, from = player.position.clone();
     let dist = L.dist;
+    const lf = lockTarget()?.foe;
     if (aim.onBoss && boss.alive) dist = THREE.MathUtils.clamp(Math.hypot(boss.pos.x - from.x, boss.pos.z - from.z) - 1.7, 2, L.maxDist);
+    else if (lf) dist = THREE.MathUtils.clamp(Math.hypot(lf.pos.x - from.x, lf.pos.z - from.z) - 1.2, 2, L.maxDist); // onto the locked foe
     const to = from.clone().addScaledVector(aim.dir, dist);
     const r = Math.hypot(to.x, to.z);
     if (r > 29) to.multiplyScalar(29 / r);
@@ -2298,12 +2339,13 @@ function attackDirection() {
   camera.getWorldDirection(f);
   f.y = 0;
   f.normalize();
-  if (lockedOn && boss.alive) {
-    const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, 0, boss.pos.z - player.position.z);
+  const lt = lockTarget();
+  if (lt) {
+    const toBoss = new THREE.Vector3(lt.pos.x - player.position.x, 0, lt.pos.z - player.position.z);
     const d = toBoss.length();
     if (d > 0.01) {
       toBoss.multiplyScalar(1 / d);
-      return { dir: toBoss, onBoss: true };
+      return { dir: toBoss, onBoss: !lt.foe };
     }
   }
   return { dir: f, onBoss: false };
@@ -2317,8 +2359,10 @@ function faceAttack(dir) {
 function aimDirection() {
   const f = new THREE.Vector3();
   camera.getWorldDirection(f);
-  if (lockedOn && boss.alive) {
-    const toBoss = new THREE.Vector3(boss.pos.x - player.position.x, boss.pos.y + 2.6 - (player.position.y + 1.3 * hs), boss.pos.z - player.position.z);
+  const lt = lockTarget();
+  if (lt) {
+    const ty = lt.foe ? lt.pos.y + lt.h * 0.6 : boss.pos.y + 2.6;
+    const toBoss = new THREE.Vector3(lt.pos.x - player.position.x, ty - (player.position.y + 1.3 * hs), lt.pos.z - player.position.z);
     if (toBoss.lengthSq() > 1e-6) return toBoss.normalize();
   }
   return f;
@@ -2442,7 +2486,8 @@ function bloomBurst(pos, fx) {
 const _projTarget = new THREE.Vector3();
 const _projWant = new THREE.Vector3();
 function updateProjectiles(dt) {
-  const target = _projTarget.set(boss.pos.x, boss.pos.y + 2.6, boss.pos.z);
+  const lt = lockTarget();
+  const target = lt?.foe ? _projTarget.set(lt.pos.x, lt.pos.y + lt.h * 0.6, lt.pos.z) : _projTarget.set(boss.pos.x, boss.pos.y + 2.6, boss.pos.z);
   for (const pr of projectiles) {
     pr.prev.copy(pr.pos);
     pr.life -= dt;
@@ -2457,7 +2502,7 @@ function updateProjectiles(dt) {
       pr.trail ||= spells.trail(spells.lookOf(pr.fx), pr.fx.color) || { n: 0 };
       if (pr.trail.n) emitGlitter(pr.pos, pr.trail.colors, pr.trail.n, pr.trail.spd);
     }
-    if (lockedOn && boss.alive && pr.homing) {
+    if (lt && pr.homing) {
       const want = _projWant.copy(target).sub(pr.pos).normalize().multiplyScalar(pr.speed);
       pr.vel.lerp(want, Math.min(1, pr.homing * dt));
     }
@@ -2624,22 +2669,38 @@ lockMarker.visible = false;
 scene.add(lockMarker);
 
 function updateLockOn(dt) {
-  if (lockedOn && (!boss.alive || ended || boss.pos.distanceTo(player.position) > 40)) lockedOn = false;
+  // A locked foe of the horde fell: retarget the nearest one close by, or let go
+  if (lockedOn && lockFoe && !foeLive(lockFoe)) {
+    const p = player.position;
+    let next = null, nd = RETARGET_RANGE;
+    for (const m of horde?.list || []) {
+      if (!foeLive(m)) continue;
+      const d = Math.hypot(m.pos.x - p.x, m.pos.z - p.z);
+      if (d < nd) { nd = d; next = m; }
+    }
+    lockFoe = next;
+    if (!next) lockedOn = false;
+  }
+  if (lockedOn && !lockFoe && (!boss.alive || bossAway || ended || boss.pos.distanceTo(player.position) > 40)) lockedOn = false;
+  if (lockedOn && lockFoe && (ended || !bossAway || lockFoe.pos.distanceTo(player.position) > LOCK_RANGE + 8)) { lockedOn = false; lockFoe = null; }
+  if (!lockedOn) lockFoe = null;
   lockMarker.visible = lockedOn;
   if (!lockedOn) return;
-  lockMarker.position.set(boss.pos.x, boss.pos.y + 3.2, boss.pos.z);
-  lockMarker.scale.setScalar(1 + Math.sin(gameTime * 6) * 0.15);
+  const lt = lockTarget();
+  if (!lt) return;
+  lockMarker.position.set(lt.pos.x, lt.pos.y + (lt.foe ? lt.h + 0.5 : 3.2), lt.pos.z);
+  lockMarker.scale.setScalar((lt.foe ? 0.8 : 1) * (1 + Math.sin(gameTime * 6) * 0.15));
   if (!player.active) return;
-  // Steer the camera so the boss stays centered
+  // Steer the camera so the target stays centered
   const f = new THREE.Vector3();
   camera.getWorldDirection(f);
-  const tx = boss.pos.x - camera.position.x;
-  const tz = boss.pos.z - camera.position.z;
+  const tx = lt.pos.x - camera.position.x;
+  const tz = lt.pos.z - camera.position.z;
   const fl = Math.hypot(f.x, f.z) || 1;
   const fx = f.x / fl;
   const fz = f.z / fl;
   const yawErr = Math.atan2(fx * tz - fz * tx, fx * tx + fz * tz);
-  const ty = boss.pos.y + 2 - camera.position.y;
+  const ty = (lt.foe ? lt.pos.y + lt.h * 0.5 : boss.pos.y + 2) - camera.position.y;
   const wantPitch = THREE.MathUtils.clamp(Math.atan2(ty, Math.hypot(tx, tz)) - 0.12, -0.35, 0.15);
   const pitchErr = wantPitch - Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
   const k = 1 - Math.exp(-10 * dt);
@@ -2653,8 +2714,13 @@ const cameraTarget = new THREE.Vector3();
 const cameraBack = new THREE.Vector3();
 const cameraEye = new THREE.Vector3();
 const cameraRay = { exclude: [player.body, warden.body, boss.body] };
+let wheelCycleAt = 0;
 renderer.domElement.addEventListener('wheel', e => {
   if (!player.active) return;
+  if (lockedOn && lockFoe) { // locked onto the horde: the wheel switches targets instead of zooming
+    if (performance.now() - wheelCycleAt > 140 && Math.abs(e.deltaY) > 1) { wheelCycleAt = performance.now(); cycleFoe(e.deltaY > 0 ? 1 : -1); }
+    return;
+  }
   const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? renderer.domElement.clientHeight || 720 : 1);
   combatCameraDistance = THREE.MathUtils.clamp(combatCameraDistance * Math.exp(THREE.MathUtils.clamp(pixels * 0.001, -1, 1)), 2, 14);
 }, { passive: true });
@@ -3934,8 +4000,9 @@ function updateSiphon(dt) {
   // From her hands to what the camera is pointed at: the third-person camera looks down on her, so its own
   // direction would drive the beam into the ground. Locked on, it holds on his torso.
   _so.set(player.position.x, player.position.y + 1.25 * hs, player.position.z);
-  if (lockedOn && boss.alive && !bossAway) {
-    _sp.set(boss.pos.x, boss.pos.y + boss.def.height * 0.55, boss.pos.z);
+  const slt = lockTarget();
+  if (slt) {
+    _sp.set(slt.pos.x, slt.pos.y + slt.h * 0.55, slt.pos.z);
   } else {
     const cd = new THREE.Vector3(); camera.getWorldDirection(cd);
     let tHit = 30;
@@ -4260,7 +4327,9 @@ function fightPress(code, repeat = false) {
   if (introT > 0.8 && !e.repeat && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) introT = 0.8; // skip the intro
   if (e.code === 'KeyE' && !e.repeat) tryAbility();
   if (e.code === 'KeyQ' && !e.repeat && running && !ended) {
-    lockedOn = !lockedOn && boss.alive && !bossAway;
+    if (lockedOn) { lockedOn = false; lockFoe = null; }
+    else if (bossAway) { lockFoe = pickFoe(); lockedOn = !!lockFoe; }
+    else lockedOn = boss.alive;
   }
 }
 window.addEventListener('keyup', e => {
@@ -4285,6 +4354,10 @@ padFight = dt => {
   padMove.set(pad.lx, pad.ly);
   player.setAxis(pad.lx, pad.ly);
   if (introT > 0.8 && (Math.hypot(pad.lx, pad.ly) > 0.5 || pad.pressed(PAD.A) || pad.pressed(PAD.B))) introT = 0.8;
+  if (lockedOn && lockFoe) { // locked onto the horde: flick the right stick to switch targets
+    if (Math.abs(pad.rx) > 0.75 && !padFlick) { padFlick = true; cycleFoe(pad.rx > 0 ? 1 : -1); }
+    if (Math.abs(pad.rx) < 0.3) padFlick = false;
+  }
   if (!lockedOn && (pad.rx || pad.ry)) {
     // Squared response: fine aim near the centre, a fast turn at full tilt
     const k = settings.sens * PAD_LOOK * dt, inv = settings.invertY ? -1 : 1;
@@ -5158,7 +5231,8 @@ function tryAbility() {
     faceAttack(dir);
     if (resolveClip(ab.clip)) playAction(ab.clip, 1, 0.55);
     sfx('dodge', { vol: 0.9, rate: 0.6 });
-    const foe = bossAway && horde ? horde.list.filter(m => (m.state === 'walk' || m.state === 'attack')
+    const locked = lockTarget()?.foe;
+    const foe = locked && Math.hypot(locked.pos.x - pp.x, locked.pos.z - pp.z) < ab.range ? locked : bossAway && horde ? horde.list.filter(m => (m.state === 'walk' || m.state === 'attack')
       && Math.hypot(m.pos.x - pp.x, m.pos.z - pp.z) < ab.range
       && ((m.pos.x - pp.x) * dir.x + (m.pos.z - pp.z) * dir.z) / Math.max(0.01, Math.hypot(m.pos.x - pp.x, m.pos.z - pp.z)) > 0.82)
       .sort((a, b) => Math.hypot(a.pos.x - pp.x, a.pos.z - pp.z) - Math.hypot(b.pos.x - pp.x, b.pos.z - pp.z))[0] : null;
@@ -5778,7 +5852,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
