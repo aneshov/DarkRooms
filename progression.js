@@ -29,7 +29,9 @@ export const DEPTHS = [
   { n: 6, name: 'The Dark Room', desc: 'All of it, and worse: +35% health, +30% damage, faster, enraged at 85%.', hpMul: 1.35, dmgMul: 1.3, tempo: 1.15, rest: 0.6, phaseAt: 0.85, flasks: -1 },
 ];
 export const MAX_DEPTH = DEPTHS.length - 1;
-export const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+// Roman numerals for depths, Gauntlet stages and the like (0..30; the seven-foe Gauntlet needs VII)
+const toRoman = n => { let out = ''; for (const [v, r] of [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) while (n >= v) { out += r; n -= v; } return out; };
+export const ROMAN = ['0', ...Array.from({ length: 30 }, (_, i) => toRoman(i + 1))];
 
 // ---------- Mastery ----------
 export const RANKS = [
