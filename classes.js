@@ -143,6 +143,7 @@ export const CLASSES = {
           Thrust_Slash: ['Shade_Stab', 0.35, 1.25], Elbow_Strike: ['Shade_Cut', 0.8, 1.75], Over_Shoulder_Throw: ['Shade_Throw', 2.85, 4.1],
         },
         flatYaw: ['Shade_Throw'], // the throw spins her right round: keep her facing the target
+        unwindYaw: ['Shade_Stab', 'Shade_Cut'],
         // Her own clip, made on the Ghoul's rig: the Blood Siphon channel (braced, straining, shuddering)
         also: [{ src: 'assets/models/ps2_ghoul_moves.glb', map: { Ghoul_Channel: 'Ghoul_Channel' }, native: true }],
         pinHips: ['Ghoul_Channel'], // she braces back a little: the body stays where she planted it
@@ -180,6 +181,7 @@ export const CLASSES = {
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc, not the clip
+        unwindYaw: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave', 'Oath_Verdict'], // her swings pivot her round: start and end facing forward
         pinHips: true,              // her clips step far: the physics body owns where she stands
         // made on the parasite-knight's earlier rig (same Meshy skeleton): retargeted onto this one
       },

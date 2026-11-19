@@ -1694,6 +1694,28 @@ if (cls.animSource && heroGltf) {
               v[k] = q.x; v[k + 1] = q.y; v[k + 2] = q.z; v[k + 3] = q.w;
             }
           }
+          // unwindYaw: swings that pivot the whole body keep their twist mid-swing but start and end facing forward
+          // (a linear ramp removes the drift between first and last frame), so the next move does not snap round
+          if (cls.extraAnims.unwindYaw?.includes(c.name)) for (const t of c.tracks) {
+            if (!/hips\.quaternion$/i.test(t.name)) continue;
+            const v = t.values, n = v.length / 4, q = new THREE.Quaternion(), tw = new THREE.Quaternion();
+            const yaw = [];
+            for (let k = 0; k < n; k++) { // the twist about Y per frame, unwrapped
+              let a = 2 * Math.atan2(v[k * 4 + 1], v[k * 4 + 3]);
+              if (k) while (a - yaw[k - 1] > Math.PI) a -= Math.PI * 2;
+              if (k) while (a - yaw[k - 1] < -Math.PI) a += Math.PI * 2;
+              yaw.push(a);
+            }
+            const T0 = t.times[0], T1 = t.times[n - 1] || 1;
+            for (let k = 0; k < n; k++) {
+              const u = (t.times[k] - T0) / Math.max(1e-6, T1 - T0);
+              const remove = yaw[0] + (yaw[n - 1] - yaw[0]) * u;
+              q.set(v[k * 4], v[k * 4 + 1], v[k * 4 + 2], v[k * 4 + 3]);
+              tw.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -remove);
+              q.premultiply(tw);
+              v[k * 4] = q.x; v[k * 4 + 1] = q.y; v[k * 4 + 2] = q.z; v[k * 4 + 3] = q.w;
+            }
+          }
           // pinHips: clips that step far forward keep the hips over the feet (the physics body moves her)
           const pin = cls.extraAnims.pinHips;
           if (pin === true || pin?.includes?.(c.name)) for (const t of c.tracks) {
