@@ -248,7 +248,7 @@ export function createSpells(scene) {
   const camDir = new THREE.Vector3();
 
   // style: 'blade' | 'claw' | 'fist' | 'magic'; color for magic; heavy = bigger
-  function hit(style, pos, camera, { color = 0xffffff, heavy = false } = {}) {
+  function hit(style, pos, camera, { color = 0xffffff, heavy = false, roll: rollAt } = {}) {
     camera.getWorldDirection(camDir);
     const big = heavy ? 1.5 : 1;
     // A bright flash at the point of contact
@@ -262,7 +262,7 @@ export function createSpells(scene) {
     if (style === 'blade' || style === 'claw') {
       // The cut itself: a crescent (or three rakes for claws) across the view
       const n = style === 'claw' ? 3 : 1;
-      const roll = (Math.random() - 0.5) * 1.6;
+      const roll = Number.isFinite(rollAt) ? rollAt + (Math.random() - 0.5) * 0.2 : (Math.random() - 0.5) * 1.6; // the swing's own angle if given
       for (let i = 0; i < n; i++) {
         const m = fx(style, () => new THREE.Mesh(style === 'claw' ? GEO.rake : GEO.slash, add(0xffffff)));
         m.material.color.setHex(color !== 0xffffff ? color : style === 'claw' ? 0xff5a4a : 0xfff0c8);

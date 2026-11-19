@@ -179,7 +179,7 @@ export const CLASSES = {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
         map: {
           Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
-          Sym_Rise: ['Oath_Rise', 0, 1.4], Sym_Sweep: ['Oath_Sweep', 0, 1.3], Sym_Cleave: ['Oath_Cleave', 0, 1.6],
+          Sym_Combo: [['Oath_Rise', 0, 0.6], ['Oath_Sweep', 0.55, 1.6], ['Oath_Cleave', 1.3, 3.2]], // one chained combo; each cut starts where the last one is cancelled, so the links blend without a jump
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
         flatHips: ['Oath_Verdict', 'Oath_Cleave'], // the leap's height comes from the game's arc; the chop stays on the ground
@@ -197,7 +197,9 @@ export const CLASSES = {
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
       // Rising cut, wide sweep, then an overhead cleave
       light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
-        hitFracs: { Oath_Rise: 0.41, Oath_Sweep: 0.36, Oath_Cleave: 0.36 } },
+        hitFracs: { Oath_Rise: 0.72, Oath_Sweep: 0.36, Oath_Cleave: 0.6 },
+        clipSpeed: { Oath_Cleave: 1.35 } },
+      slashRoll: { Oath_Rise: 0.85, Oath_Sweep: 0.12, Oath_Cleave: 1.45 }, // trails follow each cut: rising diagonal, flat sweep, near-vertical chop // the chop's lift runs on from the sweep's follow-through: faster, so the finisher keeps the pace
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
         leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4, strikeFrac: 0.71 } },
@@ -211,7 +213,7 @@ export const CLASSES = {
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict', 'Oath_Cleave'], map: {
             Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
-            Sym_Rise: ['Oath_Rise', 0, 1.4], Sym_Sweep: ['Oath_Sweep', 0, 1.3], Sym_Cleave: ['Oath_Cleave', 0, 1.6],
+            Sym_Combo: [['Oath_Rise', 0, 0.6], ['Oath_Sweep', 0.55, 1.6], ['Oath_Cleave', 1.3, 3.2]], // one chained combo; each cut starts where the last one is cancelled, so the links blend without a jump
             Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4] } } },
         desc: 'Let it in: the parasite swallows her whole for 8s and her greatsword grows into a monstrous living blade. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
         lifesteal: 0.08,

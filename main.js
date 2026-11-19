@@ -174,6 +174,13 @@ const settingsOpen = () => !$('settings').classList.contains('hidden') || progre
 
 // Keep a swing's twist but make it start and end facing forward (a ramp removes the drift between its first and
 // last frame), and keep only `keep` of the twist that is left: a whole-body pivot no longer turns her round
+// Hold a clip's hips over its first frame's spot on the ground (the physics body owns where she stands)
+function pinHipsXZ(c) {
+  for (const t of c.tracks) {
+    if (!/hips\.position$/i.test(t.name)) continue;
+    for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
+  }
+}
 function unwindYawClip(c, keep = 1) {
   for (const t of c.tracks) {
     if (!/hips\.quaternion$/i.test(t.name)) continue;
@@ -494,7 +501,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v5';
+const MODEL_CACHE = 'dark-rooms-models-v6';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1728,10 +1735,20 @@ if (cls.animSource && heroGltf) {
         const own = src.native
           ? ex.animations.filter(c => map[c.name]).map(c => c.clone())
           : retargetClips(ex.scene, ex.animations.filter(c => map[c.name]), heroGltf.scene, 30) || [];
-        for (let i = 0; i < own.length; i++) {
-          const spec = [].concat(map[own[i].name]);
-          let c = own[i];
-          if (spec.length === 3) c = THREE.AnimationUtils.subclip(c, spec[0], Math.round(spec[1] * 30), Math.round(spec[2] * 30), 30);
+        // A map entry can also be a list of trims: one long clip (a whole combo) cut into several roles
+        const jobs = [];
+        for (const src0 of own) {
+          const v = map[src0.name];
+          // A combo cut into several roles: pin its hips once, before it is cut, so every cut stands where the
+          // last one left her (pinning each cut to its own first frame would jump her a stride at every link)
+          const pin0 = cls.extraAnims.pinHips;
+          if (Array.isArray(v) && Array.isArray(v[0]) && (pin0 === true || pin0?.includes?.(src0.name))) pinHipsXZ(src0);
+          for (const sp of (Array.isArray(v) && Array.isArray(v[0]) ? v : [v])) jobs.push([src0, sp]);
+        }
+        for (const [src0, sp] of jobs) {
+          const spec = [].concat(sp);
+          let c = jobs.length > own.length ? src0.clone() : src0;
+          if (spec.length === 3) c = THREE.AnimationUtils.subclip(src0, spec[0], Math.round(spec[1] * 30), Math.round(spec[2] * 30), 30);
           c.name = spec[0];
           // flatHips: drop the clip's own rise (the game moves the body, e.g. the Rift Leap's arc)
           if (cls.extraAnims.flatHips?.includes(c.name)) for (const t of c.tracks) {
@@ -2123,7 +2140,7 @@ function tryAttack(kind) {
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
-  const spd = (cls.atkSpeed || 1) * PLAYER_TEMPO * (MUT.has('haste') ? 1.15 : 1) * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1) * (boss.timeAt?.(player.position.x, player.position.z) < 1 ? 0.7 : 1);
+  const spd = (cls.atkSpeed || 1) * (cfg.clipSpeed?.[clip] || 1) * PLAYER_TEMPO * (MUT.has('haste') ? 1.15 : 1) * (cls.flow ? 1 + cls.flow.per * flow : 1) * (howlT > 0 ? 1.25 : 1) * (boss.timeAt?.(player.position.x, player.position.z) < 1 ? 0.7 : 1);
   attack.dur /= spd;
   attack.hitAt /= spd;
   if (cfg.minDuration && attack.dur < cfg.minDuration) {
@@ -2203,9 +2220,13 @@ function tryAttack(kind) {
     releaseAttackClip();
     // From a stance or a stride the first swing is a long way off: blend into it a little longer than a chained swing
     const fromRest = /^(idle|walk|run|Idle|Run|Walk)$/.test(player.animation || '');
+    attack.clipName = clip;
     const action = playAction(clip, 1, attack.dur, fromRest ? 0.13 : 0.08);
     // A leap's downward cut lands with her: time the clip so its strike falls just before touchdown
     if (action && cfg.leap?.strikeFrac && attack.leapT) action.timeScale = (cfg.leap.strikeFrac * clipDur[clip]) / (attack.leapT * 0.92);
+    // Native clips with no strike table: play them at the swing's tempo, so the blade passes when the hit lands
+    // (the hit is timed on the shortened, sped-up swing; at speed 1 the cut would trail it by a third)
+    else if (action && cls.extraAnims?.native && !STRIKE[clip] && cfg.hitFracs?.[clip] && attack.hitAt > 0) action.timeScale = (cfg.hitFracs[clip] * clipDur[clip]) / attack.hitAt;
     // Retime the swing so the blade connects when the hit registers
     if (action && borrowedClips && STRIKE[clip] && Number.isFinite(attack.hitAt)) {
       action.timeScale = 0;
@@ -3330,9 +3351,13 @@ const beastForm = await (async () => {
       // The form's own clips, made on its rig: played as authored (no retarget), under the hero's role names
       const src = await loadModel(form.clips.src);
       const map = form.clips.map;
+      const jobs = [];
       for (const c0 of src?.animations || []) {
-        const spec = map[c0.name];
-        if (!spec) continue;
+        const v = map[c0.name]; if (!v) continue;
+        if (Array.isArray(v) && Array.isArray(v[0])) pinHipsXZ(c0); // a combo: pinned whole, before it is cut (as hers)
+        for (const sp of (Array.isArray(v) && Array.isArray(v[0]) ? v : [v])) jobs.push([c0, sp]);
+      }
+      for (const [c0, spec] of jobs) {
         const [name, from, to] = [].concat(spec);
         const c = from !== undefined ? THREE.AnimationUtils.subclip(c0, name, Math.round(from * 30), Math.round(to * 30), 30) : c0.clone();
         c.name = name;
@@ -4800,7 +4825,7 @@ function updatePlayer(dt) {
     if (swordInHand) {
       if (a.t > wind && a.t < a.hitAt + 0.1) {
         trailMat.opacity = 0.35;
-        trail.rotation.z = a.kind === 'light' ? a.side * 0.6 : 0;
+        trail.rotation.z = cls.slashRoll?.[a.clipName] ?? (a.kind === 'light' ? a.side * 0.6 : 0);
       }
     } else if (a.t < wind) {
       const p = a.t / wind;
@@ -4811,7 +4836,7 @@ function updatePlayer(dt) {
       swordPivot.rotation.x = THREE.MathUtils.lerp(a.kind === 'heavy' ? -2.2 : -1.1, 2.0, p);
       swordPivot.rotation.z = a.kind === 'light' ? a.side * 0.7 * (1 - 2 * p) : 0;
       trailMat.opacity = 0.5;
-      trail.rotation.z = a.kind === 'light' ? a.side * 0.6 : 0;
+      trail.rotation.z = cls.slashRoll?.[a.clipName] ?? (a.kind === 'light' ? a.side * 0.6 : 0);
     } else {
       const p = Math.min(1, (a.t - a.hitAt - 0.1) / (a.dur - a.hitAt - 0.1));
       swordPivot.rotation.x = THREE.MathUtils.lerp(2.0, REST_X, p);
@@ -5177,7 +5202,8 @@ function animateProcedural(dt) {
   if (!grounded) rotX = v.y > 0 ? -0.1 : 0.15;
 
   const a = attack;
-  if (a && !a.projectile) {
+  // Clips authored for this very rig carry their own twist and lunge: layering the generic lean on top fights them
+  if (a && !a.projectile && !cls.extraAnims?.native) {
     const wind = a.hitAt * 0.7;
     const heavy = a.kind === 'heavy';
     const side = a.kind === 'light' ? a.side : 1;
@@ -5703,7 +5729,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   // A short contact pause for both fighters. Ranged volleys and thralls must not repeatedly stop time.
   if (melee && source === 'direct') hitstop = Math.max(hitstop, kind === 'heavy' ? 0.05 : 0.033);
   // What landed: a slash and sparks for blades, rakes for claws, a dust shockwave for fists (spells.js)
-  if (melee) spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { heavy: kind === 'heavy', color: cls.hitColor });
+  if (melee) spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { heavy: kind === 'heavy', color: cls.hitColor, roll: cls.slashRoll?.[attack?.clipName] });
   shakeAmt = Math.max(shakeAmt, kind === 'heavy' ? 0.45 : 0.2);
   spawnSparks(at, kind === 'heavy' ? 18 : 9);
   if (boss.lastCritical) showBanner('Critical Hit');
