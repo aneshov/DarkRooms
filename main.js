@@ -3108,7 +3108,7 @@ const KIT = {
   necromancer: { light: 'necro_light', heavy: 'necro_heavy', hit: 'necro_impact', ult: 'necro_ult', strike: 'necro_impact' },
   golem: { light: 'golem_light', heavy: 'golem_roll', hit: 'golem_hit', ult: 'golem_ult', strike: 'golem_ult' },
   fairy: { light: 'fairy_light', heavy: 'fairy_heavy', hit: 'fairy_impact', ult: 'fairy_ult', strike: 'fairy_impact' },
-  shade: { light: 'shade_light', heavy: 'shade_heavy', hit: 'shade_hit', ult: 'shade_veil', strike: 'shade_hit' },
+  shade: { light: 'ghoul_light', heavy: 'shade_heavy', hit: 'ghoul_hit', ult: 'ghoul_ult', strike: 'ghoul_hit' }, // the Ghoul
   riftblade: { light: 'rift_swing', heavy: 'rift_lunge', hit: 'rift_hit', ult: 'rift_ult', strike: 'rift_hit', wave: 'rift_wave', step: 'rift_step' },
   shinobi: { light: 'shin_throw', heavy: 'shin_fan', hit: 'shin_hit', ult: 'shin_ult', strike: 'shin_dash', deflect: 'shin_deflect', dash: 'shin_dash' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
@@ -3678,8 +3678,8 @@ function tryUlt() {
     case 'veil': { // Shade
       buff.veil = ULT.active;
       veilAnchor.set(p.x, p.y, p.z);
-      groundRing(here, 4, 0xd8cfc4, 0.7);
-      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [0x3a0a14, 0xd8cfc4, 0x0a0a14], 40, 2.5);
+      groundRing(here, 4, FXC[0], 0.7);
+      emitGlitter(new THREE.Vector3(p.x, p.y + 1, p.z), [FXC[3], FXC[1], FXC[0], FXC[2]], 40, 2.5);
       break;
     }
     case 'frenzy': { // Werewolf
@@ -3876,7 +3876,7 @@ function updateUlt(dt) {
   // Mark: teal motes over the marked foe until it is spent or fades
   if (markT > 0) {
     markT = Math.max(0, markT - dt);
-    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [0xd8cfc4, 0xff4a5e], 1, 0.8);
+    if (Math.random() < dt * 20) emitGlitter(new THREE.Vector3(boss.pos.x, boss.pos.y + boss.def.height * 0.85, boss.pos.z), [FXC[0], FXC[2]], 1, 0.8);
   }
   // Shadowstep: the Shade's dodge is a step through the dark; the body is gone while it lasts
   if (cls.dodge.shadow && heroModel) {
@@ -3885,7 +3885,7 @@ function updateUlt(dt) {
       heroModel.visible = !hide;
       swordPivot.visible = !hide;
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [0x05050a, 0x3a0a14, 0xd8cfc4], hide ? 26 : 18, 2.2);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.9, pp.z), [FXC[3], FXC[1], FXC[0]], hide ? 26 : 18, 2.2);
     }
   }
   // Veil: the Shade fades to a wisp and trails dark smoke
@@ -3906,7 +3906,7 @@ function updateUlt(dt) {
     }
     if (buff.veil > 0 && Math.random() < dt * 14) {
       const pp = player.position;
-      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [0x0a0a14, 0x5a1020, 0xd8cfc4], 2, 0.6);
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 0.8, pp.z), [FXC[3], FXC[0], FXC[1]], 2, 0.6);
     }
   }
   if (auraLight) {
@@ -4901,13 +4901,13 @@ function tryAbility() {
   } else if (ab.type === 'strings') {
     if (!boss.alive || bossD > ab.range) { showBanner('Too Far'); return false; }
     const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
-    emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [0xd8cfc4, 0xc81a3a, 0xffffff], 20, 2);
-    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 2.5 + Math.sin(k / 10 * Math.PI), THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [0xd8cfc4], 1, 0.2);
+    emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [FXC[3], FXC[1], FXC[0]], 24, 2);
+    for (let k = 0; k < 10; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, boss.pos.x, k / 10), 2.5 + Math.sin(k / 10 * Math.PI), THREE.MathUtils.lerp(pp.z, boss.pos.z, k / 10)), [FXC[0], FXC[1]], 1, 0.2);
     player.teleport([boss.pos.x + bx * 2.4, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.4]);
     faceAttack(new THREE.Vector3(-bx, 0, -bz));
     iframes = Math.max(iframes, 0.3);
     markBoss(ab.mark);
-    emitGlitter(at(player.position.x, player.position.y + 1.2, player.position.z), [0xd8cfc4, 0xc81a3a], 20, 2);
+    emitGlitter(at(player.position.x, player.position.y + 1.2, player.position.z), [FXC[3], FXC[1], FXC[0]], 24, 2);
     sfx('dodge', { vol: 0.8, rate: 1.5 });
   } else if (ab.type === 'undertow') {
     const dir = attackDirection().dir;
@@ -5063,7 +5063,7 @@ function tryDeflect() {
 let markT = 0;
 function markBoss(t) {
   if (markT <= 0) {
-    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, 0xc81a3a, 0.5);
+    groundRing(new THREE.Vector3(boss.pos.x, 0, boss.pos.z), 2.2, FXC[2], 0.5);
     sfx('crit', { at: boss.pos, vol: 0.4, rate: 1.4 });
   }
   markT = t;
@@ -5148,6 +5148,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (boon('leech') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.04 * boon('leech'));
   if (melee && cls.lifesteal) hp = Math.min(MAX_HP, hp + dealt * cls.lifesteal);
   if (melee && buff.form > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // Unbound feeds
+  if (melee && buff.veil > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // the Ghoul feeds from the mist
   if (MUT.has('drought') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.06); // Drought: blows heal a little
   if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
   sfx(KIT.hit, { at, vol: source === 'ultimate' ? 0.45 : kind === 'heavy' ? 1 : 0.75, rate: kind === 'heavy' ? 0.9 : 1, gap: 0.05, reverb: 0.3 });
