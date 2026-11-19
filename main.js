@@ -2204,6 +2204,8 @@ function tryAttack(kind) {
     // From a stance or a stride the first swing is a long way off: blend into it a little longer than a chained swing
     const fromRest = /^(idle|walk|run|Idle|Run|Walk)$/.test(player.animation || '');
     const action = playAction(clip, 1, attack.dur, fromRest ? 0.13 : 0.08);
+    // A leap's downward cut lands with her: time the clip so its strike falls just before touchdown
+    if (action && cfg.leap?.strikeFrac && attack.leapT) action.timeScale = (cfg.leap.strikeFrac * clipDur[clip]) / (attack.leapT * 0.92);
     // Retime the swing so the blade connects when the hit registers
     if (action && borrowedClips && STRIKE[clip] && Number.isFinite(attack.hitAt)) {
       action.timeScale = 0;

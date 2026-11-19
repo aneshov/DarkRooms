@@ -200,7 +200,7 @@ export const CLASSES = {
         hitFracs: { Oath_Rise: 0.41, Oath_Sweep: 0.36, Oath_Cleave: 0.36 } },
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
-        leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4 } },
+        leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4, strikeFrac: 0.71 } },
       // E: Tendril. A living lash reels her onto the boss (a hit, i-frames on the way in, and her next swing
       // lands harder), or drags the nearest small foe to her; a miss recoils in 2 s
       ability: { type: 'tendril', name: 'Tendril', cooldown: 7, range: 17, dmg: 22, poise: 18, empower: 1.5, clip: 'Oath_Grab' },
@@ -217,7 +217,7 @@ export const CLASSES = {
         lifesteal: 0.08,
         attacks: {
           light: { wave: { speed: 28, size: 1.2, color: 0xff2a44, homing: 0.4, count: 2, spread: 0.14, look: 'rift', dmg: 12, poise: 4 } },
-          heavy: { dmg: 110, poise: 60, leap: { height: 5.2, dist: 10, maxDist: 17, time: 0.9, recover: 0.26, radius: 5, crouch: 0.2, apex: 0.4 } },
+          heavy: { dmg: 110, poise: 60, leap: { height: 5.2, dist: 10, maxDist: 17, time: 0.9, recover: 0.26, radius: 5, crouch: 0.2, apex: 0.4, strikeFrac: 0.71 } },
         } },
       bars: { vigor: 3, might: 5, agility: 4 },
     },
