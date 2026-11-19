@@ -281,7 +281,7 @@ export const CLASSES = {
       // it plays the werewolf's clips on the same playheads, plus its own transformation roar (main.js)
       ult: { type: 'frenzy', name: 'Blood Moon Frenzy', active: 6, desc: 'A howl summons the blood moon and he becomes the beast: 6s of +30% damage, 25% total lifesteal and half stamina costs.', clip: 'Idle_Rail_Call',
         form: { model: 'assets/models/ps2_blood_moon_werewolf_rigged.glb', height: 2.9 } },
-      ability: { type: 'howl', name: 'Savage Howl', cooldown: 14, time: 4 }, // E: 4 s of +25% speed and attack speed
+      ability: { type: 'howl', name: 'Savage Howl', cooldown: 9, radius: 6, dmg: 20, poise: 55 }, // E: a staggering roar
       bars: { vigor: 3, might: 3, agility: 4 },
     },
   };
@@ -297,52 +297,52 @@ export const KITS = {
   knight: {
     E: [{ desc: 'Raise your shield for a moment: a blow it blocks readies an Oathbound Riposte.' }, { type: 'dash', name: 'Oathsworn Charge', desc: 'Charge 9 m behind your shield, slamming into whatever is in the way.', cooldown: 7, dist: 9, dmg: 40, poise: 30, color: 0xd8e4ff }],
     C: [{ type: 'zone', name: 'Consecrate', desc: 'Hallow the ground at your feet for 5s: it burns any foe standing in it.', cooldown: 14, radius: 4.2, time: 5, dps: 22, color: 0xffd890 },
-      { type: 'surge', name: 'Rally', desc: 'For 6s take 30% less damage and deal 15% more.', cooldown: 18, time: 6, dr: 0.3, dmgMul: 1.15, color: 0xffe0a0 }],
+      { type: 'volley', name: 'Shield Throw', desc: 'Hurl your shield spinning at the foe: it hits hard and knocks the poise out of what it strikes.', cooldown: 10, dmg: 34, poise: 40, projectile: { speed: 28, size: 0.8, color: 0xffe0a0, homing: 0.7, count: 1, spread: 0, look: 'shuriken' } }],
   },
   samurai: {
     E: [{ desc: 'Take the Iai stance: struck in it, you dash in and cut him down.' }, { type: 'dash', name: 'Wind Step', desc: 'Dash 8 m in a single cut through anything in your path.', cooldown: 6, dist: 8, dmg: 32, poise: 16, color: 0xffb0c8 }],
     C: [{ type: 'nova', name: 'Petal Storm', desc: 'A whirl of blade-sharp petals cuts everything within 4.5 m.', cooldown: 10, radius: 4.5, dmg: 36, poise: 18, color: 0xffa8c8 },
-      { type: 'surge', name: 'Mushin', desc: 'Empty mind: for 5s strike 25% harder and move 15% faster.', cooldown: 18, time: 5, dmgMul: 1.25, speedMul: 1.15, color: 0xffd0e0 }],
+      { type: 'volley', name: 'Crescent Moon', desc: 'A flying cut: a crescent of steel races out along the ground, slicing whatever it passes.', cooldown: 9, dmg: 40, poise: 22, projectile: { speed: 34, size: 1.4, color: 0xff8aa8, homing: 0.3, count: 1, spread: 0, look: 'rift' } }],
   },
   mage: {
     E: [{ desc: 'Blink 7 m the way you move, out of harm’s reach.' }, { type: 'nova', name: 'Frost Ring', desc: 'A ring of frost bursts out 5 m around you.', cooldown: 9, radius: 5, dmg: 28, poise: 22, color: 0x9ad8ff }],
     C: [{ type: 'volley', name: 'Arcane Barrage', desc: 'Loose six homing arcane bolts.', cooldown: 11, dmg: 11, poise: 3, projectile: { speed: 30, size: 0.42, color: 0xb070ff, homing: 0.9, count: 6, spread: 0.35, look: 'arcane' } },
-      { type: 'ward', name: 'Mana Ward', desc: 'A ward that soaks up to 45 damage for 6s.', cooldown: 16, amount: 45, time: 6, color: 0xa070ff }],
+      { type: 'rune', name: 'Gravity Rune', desc: 'Mark a spot (your target, or 10 m ahead): a beat later it collapses in a violet implosion. Lead him onto it.', cooldown: 12, range: 16, delay: 0.9, radius: 3.6, dmg: 60, poise: 42, color: 0xa070ff }],
   },
   necromancer: {
-    E: [{ desc: 'Detonate every thrall you have raised in a burst of grave-fire.' }, { type: 'ward', name: 'Bone Cage', desc: 'Ribs of bone close around you, soaking up to 50 damage for 6s.', cooldown: 15, amount: 50, time: 6, color: 0xd8d0b0 }],
-    C: [{ type: 'hex', name: 'Curse of Frailty', desc: 'For 6s the foe takes 25% more damage from everything.', cooldown: 16, time: 6, mul: 1.25, range: 20, color: 0x7aff9a },
+    E: [{ desc: 'Detonate every thrall you have raised in a burst of grave-fire.' }, { type: 'swap', name: 'Soul Swap', desc: 'Trade places with the thrall nearest the foe, bursting in grave-fire where you arrive.', cooldown: 8, radius: 3.2, dmg: 30, poise: 18, color: 0x5fffd0 }],
+    C: [{ type: 'rune', name: 'Grave Spikes', desc: 'Bones tear up out of the ground under your target (or 10 m ahead) after a beat.', cooldown: 10, range: 18, delay: 0.7, radius: 3, dmg: 50, poise: 30, color: 0x7aff9a },
       { type: 'summon', name: 'Grave Call', desc: 'Two more thralls claw up to fight beside you.', cooldown: 18, count: 2 }],
   },
   golem: {
-    E: [{ desc: 'Stomp: the ground shakes around you, knocking the poise out of him.' }, { type: 'surge', name: 'Stone Skin', desc: 'For 5s your skin turns to granite: take 45% less damage.', cooldown: 16, time: 5, dr: 0.45, color: 0xc8b890 }],
+    E: [{ desc: 'Stomp: the ground shakes around you, knocking the poise out of him.' }, { type: 'parry', name: 'Stone Guard', desc: 'Brace for a moment: a blow that lands on you is shrugged off and answered with a shockwave.', cooldown: 8, time: 0.9, riposte: 'nova', radius: 5, dmg: 54, poise: 50, color: 0xd8b070 }],
     C: [{ type: 'volley', name: 'Boulder Toss', desc: 'Heave a boulder that crushes what it hits.', cooldown: 9, dmg: 48, poise: 34, projectile: { speed: 24, size: 1.3, color: 0xb0a080, homing: 0.4, count: 1, spread: 0, look: 'star' } },
       { type: 'zone', name: 'Fault Line', desc: 'Crack the ground: a 4 m patch of churning rock grinds foes for 5s.', cooldown: 15, radius: 4, time: 5, dps: 26, color: 0xc89a60 }],
   },
   fairy: {
     E: [{ desc: 'A moonwell blooms at your feet: stand in it to heal.' }, { type: 'dash', name: 'Pixie Dash', desc: 'Flit 8 m in a trail of sparkling dust, untouchable as you go.', cooldown: 6, dist: 8, dmg: 14, poise: 4, color: 0xfff0a8 }],
     C: [{ type: 'volley', name: 'Starshower', desc: 'Five falling stars that seek the foe.', cooldown: 11, dmg: 12, poise: 4, projectile: { speed: 26, size: 0.5, color: 0xfff3a0, homing: 1.1, count: 5, spread: 0.5, dust: [0xfff3a0, 0xffffff] } },
-      { type: 'hex', name: 'Glimmer Hex', desc: 'Dust the foe with glimmer: for 6s he takes 30% more damage.', cooldown: 16, time: 6, mul: 1.3, range: 22, color: 0xfff3a0 }],
+      { type: 'trap', name: 'Fae Ring', desc: 'Grow a ring of toadstools at your feet: when he steps into it he falls asleep for 2s (sleepers take more damage).', cooldown: 16, radius: 2.6, sleep: 2, dmg: 10, poise: 0, arm: 0.6, life: 15, color: 0xffa8f0 }],
   },
   shade: { // the Ghoul
-    E: [{ desc: 'Burst into blood and drop on him from behind; he is marked.' }, { type: 'surge', name: 'Blood Frenzy', desc: 'For 6s move 15% faster, strike 20% harder and drink 15% of every blow.', cooldown: 16, time: 6, dmgMul: 1.2, speedMul: 1.15, lifesteal: 0.15, color: 0xd0102a }],
-    C: [{ type: 'hex', name: 'Hemorrhage', desc: 'Open his veins: for 6s the foe takes 25% more damage.', cooldown: 14, time: 6, mul: 1.25, range: 18, color: 0xd0102a },
+    E: [{ desc: 'Burst into blood and drop on him from behind; he is marked.' }, { type: 'parry', name: 'Crimson Riposte', desc: 'Brace: struck in it, you burst into blood, reform behind him and rake his back. He is marked.', cooldown: 8, time: 0.8, riposte: 'behind', reach: 12, dmg: 52, poise: 22, mark: 5, color: 0xd0102a }],
+    C: [{ type: 'rune', name: 'Hemorrhage', desc: 'Blood spikes erupt under your target (or 10 m ahead) after a beat, and mark him.', cooldown: 11, range: 18, delay: 0.6, radius: 2.8, dmg: 42, poise: 20, mark: 5, color: 0xd0102a },
       { type: 'zone', name: 'Blood Pool', desc: 'Spill a pool of blood that eats at foes for 5s, and drink from it.', cooldown: 15, radius: 3.8, time: 5, dps: 22, drain: 0.4, color: 0xa0081c }],
   },
   riftblade: { // the Symbiote
     E: [{ desc: 'A living lash reels you onto the boss (or drags a small foe to you); your next swing lands harder.' }, { type: 'severance', name: 'Severance', desc: 'Drive the blade down: a crimson shockwave tears along the ground.', cooldown: 6, dmg: 30, poise: 22, clip: 'Oath_Cleave' }],
-    C: [{ type: 'ward', name: 'Carapace', desc: 'The parasite hardens over you, soaking up to 50 damage for 6s.', cooldown: 16, amount: 50, time: 6, color: 0x70707e },
+    C: [{ type: 'trap', name: 'Parasite Snare', desc: 'Seed a nest of tendrils at your feet: when he steps on it they burst up and hold him fast for a moment.', cooldown: 14, radius: 2.6, root: 1.3, dmg: 36, poise: 30, arm: 0.5, life: 15, color: 0x50505c },
       { type: 'nova', name: 'Spike Burst', desc: 'Black spikes burst from your body, impaling everything within 4.5 m.', cooldown: 11, radius: 4.5, dmg: 42, poise: 26, color: 0xa8a8bc }],
   },
   shinobi: {
     E: [{ desc: 'Deflect: projectiles fly back at their sender and melee is turned aside.' }, { type: 'nova', name: 'Smoke Bomb', desc: 'Vanish in a burst of smoke: a blast around you and a moment untouchable.', cooldown: 8, radius: 3.8, dmg: 16, poise: 10, iframes: 0.6, color: 0x9affd0 }],
     C: [{ type: 'volley', name: 'Kunai Fan', desc: 'Fling a fan of seven kunai.', cooldown: 9, dmg: 9, poise: 3, projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.4, count: 7, spread: 0.5, look: 'shuriken' } },
-      { type: 'hex', name: "Assassin's Mark", desc: 'Mark the foe: for 6s he takes 30% more damage.', cooldown: 16, time: 6, mul: 1.3, range: 22, color: 0x5affb0 }],
+      { type: 'parry', name: 'Substitution', desc: 'For a moment, a blow that would land hits a log instead: you vanish in smoke and reappear behind him with a cut.', cooldown: 9, time: 0.8, riposte: 'behind', log: true, reach: 14, dmg: 42, poise: 18, color: 0x9affd0 }],
   },
   werewolf: {
-    E: [{ desc: 'A howl: 4s of 25% more speed and attack speed.' }, { type: 'dash', name: 'Pounce', desc: 'Leap 10 m onto the foe, raking what you land on.', cooldown: 7, dist: 10, dmg: 44, poise: 26, color: 0xff6040 }],
+    E: [{ desc: 'A savage howl: a shockwave that staggers everything within 6 m and throws small foes back.' }, { type: 'dash', name: 'Pounce', desc: 'Leap 10 m onto the foe, raking what you land on.', cooldown: 7, dist: 10, dmg: 44, poise: 26, color: 0xff6040 }],
     C: [{ type: 'nova', name: 'Rend', desc: 'A whirling frenzy of claws rips everything within 3.6 m.', cooldown: 9, radius: 3.6, dmg: 46, poise: 20, color: 0xff3020 },
-      { type: 'surge', name: 'Blood Hunger', desc: 'For 6s drink 20% of every blow and strike 10% harder.', cooldown: 16, time: 6, lifesteal: 0.2, dmgMul: 1.1, color: 0xff3030 }],
+      { type: 'dash', name: 'Throat Tear', desc: 'Lunge 7 m onto the foe and bite: you drink half of the damage it deals.', cooldown: 10, dist: 7, dmg: 48, poise: 20, drain: 0.5, color: 0xff3030 }],
   },
 };
 for (const [k, kit] of Object.entries(KITS)) if (CLASSES[k]) CLASSES[k].kit = kit;
@@ -394,7 +394,7 @@ const INSIGHT = {
     light: 'Clawing swipes that lunge forward a little.',
     heavy: 'A savage pounce that leaps onto the foe.',
     dodge: 'A roll. He can double-jump.',
-    tips: ['Bloodlust: claw hits heal you for 10% of the damage dealt, so stay on him.', 'Savage Howl (E) speeds up movement and attacks for a while.'] },
+    tips: ['Bloodlust: claw hits heal you for 10% of the damage dealt, so stay on him.', 'Savage Howl (E) staggers him: howl when he is about to swing, then punish.'] },
   fairy: { role: 'Ranged · support',
     light: 'Three sparks of pixie dust that strongly home in.',
     heavy: 'A fae-seed that bursts into a bloom, damaging the foe and healing you.',

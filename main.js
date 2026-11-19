@@ -204,39 +204,30 @@ function unwindYawClip(c, keep = 1) {
   }
 }
 let progressView = null;
-// The fighter's skill tree: E and C, two choices each, the second of each unlocked by mastery rank
-function kitTree(c, k) {
-  if (!c.kit) return '';
-  const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-  const own = { name: c.deflect ? 'Deflect' : c.ability?.name || 'Ability', desc: c.kit.E[0]?.desc || '' };
-  const rows = [['E', 'LB', [own, c.kit.E[1]]], ['C', 'LT', c.kit.C]];
-  return `<div class="pv-head">Kit</div><div class="pv-kit">` + rows.map(([slot, pad, opts]) => {
-    const chosen = Prog.kitChoice(profile, k, slot);
-    return `<div class="kit-row"><span class="kit-key"><span class="kb">${slot}</span><span class="gp">${pad}</span></span>` + opts.map((o, i) => {
-      if (!o) return '';
-      const open = Prog.kitUnlocked(profile, k, slot, i), on = chosen === i;
-      return `<button class="pv-row kit-node${open ? '' : ' locked'}${on ? ' on' : ''}" data-kit="${slot}:${i}"><b>${esc(o.name)}</b><small>${open ? esc(o.desc || '') : `Mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slot][i]]}`}</small></button>`;
-    }).join('<span class="kit-or">or</span>') + '</div>';
-  }).join('') + '</div>';
-}
 const progressOpen = () => !$('progress').classList.contains('hidden');
 // ---------- Fighter guide (the Abilities overlay: select screens and pause) ----------
 // What the fighter does: moves, the kit as chosen (with its alternatives), the ultimate, the trait and tips
 let insightOf = () => null; // the fighter browsed or chosen
+let insightEdit = true;      // the kit can be changed (select screens); in a fight it is fixed
 const insightOpen = () => !$('insight').classList.contains('hidden');
-function renderInsight() {
+function renderInsight(keepScroll = false) {
   const c = insightOf(); if (!c) return;
   const k = keyOfClass(c), g = c.insight || {};
   const esc = t => String(t ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const key = (kb, gp) => `<span class="kb">${kb}</span><span class="gp">${gp}</span>`;
   const row = (keys, name, desc, extra = '') => `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(name)}</b><p>${esc(desc)}</p>${extra}</div></div>`;
   const cd = a => a?.cooldown ? ` <span class="ins-cd">· ${a.cooldown}s cooldown</span>` : '';
+  // Each slot: both choices as cards; the equipped one is lit, a locked one names the rank that opens it
   const slot = (s, keys) => {
     if (!c.kit) return s === 'E' && c.ownAbility ? row(keys, c.ownAbility.name, c.ownAbility.desc || '') : '';
     const opts = s === 'E' ? [{ ...c.ownAbility, ...c.kit.E[0], name: c.ownAbility?.name || 'Ability' }, c.kit.E[1]] : c.kit.C;
-    const pick = Prog.kitChoice(profile, k, s), a = opts[pick] || opts[0], alt = opts.find((o, i) => o && i !== pick);
-    const altLine = alt ? `<div class="ins-alt">Alternative: ${esc(alt.name)}${Prog.kitUnlocked(profile, k, s, opts.indexOf(alt)) ? '' : ` (unlocks at mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[s][opts.indexOf(alt)]]})`}. Swap it in the fighter's Progress panel.</div>` : '';
-    return `<div class="ins-row"><span class="ins-key">${keys}</span><div><b>${esc(a.name)}</b>${cd(a)}<p>${esc(a.desc || '')}</p>${altLine}</div></div>`;
+    const pick = Prog.kitChoice(profile, k, s);
+    return `<div class="ins-row"><span class="ins-key">${keys}</span><div class="ins-kit">` + opts.map((o, i) => {
+      if (!o) return '';
+      const open = Prog.kitUnlocked(profile, k, s, i), on = pick === i;
+      const state = on ? 'Equipped' : !open ? `Unlocks at mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[s][i]]}` : insightEdit ? 'Click to equip' : '';
+      return `<button class="ins-pick${on ? ' on' : ''}${open ? '' : ' locked'}${insightEdit ? '' : ' fixed'}" data-kit="${s}:${i}"><b>${esc(o.name)}</b>${cd(o)}<p>${esc(o.desc || '')}</p>${state ? `<small>${state}</small>` : ''}</button>`;
+    }).join('') + '</div></div>';
   };
   const trait = String(c.trait || '');
   $('ins-title').textContent = c.name;
@@ -245,7 +236,7 @@ function renderInsight() {
     + row(key('Left click', 'RB'), 'Light attack', g.light || '')
     + row(key('Right click', 'RT'), 'Heavy attack', g.heavy || '')
     + row(key('Shift', 'B'), 'Dodge', (g.dodge || '') + ' Hold it after a roll to sprint.')
-    + `<div class="ins-head">Abilities</div>`
+    + `<div class="ins-head">Abilities${c.kit ? `<span class="ins-note">${insightEdit ? 'pick one for each key' : 'change them before a fight'}</span>` : ''}</div>`
     + slot('E', key('E', 'LB')) + slot('C', key('C', 'LT'))
     + (c.ult ? `<div class="ins-row"><span class="ins-key">${key('F', 'Y')}</span><div><b>${esc(c.ult.name)}</b> <span class="ins-cd">· ultimate, when the bar is full</span><p>${esc(c.ult.desc || '')}</p></div></div>` : '')
     + (trait ? `<div class="ins-head">Trait</div><p>${esc(trait)}</p>` : '')
@@ -255,7 +246,17 @@ function renderInsight() {
     + `<li>${key('Q', 'R3')} lock on · ${key('Mouse wheel', 'R-stick flick')} switch target · ${key('R', 'X')} drink a flask</li>`
     + `<li>Stamina pays for every swing and roll. A melee press late in a roll becomes a rolling slash.</li>`
     + `<li>${key('Esc', 'Start')} pause</li></ul>`;
-  $('ins-body').scrollTop = 0;
+  if (!keepScroll) $('ins-body').scrollTop = 0;
+  $('ins-body').querySelectorAll('[data-kit]').forEach(b => {
+    b.onclick = () => {
+      if (!insightEdit) { toast('Abilities are set for this fight: change them on the select screen.'); return; }
+      const [slotKey, i] = b.dataset.kit.split(':');
+      if (!Prog.setKit(profile, k, slotKey, +i)) { toast(`Reach mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slotKey][+i]]} with the ${c.name} to unlock it.`); return; }
+      saveNow();
+      sfx('dodge', { vol: 0.4, rate: 1.4 });
+      renderInsight(true);
+    };
+  });
 }
 function openInsight() { renderInsight(); $('insight').classList.remove('hidden'); }
 $('insight-open').onclick = openInsight;
@@ -1370,7 +1371,6 @@ const cls = await new Promise(resolve => {
       html: `<div class="pv-line">Rank ${Prog.ROMAN[r]} · ${Prog.RANKS[r].title}<span class="pv-dim">${nextRank ? `${nextRank.xp - f.xp} XP to ${nextRank.title}` : 'Max rank'}</span></div>`
         + `<div class="pv-bar"><i style="width:${Math.round(Prog.rankProgress(f.xp) * 100)}%"></i></div>`
         + `<div class="pv-line pv-dim">${f.wins} wins · ${f.losses} deaths · ${wins.length ? `felled ${wins.join(', ')}` : 'no foe felled yet'}</div>`
-        + kitTree(c, k)
         + `<div class="pv-head">Vestments</div><div class="pv-grid">`
         + Prog.VESTMENTS.map(v => {
           const own = Prog.vestmentUnlocked(profile, k, v.id);
@@ -1380,14 +1380,6 @@ const cls = await new Promise(resolve => {
         }).join('') + '</div><div class="pv-hint">Shortcut: ▲ ▼ or W / S on this screen</div>',
       bind: body => {
         body.querySelectorAll('[data-vest]').forEach(b => { b.onclick = () => equip(b.dataset.vest); });
-        body.querySelectorAll('[data-kit]').forEach(b => {
-          b.onclick = () => {
-            const [slot, i] = b.dataset.kit.split(':');
-            if (!Prog.setKit(profile, k, slot, +i)) { toast(`Reach mastery rank ${Prog.ROMAN[Prog.KIT_UNLOCK[slot][+i]]} with the ${c.name} to unlock it.`); return; }
-            saveNow();
-            renderProgress();
-          };
-        });
       },
     };
   };
@@ -1658,6 +1650,7 @@ await new Promise(resolve => {
     $('progress').classList.add('hidden');
     $('insight-open').classList.add('hidden');
     $('insight').classList.add('hidden');
+    insightEdit = false; // the kit is resolved as the fight loads
     saveNow(); // remembers the depth chosen
     window.removeEventListener('keydown', onKey);
     resolve();
@@ -2875,6 +2868,7 @@ function hurtPlayer(rawDmg, from) {
   }
   // Samurai's Iai Counter: struck in the stance, he turns the blow aside and cuts back at once
   if (iaiT > 0) { iaiCounter(); return false; }
+  if (kitParry.t > 0 && kitParry.ab) { kitRiposte(); return false; } // a kit's counter stance (Stone Guard, Substitution...)
   if (deflectT > 0) {
     // Deflected: a blow from afar (a projectile, a wave) flies back into him; up close it is turned aside
     const far = Math.hypot(from.x - boss.pos.x, from.z - boss.pos.z) > 3;
@@ -4411,7 +4405,7 @@ function resetUlt() {
 // Abilities with cooldowns (Deflect, the boulder charge): a small bar each under the ultimate
 const ABILITIES = [
   cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
-  cls.ability && { key: 'E', padKey: 'LB', name: cls.ability.name, left: () => abilityCd, max: cls.ability.cooldown, live: () => guardT > 0 || iaiT > 0 || howlT > 0 },
+  cls.ability && { key: 'E', padKey: 'LB', name: cls.ability.name, left: () => abilityCd, max: cls.ability.cooldown, live: () => guardT > 0 || iaiT > 0 || howlT > 0 || kitLive('E') },
   cls.abilityC && { key: 'C', padKey: 'LT', name: cls.abilityC.name, left: () => abilityCdC, max: cls.abilityC.cooldown, live: () => kitLive('C') },
   cls.flow && { key: '', padKey: '', name: 'Flow', left: () => cls.flow.max - flow, max: cls.flow.max, live: () => flow >= cls.flow.max },
   cls.counter && { key: '', padKey: '', name: 'Riposte', left: () => counterT > 0 ? 0 : 1, max: 1, live: () => counterT > 0 },
@@ -5309,10 +5303,13 @@ function setWeaponGlow(color, k) {
 let abilityCd = 0, guardT = 0, iaiT = 0, howlT = 0, wells = [];
 // The kit's second slot (C) and the state its generic abilities leave behind
 let abilityCdC = 0, kitBuff = { t: 0 }, kitWard = { hp: 0, t: 0 }, kitHex = { t: 0, mul: 1 }, kitZones = [];
+// Active kit pieces: a counter stance (parry), delayed eruptions (runes), traps that spring on the foe, props (a log)
+let kitParry = { t: 0, ab: null }, kitRunes = [], kitTraps = [], kitProps = [];
 function kitLive(slot) {
   const ab = slot === 'C' ? cls.abilityC : cls.ability;
   if (!ab) return false;
-  return (ab.type === 'surge' && kitBuff.t > 0) || (ab.type === 'ward' && kitWard.t > 0) || (ab.type === 'hex' && kitHex.t > 0) || (ab.type === 'zone' && kitZones.length > 0);
+  return (ab.type === 'surge' && kitBuff.t > 0) || (ab.type === 'ward' && kitWard.t > 0) || (ab.type === 'hex' && kitHex.t > 0) || (ab.type === 'zone' && kitZones.length > 0)
+    || (ab.type === 'parry' && kitParry.t > 0 && kitParry.ab === ab) || (ab.type === 'trap' && kitTraps.length > 0) || (ab.type === 'rune' && kitRunes.length > 0);
 }
 /** C: the same ability code as E, on its own cooldown (and never Deflect) */
 function tryAbilityC() {
@@ -5340,6 +5337,80 @@ function kitShield(dmg) {
 }
 function resetKit() {
   kitBuff = { t: 0 }; kitWard = { hp: 0, t: 0 }; kitHex = { t: 0, mul: 1 }; kitZones = [];
+  kitParry = { t: 0, ab: null }; kitRunes = []; kitTraps = [];
+  for (const p of kitProps) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
+  kitProps = [];
+}
+// Where an aimed ground ability lands: on the lock target, else where the camera's crosshair meets the ground
+// (no aim assist), at most `range` from the fighter
+function kitAimPoint(range) {
+  const lt = lockTarget(), pp = player.position;
+  if (lt && Math.hypot(lt.pos.x - pp.x, lt.pos.z - pp.z) < range) return new THREE.Vector3(lt.pos.x, 0, lt.pos.z);
+  const o = camera.getWorldPosition(new THREE.Vector3()), d = camera.getWorldDirection(new THREE.Vector3());
+  const flat = new THREE.Vector3(d.x, 0, d.z).normalize();
+  let to = d.y < -0.02 ? o.clone().addScaledVector(d, -o.y / d.y).setY(0) : pp.clone().addScaledVector(flat, range).setY(0);
+  // never behind her, never beyond reach
+  const off = new THREE.Vector3(to.x - pp.x, 0, to.z - pp.z), along = off.dot(flat);
+  if (along < 2) to = pp.clone().addScaledVector(flat, 2).setY(0);
+  else if (off.length() > range) to = pp.clone().add(off.setLength(range)).setY(0);
+  const r = Math.hypot(to.x, to.z);
+  if (r > 28) to.multiplyScalar(28 / r);
+  return to;
+}
+// A ground blast from a rune or a trap: the boss, thralls of his, horde foes, plus the ability's extra (mark, sleep, root)
+function kitBlast(ab, at) {
+  const c = ab.color;
+  groundRing(new THREE.Vector3(at.x, 0, at.z), ab.radius, c, 0.6);
+  groundRing(new THREE.Vector3(at.x, 0, at.z), ab.radius * 0.5, 0xffffff, 0.35);
+  for (let k = 0; k < 3; k++) emitGlitter(new THREE.Vector3(at.x, 0.4 + k * 0.9, at.z), [c, 0xffffff, c], 16, ab.radius * 0.5);
+  spells.hit('magic', new THREE.Vector3(at.x, 0.8, at.z), camera, { color: c, heavy: true });
+  shakeAmt = Math.max(shakeAmt, 0.55);
+  sfx(KIT.heavy || KIT.hit, { at, vol: 0.9, rate: 0.75 });
+  boss.hitMinionAt?.(at, ab.radius, ab.dmg); hitHordeAt(new THREE.Vector3(at.x, 0.5, at.z), ab.radius, ab.dmg);
+  if (!boss.alive || bossAway || Math.hypot(boss.pos.x - at.x, boss.pos.z - at.z) > ab.radius + 1.2) return false;
+  if (ab.dmg) applyBossDamage(ab.dmg, ab.poise || 0, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.2, boss.pos.z), false);
+  if (ab.mark) markBoss(ab.mark);
+  if (ab.root) { bossFreezeT = Math.max(bossFreezeT, ab.root); showBanner('Held'); }
+  if (ab.sleep) {
+    bossFreezeT = Math.max(bossFreezeT, ab.sleep); sleepT = Math.max(sleepT, ab.sleep);
+    if (!sleepOrb) { sleepOrb = fxMesh('orb', 0x9fb8ff, 0.25); scene.add(sleepOrb); }
+    showBanner('Asleep');
+  }
+  return true;
+}
+// A counter stance answered: the blow is turned aside, then the ability's riposte
+function kitRiposte() {
+  const ab = kitParry.ab, pp = player.position;
+  kitParry = { t: 0, ab: null };
+  iframes = Math.max(iframes, 0.5);
+  hitstop = Math.max(hitstop, 0.1);
+  sfx('crit', { vol: 1 });
+  showBanner(ab.name);
+  // A counter that lands comes back sooner
+  if (ab === cls.abilityC) abilityCdC = Math.min(abilityCdC, ab.cooldown * 0.5); else abilityCd = Math.min(abilityCd, ab.cooldown * 0.5);
+  const here = new THREE.Vector3(pp.x, pp.y + 1, pp.z);
+  if (ab.riposte === 'behind') {
+    emitGlitter(here, [ab.color, 0xffffff, FXC[3] ?? ab.color], 30, 1.8);
+    if (ab.log) { // Substitution: a log takes the blow where he stood
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 1.4, 7), new THREE.MeshStandardMaterial({ color: 0x6a4a2a, roughness: 0.9 }));
+      mesh.position.set(pp.x, pp.y + 0.7, pp.z); mesh.rotation.z = 0.3;
+      scene.add(mesh); kitProps.push({ mesh, t: 0, life: 1.4 });
+    }
+    if (!boss.alive || bossAway || Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) > ab.reach) return;
+    const bx = -Math.sin(boss.yaw), bz = -Math.cos(boss.yaw);
+    player.teleport([boss.pos.x + bx * 2.2, Math.max(0.2, boss.pos.y + 0.2), boss.pos.z + bz * 2.2]);
+    faceAttack(new THREE.Vector3(-bx, 0, -bz));
+    if (resolveClip(cls.light.clips[0])) playAction(cls.light.clips[0], 1.2, 0.4);
+    const at = new THREE.Vector3(boss.pos.x, boss.pos.y + 1.3, boss.pos.z);
+    emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [ab.color, 0xffffff], 24, 1.6);
+    spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { color: ab.color, heavy: true });
+    applyBossDamage(ab.dmg, ab.poise, 'heavy', at, true);
+    if (ab.mark) markBoss(ab.mark);
+  } else { // a shockwave
+    kitBlast({ ...ab, radius: ab.radius }, new THREE.Vector3(pp.x, 0, pp.z));
+    shakeAmt = Math.max(shakeAmt, 0.9);
+    if (resolveClip('Punch_Cross')) playAction('Punch_Cross', 1, 0.5);
+  }
 }
 function updateKit(dt) {
   const pp = player.position;
@@ -5370,6 +5441,36 @@ function updateKit(dt) {
     if (hitHordeAt(at, z.r, dmg) && z.drain) hp = Math.min(MAX_HP, hp + dmg * z.drain);
   }
   kitZones = kitZones.filter(z => z.t < z.life);
+  // The counter stance: a ring of light while it is up
+  if (kitParry.t > 0) {
+    kitParry.t -= dt;
+    if (Math.random() < dt * 30) { const a = Math.random() * Math.PI * 2; emitGlitter(new THREE.Vector3(pp.x + Math.cos(a) * 0.9, pp.y + 0.2 + Math.random() * 1.6, pp.z + Math.sin(a) * 0.9), [kitParry.ab.color, 0xffffff], 1, 0.15); }
+    if (kitParry.t <= 0) kitParry.ab = null;
+  }
+  // Runes: a pulsing warning, then the eruption
+  for (const r of kitRunes) {
+    r.t += dt;
+    if ((r.pulse -= dt) <= 0) { r.pulse = 0.18; groundRing(new THREE.Vector3(r.x, 0, r.z), r.ab.radius * (0.4 + 0.6 * r.t / r.ab.delay), r.ab.color, 0.25); }
+    if (r.t >= r.ab.delay) { kitBlast(r.ab, new THREE.Vector3(r.x, 0, r.z)); r.done = true; }
+  }
+  kitRunes = kitRunes.filter(r => !r.done);
+  // Traps: arm, wait for the foe to step in, spring
+  for (const tr of kitTraps) {
+    tr.t += dt;
+    if ((tr.pulse -= dt) <= 0) { tr.pulse = tr.t < tr.ab.arm ? 0.15 : 0.6; groundRing(new THREE.Vector3(tr.x, 0, tr.z), tr.ab.radius, tr.ab.color, tr.t < tr.ab.arm ? 0.2 : 0.5); emitGlitter(new THREE.Vector3(tr.x, 0.2, tr.z), [tr.ab.color, 0xffffff], 3, tr.ab.radius * 0.7); }
+    if (tr.t < tr.ab.arm) continue;
+    const bossIn = boss.alive && !bossAway && Math.hypot(boss.pos.x - tr.x, boss.pos.z - tr.z) < tr.ab.radius + 0.8;
+    const hordeIn = bossAway && horde?.list.some(m => (m.state === 'walk' || m.state === 'attack') && Math.hypot(m.pos.x - tr.x, m.pos.z - tr.z) < tr.ab.radius);
+    if (bossIn || hordeIn) { kitBlast(tr.ab, new THREE.Vector3(tr.x, 0, tr.z)); tr.done = true; }
+  }
+  kitTraps = kitTraps.filter(tr => !tr.done && tr.t < tr.ab.life);
+  for (const p of kitProps) {
+    p.t += dt;
+    p.mesh.rotation.z = 0.3 + p.t * 1.2;
+    p.mesh.position.y = Math.max(0.25, p.mesh.position.y - dt * 0.8);
+    if (p.t > p.life) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
+  }
+  kitProps = kitProps.filter(p => p.t <= p.life);
 }
 function moveInputDir() {
   const f = new THREE.Vector3();
@@ -5549,7 +5650,14 @@ function tryAbility() {
     // Whatever lies along the line
     if (boss.alive && !bossAway) {
       const seg = to.clone().sub(pp).setY(0), L = seg.length() || 1, u = THREE.MathUtils.clamp(((boss.pos.x - pp.x) * seg.x + (boss.pos.z - pp.z) * seg.z) / (L * L), 0, 1);
-      if (Math.hypot(pp.x + seg.x * u - boss.pos.x, pp.z + seg.z * u - boss.pos.z) < 2.4) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), true);
+      if (Math.hypot(pp.x + seg.x * u - boss.pos.x, pp.z + seg.z * u - boss.pos.z) < 2.4) {
+        const before = boss.hp;
+        applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), true);
+        if (ab.drain && before > boss.hp) { // Throat Tear: drink what the bite took
+          hp = Math.min(MAX_HP, hp + (before - boss.hp) * ab.drain);
+          emitGlitter(at(pp.x, pp.y + 1.2, pp.z), [0xff3030, 0xffffff], 14, 1.2);
+        }
+      }
     }
     for (let k = 1; k <= 4; k++) hitHordeAt(at(THREE.MathUtils.lerp(pp.x, to.x, k / 4), 0.5, THREE.MathUtils.lerp(pp.z, to.z, k / 4)), 1.6, ab.dmg);
     sfx('dodge', { vol: 0.9, rate: 1.1 });
@@ -5588,11 +5696,54 @@ function tryAbility() {
     sfx(KIT.heavy, { vol: 0.8 });
     showBanner(ab.name);
   } else if (ab.type === 'howl') {
-    howlT = ab.time;
+    // A staggering roar: a shockwave of sound that knocks the poise out of everything close
     playAction(resolveClip('Idle_Rail_Call') ? 'Idle_Rail_Call' : 'Idle', 1, 0.6);
-    groundRing(at(pp.x, 0, pp.z), 3, 0xff3030, 0.5);
-    sfx(KIT.ult || 'hurt', { vol: 0.6, rate: 1.2 });
+    for (const [k, c] of [[1, 0xff3030], [0.66, 0xffffff], [0.33, 0xff3030]]) groundRing(at(pp.x, 0, pp.z), ab.radius * k, c, 0.5 + k * 0.3);
+    emitGlitter(at(pp.x, pp.y + 1.5, pp.z), [0xff3030, 0xffffff], 30, ab.radius * 0.6);
+    shakeAmt = Math.max(shakeAmt, 0.8);
+    if (boss.alive && !bossAway && bossD < ab.radius + 1.2) applyBossDamage(ab.dmg, ab.poise, 'heavy', at(boss.pos.x, boss.pos.y + 1.5, boss.pos.z), false);
+    boss.hitMinionAt?.(pp, ab.radius, ab.dmg); hitHordeAt(pp, ab.radius, ab.dmg);
+    if (horde) for (const m of horde.list) { // small foes are thrown back
+      const dx = m.pos.x - pp.x, dz = m.pos.z - pp.z, d = Math.hypot(dx, dz);
+      if (d < ab.radius && d > 0.01 && m.state !== 'dead') { m.pos.x += dx / d * 3; m.pos.z += dz / d * 3; }
+    }
+    sfx(KIT.ult || 'hurt', { vol: 0.8, rate: 1.1 });
     showBanner('Savage Howl');
+  } else if (ab.type === 'parry') {
+    // A counter stance: a blow that lands in it is turned aside and answered (kitRiposte, from hurtPlayer)
+    kitParry = { t: ab.time, ab };
+    playAction(resolveClip('Sword_Block') ? 'Sword_Block' : 'Idle', 1, ab.time);
+    groundRing(at(pp.x, 0, pp.z), 1.4, ab.color, 0.4);
+    sfx('dodge', { vol: 0.5, rate: 1.2 });
+  } else if (ab.type === 'rune') {
+    // A delayed eruption where you aim: read where he will be
+    const to = kitAimPoint(ab.range);
+    faceAttack(new THREE.Vector3(to.x - pp.x, 0, to.z - pp.z).normalize());
+    const clip = cls.heavy.projectile ? cls.heavy.clips[0] : cls.light.clips[0];
+    if (resolveClip(clip)) playAction(clip, 1.2, 0.4);
+    kitRunes.push({ x: to.x, z: to.z, t: 0, pulse: 0, ab });
+    for (let k = 1; k <= 8; k++) emitGlitter(at(THREE.MathUtils.lerp(pp.x, to.x, k / 8), 1.2, THREE.MathUtils.lerp(pp.z, to.z, k / 8)), [ab.color], 1, 0.2);
+    sfx(KIT.light || 'dodge', { vol: 0.7, rate: 0.8 });
+  } else if (ab.type === 'trap') {
+    // Set at your feet; springs when the foe steps in (two at most)
+    kitTraps.push({ x: pp.x, z: pp.z, t: 0, pulse: 0, ab });
+    if (kitTraps.length > 2) kitTraps.shift();
+    groundRing(at(pp.x, 0, pp.z), ab.radius, ab.color, 0.6);
+    emitGlitter(at(pp.x, 0.3, pp.z), [ab.color, 0xffffff], 20, ab.radius * 0.6);
+    sfx('dodge', { vol: 0.6, rate: 0.7 });
+    showBanner(ab.name);
+  } else if (ab.type === 'swap') {
+    // Trade places with the thrall nearest the foe; grave-fire bursts where you arrive
+    const live = minions.filter(m => !m.dying);
+    if (!live.length) { showBanner('No Thralls to Swap'); return false; }
+    const ref = boss.alive && !bossAway ? boss.pos : pp;
+    const m = live.sort((a, b) => Math.hypot(a.pos.x - ref.x, a.pos.z - ref.z) - Math.hypot(b.pos.x - ref.x, b.pos.z - ref.z))[0];
+    const to = m.pos.clone(), from = pp.clone();
+    emitGlitter(at(from.x, from.y + 1, from.z), [ab.color, 0xffffff], 24, 1.6);
+    player.teleport([to.x, Math.max(0.2, to.y + 0.2), to.z]);
+    m.pos.set(from.x, 0, from.z);
+    iframes = Math.max(iframes, 0.4);
+    kitBlast(ab, at(to.x, 0, to.z));
   } else return false;
   abilityCd = ab.cooldown * (buff.form > 0 && ab.type === 'tendril' ? 0.5 : 1); // Unbound: the parasite lashes twice as often
   return true;
