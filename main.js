@@ -2475,7 +2475,7 @@ function playAction(name, speed, freeIn) {
   return action;
 }
 function updateActionAnim() {
-  if (!actionAnim) return;
+  if (!actionAnim || buff.siphon > 0) return; // the siphon holds its own pose (updateSiphon)
   if (player.animation !== actionAnim.name) {
     actionAnim = null; // finished on its own
   } else if (gameTime >= actionAnim.freeAt && !attack && dodgeT <= 0 && healT <= 0 && !ended) {
@@ -2505,6 +2505,7 @@ const ROLL_UP_AT = 0.6;
 const ROLL_GRACE = 0.1;
 
 function tryDodge() {
+  if (buff.siphon > 0 && gameTime - siphonStart < 0.4) return false; // a held or buffered press does not cancel the cast
   // Jade Dragon form: Swift Strike chains, a fresh dash from halfway through the last one
   const chain = buff.form > 0 && cls.dodge.freeInForm && dodgeT > 0 && dodgeT < DODGE_TIME * 0.55;
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || (dodgeT > 0 && !chain) || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
@@ -2688,6 +2689,8 @@ function hurtPlayer(rawDmg, from) {
   hurtFlash = 1;
   shakeAmt = Math.max(shakeAmt, 0.6);
   sfx(hp <= 0 ? 'die' : 'hurt', { vol: hp <= 0 ? 1 : 0.85, reverb: hp <= 0 ? 0.6 : 0.25 });
+  // Channelling the Ghoul's siphon: blows hurt but cannot stagger her out of it
+  if (buff.siphon > 0 && hp > 0) { iframes = 0.35; return true; }
   const p = player.position;
   const away = new THREE.Vector3(p.x - from.x, 0, p.z - from.z).normalize().multiplyScalar(9);
   player.setVelocity([away.x, 3, away.z]);
@@ -3679,6 +3682,8 @@ function tryUlt() {
     case 'siphon': { // the Ghoul: a beam of blood that drinks from whatever it touches
       buff.siphon = ULT.active;
       siphonTick = 0;
+      siphonStart = gameTime;
+      actionBuffer.clear(); // a dodge pressed just before the cast must not cut it short
       groundRing(here, 3.5, FXC[0], 0.7);
       emitGlitter(new THREE.Vector3(p.x, p.y + 1.2, p.z), [FXC[0], FXC[2], FXC[1]], 40, 3);
       shakeAmt = Math.max(shakeAmt, 0.5);
@@ -3813,7 +3818,7 @@ function updateDragon(dt) {
 // ---------- Blood Siphon (the Ghoul's ultimate) ----------
 // A beam from her hands along the aim (camera yaw and pitch, or his torso when locked on). Every tick it hurts
 // what it touches and she drinks a share of it. She crawls while it pours; a dodge cuts it short.
-let siphonTick = 0, siphonSnd = 0, siphonBeam = null;
+let siphonTick = 0, siphonSnd = 0, siphonBeam = null, siphonStart = 0, siphonPose = null;
 const _up = new THREE.Vector3(0, 1, 0);
 const _so = new THREE.Vector3(), _sd = new THREE.Vector3(), _se = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = new THREE.Quaternion();
 function buildSiphonBeam() {
@@ -3834,7 +3839,18 @@ function updateSiphon(dt) {
   const B = siphonBeam;
   const on = buff.siphon > 0 && running && !ended && hp > 0;
   if (B) for (const o of [B.outer, B.inner, B.glow, B.motes]) o.visible = on;
-  if (!on) return;
+  if (!on) {
+    if (siphonPose) { siphonPose.paused = false; siphonPose = null; player.stopAnimation(); }
+    return;
+  }
+  // The channel pose: her throw held at the instant her arms are thrust out, kept against the run and idle states
+  const clip = resolveClip(ULT.clip);
+  if (clip && player.animation !== clip) siphonPose = null;
+  if (clip && !siphonPose) {
+    siphonPose = playClip(clip, 0, 0.12);
+    if (siphonPose) siphonPose.time = heroClips[clip].duration * (ULT.holdAt ?? 0.42);
+  }
+  if (siphonPose) { siphonPose.paused = true; siphonPose.time = heroClips[clip].duration * (ULT.holdAt ?? 0.42); }
   siphonBeam ||= buildSiphonBeam();
   const Bm = siphonBeam;
   for (const o of [Bm.outer, Bm.inner, Bm.glow, Bm.motes]) o.visible = true;
