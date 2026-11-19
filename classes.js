@@ -166,8 +166,8 @@ export const CLASSES = {
       ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into blood and drops on him from behind; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
-    riftblade: { // the Symbiont (key kept for saves)
-      name: 'Symbiont',
+    riftblade: { // the Symbiote (key kept for saves)
+      name: 'Symbiote',
       desc: 'A white-haired knight whose right arm a living black parasite has already taken. A huge tendril-bound greatsword, a soaring leap that cuts down from the air, and tendrils that drag her onto her prey.',
       trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
       story: 'A knight of a burned order, left for dead in the ashes. Something old and hungry crawled into the wound and kept her heart beating. It has her right arm now, and a little more of her every night. They fight as one: she aims, it feeds.',
