@@ -143,6 +143,9 @@ export const CLASSES = {
           Thrust_Slash: ['Shade_Stab', 0.35, 1.25], Elbow_Strike: ['Shade_Cut', 0.8, 1.75], Over_Shoulder_Throw: ['Shade_Throw', 2.85, 4.1],
         },
         flatYaw: ['Shade_Throw'], // the throw spins her right round: keep her facing the target
+        // Her own clip, made on the Ghoul's rig: the Blood Siphon channel (braced, straining, shuddering)
+        also: [{ src: 'assets/models/ps2_ghoul_moves.glb', map: { Ghoul_Channel: 'Ghoul_Channel' }, native: true }],
+        pinHips: ['Ghoul_Channel'], // she braces back a little: the body stays where she planted it
       },
       weapon: null, hitStyle: 'claw', hitColor: 0xe0182e, // her claws: blood-red rakes on every hit
       fxColors: [0xd0102a, 0x5a0410, 0xff5a68, 0x0a0204], // blood energy, clotted dark, a bright wet red, the grave
@@ -154,10 +157,10 @@ export const CLASSES = {
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
         projectile: { speed: 36, size: 0.55, color: 0xd0102a, homing: 0.5, count: 3, spread: 0.11, look: 'blood', mark: 5 } },
       // Ultimate (F): Blood Siphon. A beam of blood energy from her hands that she aims with the camera (or that
-      // holds on him when locked on): it tears at what it touches and she drinks back a share of it. She crawls
-      // while it pours and cannot attack; a dodge cuts it short.
-      ult: { type: 'siphon', name: 'Blood Siphon', active: 4.5, holdAt: 0.4, range: 24, radius: 1.3, dps: 75, poise: 3, heal: 0.45, slow: 0.35, clip: 'Shade_Throw',
-        desc: 'Pour a beam of blood energy from your hands for 4.5s and steer it with the camera. It tears at everything it touches and you drink back 45% of the damage as health. You crawl while it pours; dodging ends it early.' },
+      // holds on him when locked on): it tears at what it touches and she drinks back a share of it. She plants
+      // her feet while it pours and cannot attack; a dodge cuts it short.
+      ult: { type: 'siphon', name: 'Blood Siphon', active: 4.5, channel: 'Ghoul_Channel', range: 24, radius: 1.3, dps: 75, poise: 3, heal: 0.45, slow: 0, clip: 'Ghoul_Channel',
+        desc: 'Pour a beam of blood energy from your hands for 4.5s and steer it with the camera. It tears at everything it touches and you drink back 45% of the damage as health. You plant your feet while it pours (aim with the camera); dodging ends it early.' },
       ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into blood and drops on him from behind; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },

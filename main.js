@@ -1661,12 +1661,15 @@ if (cls.animSource && heroGltf) {
     // extraAnims: a class's own clips (made on its own rig), renamed into roles, alongside the borrowed set
     if (clips && cls.extraAnims) {
       try {
-        const ex = await loadModel(cls.extraAnims.src);
-        const map = cls.extraAnims.map;
+        // One clip file, or several (`also`: more files, each with its own map and native flag)
+        for (const src of [cls.extraAnims, ...(cls.extraAnims.also || [])]) {
+        const ex = await loadModel(src.src);
+        if (!ex) continue;
+        const map = src.map;
         // map: source clip -> role name, or [role, fromSeconds, toSeconds] to trim it
         // native: the clips were animated on this exact rig, so they play as authored (retargeting between two
         // copies of one skeleton still bends the arms a little, which pulls a two-handed grip apart)
-        const own = cls.extraAnims.native
+        const own = src.native
           ? ex.animations.filter(c => map[c.name]).map(c => c.clone())
           : retargetClips(ex.scene, ex.animations.filter(c => map[c.name]), heroGltf.scene, 30) || [];
         for (let i = 0; i < own.length; i++) {
@@ -1692,13 +1695,15 @@ if (cls.animSource && heroGltf) {
             }
           }
           // pinHips: clips that step far forward keep the hips over the feet (the physics body moves her)
-          if (cls.extraAnims.pinHips) for (const t of c.tracks) {
+          const pin = cls.extraAnims.pinHips;
+          if (pin === true || pin?.includes?.(c.name)) for (const t of c.tracks) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
           }
           const old = clips.findIndex(k => k.name === c.name);
           if (old >= 0) clips.splice(old, 1);
           clips.push(c);
+        }
         }
       } catch (e) { console.warn('extra animations failed', e); }
     }
@@ -3855,14 +3860,22 @@ function updateSiphon(dt) {
     if (siphonPose) { siphonPose.paused = false; siphonPose = null; player.stopAnimation(); }
     return;
   }
-  // The channel pose: her throw held at the instant her arms are thrust out, kept against the run and idle states
-  const clip = resolveClip(ULT.clip);
+  // The channel: her own channelling clip played once across the whole siphon (she braces, strains and shudders),
+  // kept against the run and idle states; with `holdAt` a single frame of the clip is held instead
+  const clip = resolveClip(ULT.channel || ULT.clip);
   if (clip && player.animation !== clip) siphonPose = null;
   if (clip && !siphonPose) {
-    siphonPose = playClip(clip, 0, 0.12);
-    if (siphonPose) siphonPose.time = heroClips[clip].duration * (ULT.holdAt ?? 0.42);
+    const dur = heroClips[clip].duration, held = ULT.holdAt !== undefined && !ULT.channel;
+    const rate = held ? 0 : dur / ULT.active;
+    siphonPose = playClip(clip, rate, 0.18);
+    if (siphonPose) {
+      siphonPose.setLoop(THREE.LoopOnce, 1);
+      siphonPose.clampWhenFinished = true;
+      siphonPose.time = held ? dur * ULT.holdAt : Math.min(dur - 0.01, (gameTime - siphonStart) * rate);
+      siphonPose.userData = { held };
+    }
   }
-  if (siphonPose) { siphonPose.paused = true; siphonPose.time = heroClips[clip].duration * (ULT.holdAt ?? 0.42); }
+  if (siphonPose?.userData?.held) { siphonPose.paused = true; siphonPose.time = heroClips[clip].duration * ULT.holdAt; }
   siphonBeam ||= buildSiphonBeam();
   const Bm = siphonBeam;
   for (const o of [Bm.outer, Bm.inner, Bm.glow, Bm.motes]) o.visible = true;
