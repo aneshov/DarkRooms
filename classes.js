@@ -172,6 +172,7 @@ export const CLASSES = {
       trait: 'Bound: the heavy is a soaring leap that slashes down from the air, hitting all around the landing; blows pass under her while she flies. Tendril (E) lashes out and reels her onto the boss (or drags small foes to her), and her next swing lands harder.',
       story: 'A knight of a burned order, left for dead in the ashes. Something old and hungry crawled into the wound and kept her heart beating. It has her right arm now, and a little more of her every night. They fight as one: she aims, it feeds.',
       model: 'assets/models/ps2_symbiote_anime_rigged.glb',
+      previewPose: 'Sym_Pose', // the select screen: a poised stance of her own (no sword is held there)
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
@@ -190,7 +191,8 @@ export const CLASSES = {
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
       twoHanded: { at: 0.16 }, // the off hand closes on the long grip below the main hand (two-hand.js)
       baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
-      fxColors: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // crimson, silver, pale rose, the dark
+      fxColors: [0x9a9ab0, 0xd8dde8, 0x50505c, 0x050508], // the black parasite: pale steel, silver, slate, the dark
+      fxForm: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // Unbound: crimson, silver, pale rose, the dark
       height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
       // Rising cut, wide sweep, then an overhead cleave
@@ -327,8 +329,8 @@ export const KITS = {
   },
   riftblade: { // the Symbiote
     E: [{ desc: 'A living lash reels you onto the boss (or drags a small foe to you); your next swing lands harder.' }, { type: 'severance', name: 'Severance', desc: 'Drive the blade down: a crimson shockwave tears along the ground.', cooldown: 6, dmg: 30, poise: 22, clip: 'Oath_Cleave' }],
-    C: [{ type: 'ward', name: 'Carapace', desc: 'The parasite hardens over you, soaking up to 50 damage for 6s.', cooldown: 16, amount: 50, time: 6, color: 0x400810 },
-      { type: 'nova', name: 'Spike Burst', desc: 'Black spikes burst from your body, impaling everything within 4.5 m.', cooldown: 11, radius: 4.5, dmg: 42, poise: 26, color: 0xff2a44 }],
+    C: [{ type: 'ward', name: 'Carapace', desc: 'The parasite hardens over you, soaking up to 50 damage for 6s.', cooldown: 16, amount: 50, time: 6, color: 0x70707e },
+      { type: 'nova', name: 'Spike Burst', desc: 'Black spikes burst from your body, impaling everything within 4.5 m.', cooldown: 11, radius: 4.5, dmg: 42, poise: 26, color: 0xa8a8bc }],
   },
   shinobi: {
     E: [{ desc: 'Deflect: projectiles fly back at their sender and melee is turned aside.' }, { type: 'nova', name: 'Smoke Bomb', desc: 'Vanish in a burst of smoke: a blast around you and a moment untouchable.', cooldown: 8, radius: 3.8, dmg: 16, poise: 10, iframes: 0.6, color: 0x9affd0 }],

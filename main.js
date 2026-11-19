@@ -995,13 +995,18 @@ function prepareIdle(c) {
     const gltf = await cachedLoad(url);
     if (!gltf) return null;
     // A class with its own idle (extraAnims) previews in that stance
-    const ownIdle = c.extraAnims && Object.entries(c.extraAnims.map).find(([, role]) => [].concat(role)[0] === 'Idle')?.[0];
+    // ...or in a pose of its own for the select screen (`previewPose`: the weapon is not held there)
+    const ownIdle = c.previewPose || (c.extraAnims && Object.entries(c.extraAnims.map).find(([, role]) => [].concat(role)[0] === 'Idle')?.[0]);
     if (ownIdle) {
       const ex = await cachedLoad(c.extraAnims.src);
       const clip = ex?.animations.find(a => a.name === ownIdle);
       if (clip) {
         try {
-          const r = retargetClips(SkeletonUtils.clone(ex.scene), [clip], SkeletonUtils.clone(gltf.scene), 30)?.[0];
+          let r = c.extraAnims.native ? clip.clone() : retargetClips(SkeletonUtils.clone(ex.scene), [clip], SkeletonUtils.clone(gltf.scene), 30)?.[0];
+          if (r && c.extraAnims.native) for (const t of r.tracks) { // pinned in place on the plinth
+            if (!/hips\.position$/i.test(t.name)) continue;
+            for (let i = 0; i < t.values.length; i += 3) { t.values[i] = t.values[0]; t.values[i + 2] = t.values[2]; }
+          }
           if (r) return r;
         } catch (e) { /* fall through to the borrowed idle */ }
       }
@@ -2010,7 +2015,7 @@ let RUN = SPEED * SPRINT;
 // Feel: every player attack runs a little quicker than its clip, swings step in, chains flow
 const PLAYER_TEMPO = 1.12;
 // The fighter's effect colours where a kit has its own (the Anchorite's drowned aqua and brass)
-const FXC = cls.fxColors || [0xa040ff, 0xff3060, 0xe0c8ff, 0x200830];
+const FXC = [...(cls.fxColors || [0xa040ff, 0xff3060, 0xe0c8ff, 0x200830])]; // a copy: a form can swap it (cls.fxForm)
 let counterT = 0;   // Knight: a perfect dodge readies an Oathbound counter for this long
 let flow = 0, flowT = 0; // Samurai: clean hits build Flow (faster swings); a hit taken breaks it
 let castCount = 0;  // Mage: every third bolt splits
@@ -3571,6 +3576,20 @@ function updateBeastForm(dt) {
   const showBeast = k >= 0.5;
   beastForm.root.visible = showBeast;
   heroModel.visible = !showBeast;
+  // The Symbiote's Unbound dodge: she slips into a slick of ooze and reforms at the end, blade and all
+  if (beastForm.own && showBeast) {
+    const slip = dodgeT > 0.05 && !ended;
+    const pp = player.position;
+    if (slip !== !!beastForm.slipping) {
+      beastForm.slipping = slip;
+      emitGlitter(new THREE.Vector3(pp.x, pp.y + 1.1, pp.z), [0x8a0a20, 0x3a0612, 0x60606c], slip ? 34 : 26, 2.4);
+      if (!slip) groundRing(new THREE.Vector3(pp.x, 0, pp.z), 1.6, 0x8a0a20, 0.35);
+    }
+    if (slip) {
+      beastForm.root.visible = false;
+      if (Math.random() < dt * 60) emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.5, pp.z + (Math.random() - 0.5) * 0.6), [0x8a0a20, 0x3a0612, 0x50505c], 2, 0.5);
+    }
+  }
   if (beastForm.own) swordPivot.visible = !showBeast; // the form carries its own, overgrown blade
   if (showBeast) {
     const g = (k - 0.5) * 2; // 0 at the burst, 1 when settled
@@ -4167,6 +4186,10 @@ function updateSiphon(dt) {
 }
 function updateUlt(dt) {
   if (!ULT) return;
+  if (cls.fxForm) { // her effects take the form's palette while it lasts (the Symbiote: black, then crimson)
+    const want = buff.form > 0 ? cls.fxForm : cls.fxColors;
+    if (FXC[0] !== want[0]) for (let i = 0; i < 4; i++) FXC[i] = want[i];
+  }
   updateDragon(dt);
   updateSiphon(dt);
   ultLock = Math.max(0, ultLock - dt);
@@ -5546,7 +5569,9 @@ function updateLash(dt) {
   }
   lash.mesh.geometry.dispose();
   lash.mesh.geometry = geo;
-  lashMat.emissiveIntensity = 0.12 + 0.3 * Math.sin(lash.t * 20) ** 2;
+  // Black ooze; it only burns crimson while she is Unbound
+  if (buff.form > 0) { lashMat.emissive.setHex(0x9a0c26); lashMat.emissiveIntensity = 0.12 + 0.3 * Math.sin(lash.t * 20) ** 2; }
+  else { lashMat.emissive.setHex(0x000000); lashMat.emissiveIntensity = 0; }
 }
 
 // Iai Counter: the stance answers a blow with a cut (dashing in if he is near)
