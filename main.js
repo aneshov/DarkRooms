@@ -1679,6 +1679,18 @@ if (cls.animSource && heroGltf) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) t.values[k + 1] = t.values[1];
           }
+          // flatYaw: clips that turn the whole body (the Ghoul's throw spins her right round) keep facing forward;
+          // the hips' twist about the vertical is removed, so the swing of the body and the arms stay as authored
+          if (cls.extraAnims.flatYaw?.includes(c.name)) for (const t of c.tracks) {
+            if (!/hips\.quaternion$/i.test(t.name)) continue;
+            const v = t.values, q = new THREE.Quaternion(), tw = new THREE.Quaternion();
+            for (let k = 0; k < v.length; k += 4) {
+              q.set(v[k], v[k + 1], v[k + 2], v[k + 3]);
+              tw.set(0, q.y, 0, q.w).normalize(); // the twist about Y
+              q.multiply(tw.invert());            // what is left: the swing
+              v[k] = q.x; v[k + 1] = q.y; v[k + 2] = q.z; v[k + 3] = q.w;
+            }
+          }
           // pinHips: clips that step far forward keep the hips over the feet (the physics body moves her)
           if (cls.extraAnims.pinHips) for (const t of c.tracks) {
             if (!/hips\.position$/i.test(t.name)) continue;
