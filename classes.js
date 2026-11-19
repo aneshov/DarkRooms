@@ -128,11 +128,11 @@ export const CLASSES = {
     },
     shade: { // the Ghoul (formerly the Ashen Widow; key kept for saves)
       name: 'Ghoul',
-      desc: 'A starved thing from the burial pits that hunts the living. Quick raking claws up close, a fistful of sharpened bone flung at range, and a dodge that sinks into grave dust.',
-      trait: 'Carrion Mark: a bone shard that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
+      desc: 'A starved thing from the burial pits that hunts the living. Quick raking claws up close, bolts of stolen blood hurled at range, and a dodge that bursts into a red mist.',
+      trait: 'Blood Mark: a blood bolt that lands marks the foe; your next blow on a marked foe is a backstab. Backstabs deal 80% more.',
       story: 'They buried her in the plague pits with a hundred others and shovelled lime over the lot. She clawed her way out alone, three winters later, and she has been hungry ever since. She can smell the masters of the Dark Rooms from the pits, and they smell like a feast.',
       model: 'assets/models/ps2_ghoul_rigged.glb',
-      baseRim: [0xa8c890, 0.3], // a sickly edge on the grey skin
+      baseRim: [0xc84050, 0.3], // a blood-red edge on the grey skin
       animSource: 'assets/models/samurai-rig2.glb', // jumps, hit reactions, drinking and death from the shared set
       // Her fighting clips (made on the Ashen Widow's rig, the same Meshy skeleton): a crouched stance, a lunging
       // rake, a close reverse rake, an overhand throw and a forward-leaning sprint, retargeted onto the Ghoul
@@ -143,19 +143,19 @@ export const CLASSES = {
           Thrust_Slash: ['Shade_Stab', 0.35, 1.25], Elbow_Strike: ['Shade_Cut', 0.8, 1.75], Over_Shoulder_Throw: ['Shade_Throw', 2.85, 4.1],
         },
       },
-      weapon: null, hitStyle: 'claw', // her claws: claw rakes on every hit
-      fxColors: [0xb8ff7a, 0xd8d0b0, 0x7a0a14, 0x0a0c08], // corpse light, bone, old blood, the grave
+      weapon: null, hitStyle: 'claw', hitColor: 0xe0182e, // her claws: blood-red rakes on every hit
+      fxColors: [0xd0102a, 0x5a0410, 0xff5a68, 0x0a0204], // blood energy, clotted dark, a bright wet red, the grave
       height: 1.72, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
-      // Grave Slip: she sinks into a burst of grave dust for the dodge and claws back up out of it
+      // Red Mist: she bursts into a cloud of blood for the dodge and reforms out of it
       dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14, shadow: true },
       light: { cost: 8, dmg: 15, poise: 5, range: 2.6, clips: ['Shade_Stab', 'Shade_Cut'] },
-      // Heavy: three sharpened bone shards in a tight fan; each that lands renews the mark
+      // Heavy: three bolts of blood energy in a tight fan; each that lands renews the mark
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
-        projectile: { speed: 36, size: 0.5, color: 0xd8d0b0, homing: 0.5, count: 3, spread: 0.11, knife: true, mark: 5 } },
-      // Ultimate (F): she goes to ground in a shroud of grave mist; the foe fights the place she vanished from
-      ult: { type: 'veil', name: 'Grave Shroud', active: 5, lifesteal: 0.1, clip: 'Shade_Throw',
-        desc: 'Sink into a shroud of grave mist for 5s: the foe loses you and strikes where you stood. Every blow from the mist is a backstab, and she feeds on every one.' },
-      ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into grave dust and drops on him from behind; he is marked
+        projectile: { speed: 36, size: 0.55, color: 0xd0102a, homing: 0.5, count: 3, spread: 0.11, look: 'blood', mark: 5 } },
+      // Ultimate (F): she dissolves into a cloud of blood; the foe fights the place she vanished from
+      ult: { type: 'veil', name: 'Blood Shroud', active: 5, lifesteal: 0.1, clip: 'Shade_Throw',
+        desc: 'Dissolve into a cloud of blood for 5s: the foe loses you and strikes where you stood. Every blow from the mist is a backstab, and she feeds on every one.' },
+      ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into blood and drops on him from behind; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },
     riftblade: { // the Symbiont (key kept for saves)

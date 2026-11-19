@@ -6,7 +6,8 @@
 //   soul   - Necromancer: a green flame wisp that flickers and sheds rising embers
 //   star   - Fairy: a spinning four-point star with a pink glow
 //   bloom  - Fairy heavy: a six-petal flower turning in its own light
-//   knife  - Shade: a thin glowing blade pointed along its flight
+//   knife  - a thin glowing blade pointed along its flight
+//   blood  - the Ghoul: a dark-red bolt of blood energy, droplets spiralling round it
 //   shuriken - Shinobi: a flat four-point star spinning along its flight
 //   rift   - Riftborn: a violet-crimson crescent wave flying flat toward the foe
 // Hit effects tell you what landed: a bright slash and a spray of sparks for blades, three parallel rakes
@@ -105,6 +106,18 @@ export function createSpells(scene) {
       parts.inner.scale.set(1.3, 1.6, 1);
       parts.halo = sprite(0xffffff, 3.2);
       g.add(parts.halo, parts.arc, parts.inner);
+    } else if (look === 'blood') {
+      // A teardrop bolt: a dark crimson body, a white-hot heart, two droplets coiling round it
+      parts.body = new THREE.Mesh(GEO.shard, add(0xffffff));
+      parts.body.scale.set(0.9, 0.9, 0.75);
+      parts.inner = new THREE.Mesh(GEO.shard, add(0xffffff));
+      parts.inner.scale.set(0.35, 0.35, 0.5);
+      parts.drop1 = new THREE.Mesh(GEO.core, add(0xffffff));
+      parts.drop2 = new THREE.Mesh(GEO.core, add(0xffffff));
+      parts.drop1.scale.setScalar(0.16);
+      parts.drop2.scale.setScalar(0.12);
+      parts.halo = sprite(0xffffff, 2.6);
+      g.add(parts.halo, parts.body, parts.inner, parts.drop1, parts.drop2);
     } else { // knife
       parts.core = new THREE.Mesh(GEO.blade, add(0xffffff));
       parts.halo = sprite(0xffffff, 1.4);
@@ -155,6 +168,13 @@ export function createSpells(scene) {
     const p = g.userData.parts;
     const t = (g.userData.t += dt);
     switch (g.userData.look) {
+      case 'blood':
+        g.lookAt(_q.copy(pos).add(vel));
+        p.drop1.position.set(Math.cos(t * 26) * 0.42, Math.sin(t * 26) * 0.42, -0.5);
+        p.drop2.position.set(Math.cos(t * 26 + Math.PI) * 0.36, Math.sin(t * 26 + Math.PI) * 0.36, -0.75);
+        p.halo.material.opacity = 0.55 + 0.35 * Math.sin(t * 34);
+        p.body.scale.set(0.9 + 0.12 * Math.sin(t * 40), 0.9 + 0.12 * Math.sin(t * 40), 0.75);
+        break;
       case 'arcane':
       case 'knife':
         g.lookAt(_q.copy(pos).add(vel));
@@ -202,6 +222,7 @@ export function createSpells(scene) {
       case 'bloom': return { colors: [color, 0xfff3a0, 0xa8ffe0], n: 3, spd: 0.8 };
       case 'shuriken': return { colors: [color, 0xd0ffe8], n: 1, spd: 0.3 };
       case 'rift': return { colors: [color, 0xffffff, 0x101828], n: 4, spd: 1.2 };
+      case 'blood': return { colors: [color, 0x3a0008, 0xff5a68], n: 3, spd: 0.7 };
       default: return null;
     }
   }
@@ -232,7 +253,7 @@ export function createSpells(scene) {
     const big = heavy ? 1.5 : 1;
     // A bright flash at the point of contact
     const flash = fx('flash', () => sprite(0xffffff, 1));
-    flash.material.color.setHex(style === 'magic' ? color : style === 'fist' ? 0xffe0b0 : 0xfff4d8);
+    flash.material.color.setHex(style === 'magic' || color !== 0xffffff ? color : style === 'fist' ? 0xffe0b0 : 0xfff4d8);
     flash.position.copy(pos);
     spawn(flash, 0.16, (k, f) => {
       f.m.scale.setScalar((1.2 + k * 2.2) * big);
@@ -244,7 +265,7 @@ export function createSpells(scene) {
       const roll = (Math.random() - 0.5) * 1.6;
       for (let i = 0; i < n; i++) {
         const m = fx(style, () => new THREE.Mesh(style === 'claw' ? GEO.rake : GEO.slash, add(0xffffff)));
-        m.material.color.setHex(style === 'claw' ? 0xff5a4a : 0xfff0c8);
+        m.material.color.setHex(color !== 0xffffff ? color : style === 'claw' ? 0xff5a4a : 0xfff0c8);
         m.position.copy(pos).addScaledVector(camDir, -0.6);
         m.lookAt(m.position.clone().sub(camDir));
         m.rotateZ(roll + (style === 'claw' ? 0.25 : 0));

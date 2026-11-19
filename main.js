@@ -5094,7 +5094,7 @@ function checkPlayerHit(a) {
   const minions = (boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0)
     + (horde && bossAway ? horde.hitArc(p.x, p.z, f.x, f.z, a.range, a.dmg * (1 + 0.12 * boon('edge'))) : 0);
   if (minions) {
-    spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), new THREE.Vector3(p.x + f.x * 1.4, p.y + 1.1, p.z + f.z * 1.4), camera);
+    spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), new THREE.Vector3(p.x + f.x * 1.4, p.y + 1.1, p.z + f.z * 1.4), camera, { color: cls.hitColor });
     sfx(KIT.hit, { vol: 0.6, gap: 0.05 });
   }
   if (!boss.alive) return minions > 0;
@@ -5157,7 +5157,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   // A short contact pause for both fighters. Ranged volleys and thralls must not repeatedly stop time.
   if (melee && source === 'direct') hitstop = Math.max(hitstop, kind === 'heavy' ? 0.05 : 0.033);
   // What landed: a slash and sparks for blades, rakes for claws, a dust shockwave for fists (spells.js)
-  if (melee) spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { heavy: kind === 'heavy' });
+  if (melee) spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), at, camera, { heavy: kind === 'heavy', color: cls.hitColor });
   shakeAmt = Math.max(shakeAmt, kind === 'heavy' ? 0.45 : 0.2);
   spawnSparks(at, kind === 'heavy' ? 18 : 9);
   if (boss.lastCritical) showBanner('Critical Hit');
