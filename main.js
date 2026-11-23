@@ -3356,6 +3356,7 @@ const KIT = {
   riftblade: { light: 'rift_swing', heavy: 'rift_lunge', hit: 'rift_hit', ult: 'rift_ult', strike: 'rift_hit', wave: 'rift_wave', step: 'rift_step' },
   shinobi: { light: 'shin_throw', heavy: 'shin_fan', hit: 'shin_hit', ult: 'shin_ult', strike: 'shin_dash', deflect: 'shin_deflect', dash: 'shin_dash' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
+  plague: { light: 'knight_light', heavy: 'knight_heavy', hit: 'necro_impact', ult: 'necro_ult', strike: 'necro_impact' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
   ...Object.values(def.sfx.voice), ...Object.values(def.sfx.time || {}), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst, def.sfx.snuff, def.sfx.flare, def.sfx.relight].filter(Boolean) : [];
@@ -3704,7 +3705,7 @@ function earnUltimate(kind, amount = 0) {
 }
 let bossFreezeT = 0; // boss is frozen in time (Samurai) or asleep (Fairy)
 let sleepT = 0;
-const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0, form: 0, siphon: 0 }; // form: a transforming ultimate is active (ULT.attacks override)
+const buff = { aegis: 0, frenzy: 0, stone: 0, veil: 0, form: 0, siphon: 0, plague: 0 }; // form: a transforming ultimate is active (ULT.attacks override)
 // Shade's veil: where the foe last saw you (he keeps attacking it)
 const veilAnchor = new THREE.Vector3();
 let veilK = 1; // 1 fully visible .. 0.18 veiled
@@ -3952,6 +3953,14 @@ function tryUlt() {
         }
         setTimeout(() => showBanner('The Foe Slumbers'), 50);
       }
+      break;
+    }
+    case 'pestilence': { // the Plague Doctor
+      buff.plague = ULT.active;
+      setAura(0x7aff5a, 16);
+      groundRing(here, 7, 0x7aff5a, 0.8); groundRing(here, 4, 0xd8ffc8, 0.5);
+      emitGlitter(new THREE.Vector3(here.x, 1, here.z), [0x7aff5a, 0xd8ffc8, 0x0a1408], 60, 5);
+      shakeAmt = Math.max(shakeAmt, 0.6);
       break;
     }
     case 'riftborn': { // the Symbiote
@@ -4401,6 +4410,7 @@ const ABILITIES = [
   cls.deflect && { key: 'E', padKey: 'LB', name: 'Deflect', left: () => deflectCd, max: cls.deflect.cooldown, live: () => deflectT > 0 },
   cls.ability && { key: 'E', padKey: 'LB', name: cls.ability.name, left: () => abilityCd, max: cls.ability.cooldown, live: () => guardT > 0 || iaiT > 0 || howlT > 0 || kitLive('E') },
   cls.abilityC && { key: 'C', padKey: 'LT', name: cls.abilityC.name, left: () => abilityCdC, max: cls.abilityC.cooldown, live: () => kitLive('C') },
+  cls.blight && { key: '', padKey: '', name: 'Blight', left: () => cls.blight.max - blight.n, max: cls.blight.max, live: () => blight.n >= cls.blight.max },
   cls.flow && { key: '', padKey: '', name: 'Flow', left: () => cls.flow.max - flow, max: cls.flow.max, live: () => flow >= cls.flow.max },
   cls.counter && { key: '', padKey: '', name: 'Riposte', left: () => counterT > 0 ? 0 : 1, max: 1, live: () => counterT > 0 },
   cls.heavy?.roll?.cooldown && { key: 'RMB', padKey: 'RT', name: 'Boulder', left: () => Math.max(0, rollReadyAt - gameTime), max: cls.heavy.roll.cooldown },
@@ -5334,6 +5344,7 @@ function kitShield(dmg) {
 function resetKit() {
   kitBuff = { t: 0 }; kitWard = { hp: 0, t: 0 }; kitHex = { t: 0, mul: 1 }; kitZones = [];
   kitParry = { t: 0, ab: null }; kitRunes = []; kitTraps = [];
+  Object.assign(blight, { n: 0, t: 0, tick: 0, was: 0 });
   for (const p of kitProps) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
   kitProps = [];
 }
@@ -5410,6 +5421,7 @@ function kitRiposte() {
 }
 function updateKit(dt) {
   const pp = player.position;
+  updateBlight(dt);
   if (kitBuff.t > 0) {
     kitBuff.t -= dt;
     if (Math.random() < dt * 14) emitGlitter(new THREE.Vector3(pp.x + (Math.random() - 0.5) * 0.8, pp.y + 0.4 + Math.random() * 1.4, pp.z + (Math.random() - 0.5) * 0.8), [kitBuff.color, 0xffffff], 1, 0.4);
@@ -5433,6 +5445,7 @@ function updateKit(dt) {
       applyBossDamage(dmg, 1, 'light', new THREE.Vector3(boss.pos.x, boss.pos.y + 1, boss.pos.z), false, 'zone');
       boss.flash = Math.max(flash, Math.min(boss.flash || 0, 0.3));
       if (z.drain) hp = Math.min(MAX_HP, hp + (before - boss.hp) * z.drain);
+      if (z.blightEvery && (z.blightT += 0.25) >= z.blightEvery) { z.blightT = 0; addBlight(1); }
     }
     if (hitHordeAt(at, z.r, dmg) && z.drain) hp = Math.min(MAX_HP, hp + dmg * z.drain);
   }
@@ -5467,6 +5480,50 @@ function updateKit(dt) {
     if (p.t > p.life) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
   }
   kitProps = kitProps.filter(p => p.t <= p.life);
+}
+// ---------- The Plague Doctor's Blight: stacks on the foe, spent all at once by Purge ----------
+const blight = { n: 0, t: 0, tick: 0, was: 0 };
+function addBlight(n) {
+  if (!cls.blight) return;
+  blight.n = Math.min(cls.blight.max, blight.n + n);
+  blight.t = cls.blight.hold;
+}
+function purgeBlight(mul, radius) {
+  const ab = cls.ownAbility, n = blight.n, pp = player.position;
+  if (!n) return;
+  blight.n = 0;
+  const here = boss.alive && !bossAway ? boss.pos : pp, R = radius + n * 0.15;
+  const at = new THREE.Vector3(here.x, 0, here.z), dmg = n * ab.perStack * mul;
+  groundRing(at, R, ab.color, 0.7); groundRing(at, R * 0.55, 0xffffff, 0.4);
+  for (let k = 0; k < 4; k++) emitGlitter(new THREE.Vector3(at.x, 0.5 + k * 0.8, at.z), [ab.color, 0xd8ffc8, 0x2a8a3a], 12 + n * 3, R * 0.55);
+  shakeAmt = Math.max(shakeAmt, 0.35 + n * 0.08);
+  hitstop = Math.max(hitstop, n >= cls.blight.max ? 0.09 : 0.04);
+  sfx('necro_impact', { at, vol: 1, rate: 0.9 });
+  showBanner(n >= cls.blight.max ? 'Full Purge' : 'Purge');
+  hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal * n);
+  boss.hitMinionAt?.(at, R, dmg); hitHordeAt(new THREE.Vector3(pp.x, 0.5, pp.z), R, dmg);
+  if (boss.alive && !bossAway && Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) < R + 2.4) applyBossDamage(dmg, n * ab.poisePerStack * mul, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), false, mul > 1 ? 'ultimate' : 'ability');
+}
+function updateBlight(dt) {
+  if (!cls.blight) return;
+  if (blight.n > 0 && (blight.t -= dt) <= 0) { blight.n--; blight.t = 0.7; } // stop hitting and it drains away
+  if (blight.n > 0 && boss.alive && !bossAway && Math.random() < dt * (4 + blight.n * 3)) {
+    const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.6;
+    emitGlitter(new THREE.Vector3(boss.pos.x + Math.cos(a) * r, boss.pos.y + boss.def.height * Math.random(), boss.pos.z + Math.sin(a) * r), [0x7aff5a, 0x2a8a3a], 1, 0.5);
+  }
+  // Black Death: the cloud walks with him, then everything it fed bursts for double
+  if (buff.plague > 0) {
+    const pp = player.position;
+    if ((blight.tick -= dt) <= 0) {
+      blight.tick = 0.5;
+      groundRing(new THREE.Vector3(pp.x, 0, pp.z), 7, 0x7aff5a, 0.4);
+      emitGlitter(new THREE.Vector3(pp.x, 0.6, pp.z), [0x7aff5a, 0x2a8a3a, 0x0a1408], 26, 4.5);
+      hitHordeAt(new THREE.Vector3(pp.x, 0.5, pp.z), 7, 12); boss.hitMinionAt?.(pp, 7, 12);
+      if (boss.alive && !bossAway && Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) < 8.2) { applyBossDamage(12, 3, 'light', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.2, boss.pos.z), false, 'ultimate'); addBlight(1); }
+      else if (bossAway) addBlight(1);
+    }
+    blight.was = 1;
+  } else if (blight.was) { blight.was = 0; purgeBlight(1.5, 8); }
 }
 function moveInputDir() {
   const f = new THREE.Vector3();
@@ -5678,8 +5735,14 @@ function tryAbility() {
     sfx(KIT.hit || 'hit', { vol: 0.7, rate: 0.7 });
     showBanner(ab.name);
   } else if (ab.type === 'zone') {
-    kitZones.push({ x: pp.x, z: pp.z, r: ab.radius, t: 0, life: ab.time, dps: ab.dps, drain: ab.drain || 0, color: ab.color, tick: 0, pulse: 0 });
-    groundRing(at(pp.x, 0, pp.z), ab.radius, ab.color, 0.8);
+    const zp = ab.aim ? kitAimPoint(ab.range) : pp; // an aimed zone is lobbed to the crosshair
+    if (ab.aim) {
+      faceAttack(new THREE.Vector3(zp.x - pp.x, 0, zp.z - pp.z).normalize());
+      if (resolveClip(cls.light.clips[0])) playAction(cls.light.clips[0], 1.2, 0.4);
+      for (let k = 1; k <= 10; k++) { const u = k / 10; emitGlitter(at(THREE.MathUtils.lerp(pp.x, zp.x, u), 1.2 + Math.sin(u * Math.PI) * 2, THREE.MathUtils.lerp(pp.z, zp.z, u)), [ab.color], 1, 0.2); }
+    }
+    kitZones.push({ x: zp.x, z: zp.z, r: ab.radius, t: 0, life: ab.time, dps: ab.dps, drain: ab.drain || 0, color: ab.color, tick: 0, pulse: 0, blightEvery: ab.blightEvery || 0, blightT: 0 });
+    groundRing(at(zp.x, 0, zp.z), ab.radius, ab.color, 0.8);
     sfx(KIT.heavy || KIT.hit, { vol: 0.7, rate: 0.75 });
     showBanner(ab.name);
   } else if (ab.type === 'mend') {
@@ -5705,6 +5768,10 @@ function tryAbility() {
     }
     sfx(KIT.ult || 'hurt', { vol: 0.8, rate: 1.1 });
     showBanner('Savage Howl');
+  } else if (ab.type === 'purge') {
+    if (blight.n <= 0) { showBanner('No Blight'); return false; }
+    if (resolveClip(cls.light.clips[0])) playAction(cls.light.clips[0], 1.2, 0.45);
+    purgeBlight(1, ab.radius);
   } else if (ab.type === 'parry') {
     // A counter stance: a blow that lands in it is turned aside and answered (kitRiposte, from hurtPlayer)
     kitParry = { t: ab.time, ab };
@@ -5858,6 +5925,7 @@ function checkPlayerHit(a) {
   const minions = (boss.hitMinionsArc?.(p.x, p.z, f.x, f.z, a.range, a.dmg) || 0)
     + (horde && bossAway ? horde.hitArc(p.x, p.z, f.x, f.z, a.range, a.dmg * (1 + 0.12 * boon('edge'))) : 0);
   if (minions) {
+    if (cls.blight) addBlight(a.blight ?? 1); // small foes feed the Plague Doctor's Blight too
     spells.hit(cls.hitStyle || (cls.weapon ? 'blade' : 'fist'), new THREE.Vector3(p.x + f.x * 1.4, p.y + 1.1, p.z + f.z * 1.4), camera, { color: cls.hitColor });
     sfx(KIT.hit, { vol: 0.6, gap: 0.05 });
   }
@@ -5909,6 +5977,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (sleepT > 0) dmg *= 1.25;
   const wasStaggered = boss.state === 'stagger';
   const dealt = boss.takeDamage(dmg, poise, source === 'direct');
+  if (cls.blight && melee && source === 'direct' && dealt > 0) addBlight(attack?.blight ?? 1);
   if (source !== 'ultimate') earnUltimate('damage', dealt * (1 + 0.3 * boon('spark')));
   if (boon('leech') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.04 * boon('leech'));
   if (kitBuff.t > 0 && kitBuff.lifesteal && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * kitBuff.lifesteal);

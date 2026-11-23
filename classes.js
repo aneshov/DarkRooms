@@ -286,6 +286,25 @@ export const CLASSES = {
       ability: { type: 'howl', name: 'Savage Howl', cooldown: 9, radius: 6, dmg: 20, poise: 55 }, // E: a staggering roar
       bars: { vigor: 3, might: 3, agility: 4 },
     },
+    plague: {
+      name: 'Plague Doctor',
+      desc: 'A beaked physician of the pits who treats the living like a disease. His iron cane sows Blight in the foe, and with one word he makes it all burst at once.',
+      trait: 'Blight: every cane blow adds Blight to the foe (the heavy adds three, up to eight). It fades if you stop. Purge (E) spends it all.',
+      story: 'He walked into the quarantine wards with a mask and a cane and never came out the same. The sickness did not kill him; it taught him. Now he carries the cure and the cause in the same glass vials.',
+      model: 'assets/models/ps2_plague_doctor_rigged.glb',
+      animSource: 'assets/models/blue-knight.glb', // the shared sword set, swung with a cane
+      weapon: 'assets/models/ps2_plague_cane.glb', weaponH: 1.25, grip: 0.2, weaponTint: 0x8a9a84,
+      fxColors: [0x7aff5a, 0xd8ffc8, 0x2a8a3a, 0x0a1408], hitColor: 0x7aff5a,
+      height: 1.9, hp: 100, stamina: 120, speed: 7.7, armor: 0.06, atkSpeed: 1.05,
+      blight: { max: 8, hold: 7 },
+      dodge: { speed: 11.5, time: 0.44, iframes: 0.23, cost: 18 },
+      light: { cost: 12, dmg: 21, poise: 8, range: 3.2, blight: 1, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
+      heavy: { cost: 30, dmg: 54, poise: 32, range: 3.5, blight: 3, clips: ['Sword_Attack'] },
+      ability: { type: 'purge', name: 'Purge', cooldown: 8, radius: 5, perStack: 12, poisePerStack: 6, heal: 0.012, color: 0x7aff5a },
+      ult: { type: 'pestilence', name: 'Black Death', active: 7, clip: 'Sword_Attack',
+        desc: 'For 7s a choking plague cloud follows you, gnawing at everything near and filling the foe with Blight. When it ends, all of it bursts half again as hard.' },
+      bars: { vigor: 3, might: 3, agility: 3 },
+    },
   };
   
 
@@ -301,6 +320,7 @@ export const CLASSES = {
 // Arcane Barrage, Grave Spikes, Grave Call, Stone Guard, Fault Line, Pixie Dash, Starshower, Crimson Riposte, Hemorrhage,
 // Severance, Parasite Snare, Smoke Bomb, Kunai Fan, Pounce, Rend.)
 const ABILITY_C = {
+  plague: { type: 'zone', aim: true, range: 16, name: 'Miasma Flask', desc: 'Lob a flask where you aim: it bursts into a green cloud for 6s that hurts what stands in it and feeds it Blight.', cooldown: 13, radius: 4, time: 6, dps: 14, blightEvery: 1, color: 0x7aff5a },
   knight: { type: 'volley', name: 'Shield Throw', desc: 'Hurl your shield spinning at the foe: it hits hard and knocks the poise out of what it strikes.', cooldown: 10, dmg: 34, poise: 40, projectile: { speed: 28, size: 0.8, color: 0xffe0a0, homing: 0.7, count: 1, spread: 0, look: 'shuriken' } },
   samurai: { type: 'volley', name: 'Crescent Moon', desc: 'A flying cut: a crescent of steel races out along the ground, slicing whatever it passes.', cooldown: 9, dmg: 40, poise: 22, projectile: { speed: 34, size: 1.4, color: 0xff8aa8, homing: 0.3, count: 1, spread: 0, look: 'rift' } },
   mage: { type: 'rune', name: 'Gravity Rune', desc: 'Mark a spot (your target, or where you aim): a beat later it collapses in a violet implosion. Lead him onto it.', cooldown: 12, range: 16, delay: 0.9, radius: 3.6, dmg: 60, poise: 42, color: 0xa070ff },
@@ -313,6 +333,7 @@ const ABILITY_C = {
   werewolf: { type: 'dash', name: 'Throat Tear', desc: 'Lunge 7 m onto the foe and bite: you drink half of the damage it deals.', cooldown: 10, dist: 7, dmg: 48, poise: 20, drain: 0.5, color: 0xff3030 },
 };
 const ABILITY_E_DESC = {
+  plague: 'Speak the word: all the Blight on the foe within 5 m bursts. More Blight, a bigger blast, a longer stagger, and it mends you a little.',
   knight: 'Raise your shield for a moment: a blow it blocks readies an Oathbound Riposte.',
   samurai: 'Take the Iai stance: struck in it, you dash in and cut him down.',
   mage: 'Blink 7 m the way you move, out of harm’s reach.',
@@ -333,6 +354,11 @@ for (const k in ABILITY_C) if (CLASSES[k]) {
 // Fighter guide (the Abilities overlay, `renderInsight` in main.js): what each basic move does and how to play
 // the fighter. Abilities, the ultimate and the trait are read from the class itself, so they never drift.
 const INSIGHT = {
+  plague: { role: 'Melee · build and burst',
+    light: 'Quick iron-cane strikes. Each one adds a stack of Blight.',
+    heavy: 'A two-handed overhead blow that adds three stacks at once.',
+    dodge: 'A steady roll.',
+    tips: ['Build to eight Blight, then Purge (E) during his recovery for a huge burst and stagger.', 'Blight fades after 7 s without a hit, so do not sit on it. Lob a Miasma Flask (C) where he is heading to keep it going.'] },
   knight: { role: 'Melee · balanced',
     light: 'Steady sword cuts; every third swing of a chain is a heavier finisher.',
     heavy: 'A two-handed overhead blow that breaks posture.',

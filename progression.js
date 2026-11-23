@@ -12,7 +12,7 @@
 export const PROFILE_VERSION = 1;
 export const SAVE_KEY = 'dark-rooms-profile';
 
-export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'shade', 'riftblade', 'shinobi', 'werewolf'];
+export const FIGHTERS = ['knight', 'samurai', 'mage', 'necromancer', 'golem', 'fairy', 'shade', 'riftblade', 'shinobi', 'werewolf', 'plague'];
 export const BOSS_KEYS = ['warden', 'witch', 'frost', 'duelist', 'shepherd', 'lamplighter', 'hourwarden'];
 export const BOSS_SHORT = { warden: 'Morgrath', witch: 'Vesperine', frost: 'Ymir', duelist: 'Caelum', shepherd: 'Vorhal', lamplighter: 'Ossian', hourwarden: 'Velmoor' };
 // Par time for the Swift vow, seconds (about one twelfth of the boss's health)
