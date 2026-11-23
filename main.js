@@ -9,6 +9,7 @@ import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
+import { buildRunClip, aimWeaponInClip, RUN_STYLES } from './run-cycle.js';
 import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
 import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
@@ -1767,20 +1768,6 @@ if (cls.animSource && heroGltf) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
           }
-          // armHold: quiet one arm's swing (a hand carrying a sword); 0 holds it still, 1 leaves it as authored
-          for (const [side, k] of Object.entries(cls.extraAnims.armHold || {})) if (c.name === 'Run') dampArmSwing({ tracks: c.tracks.filter(t => t.name.includes(side)) }, { shoulder: k, arm: k, forearm: k, hand: k });
-          // boneTurn: re-aim a limb across a whole clip (axis in the model's space, degrees), e.g. a borrowed run's
-          // arm carrying a sword: { Run: { RightArm: [1, 0, 0, 60] } }
-          for (const [bone, [ax, ay, az, deg]] of Object.entries(cls.extraAnims.boneTurn?.[c.name] || {})) {
-            let b = null; heroGltf.scene.traverse(o => { if (!b && o.isBone && o.name.toLowerCase().endsWith(bone.toLowerCase())) b = o; });
-            const tr = c.tracks.find(t => t.name.endsWith(`${b?.name}.quaternion`));
-            if (!b || !tr) continue;
-            heroGltf.scene.updateMatrixWorld(true);
-            const root = heroGltf.scene.getWorldQuaternion(new THREE.Quaternion()), P = b.parent.getWorldQuaternion(new THREE.Quaternion()).premultiply(root.invert());
-            const R = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(ax, ay, az).normalize(), THREE.MathUtils.degToRad(deg));
-            const D = P.clone().invert().multiply(R).multiply(P), q = new THREE.Quaternion();
-            for (let k = 0; k < tr.values.length; k += 4) { q.fromArray(tr.values, k).premultiply(D).toArray(tr.values, k); }
-          }
           const old = clips.findIndex(k => k.name === c.name);
           if (old >= 0) clips.splice(old, 1);
           clips.push(c);
@@ -1849,6 +1836,11 @@ function dampArmSwing(clip, keep) {
 const RUN_ARM = { shoulder: 0.6, arm: 0.45, forearm: 0.4, hand: 0.4 };
 for (const clip of heroGltf?.animations || []) {
   if (/^(Run|Sprint_Loop)$/.test(clip.name)) dampArmSwing(clip, RUN_ARM);
+}
+// A fighter with an authored run: built on his own rig for his own speed, replacing the borrowed one
+if (cls.runCycle && heroGltf) {
+  const run = buildRunClip(heroGltf.scene, RUN_STYLES[cls.runCycle], cls.speed, cls.height);
+  if (run) heroGltf.animations = [...heroGltf.animations.filter(c => c.name !== 'Run'), run];
 }
 
 const SPAWN = [0, 0.2, 14];
@@ -1939,6 +1931,12 @@ const weaponBinding = swordGltf
     grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim,
   }) : null;
 const swordInHand = !!weaponBinding;
+// An authored run can carry the weapon on a fixed line (the Samurai's katana trailing low behind him)
+if (cls.runCycle && weaponBinding && RUN_STYLES[cls.runCycle].blade) {
+  const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local);
+  const run = heroGltf.animations.find(c => c.name === 'Run');
+  if (run) aimWeaponInClip(run, player.visual, weaponBinding.hand, axis, RUN_STYLES[cls.runCycle].blade);
+}
 // A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
 let twoHandLast = 0;
@@ -4765,6 +4763,8 @@ function updatePlayer(dt) {
     RUN = SPEED * SPRINT;
     if (hurtT <= 0 && dodgeT <= 0 && !attack && healT <= 0 && !ballForm) player.setMoveSpeed(SPEED, RUN);
   }
+  // Sprinting turns the authored stride over faster, so the planted foot still matches the ground
+  if (cls.runCycle && player.mixer) player.mixer.timeScale = player.animation === 'run' ? SPRINT : 1;
   if (chill > 0 && Math.random() < dt * 3 * chill) {
     const p = player.position;
     emitGlitter(new THREE.Vector3(p.x, p.y + 0.4 + Math.random() * 1.2, p.z), [0xbfefff, 0xffffff], 1, 0.5);

@@ -36,9 +36,7 @@ export const CLASSES = {
       story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
       model: 'assets/models/ps2_ronin_samurai_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
-      // A low, leaning sprint: the torso pitched forward, the head level, the sword arm held still and trailing
-      extraAnims: { src: 'assets/models/ps2_shade_moves.glb', map: { Lean_Forward_Sprint_inplace: 'Run' }, pinHips: ['Run'], armHold: { Right: 0.06 },
-        boneTurn: { Run: { Spine: [1, 0, 0, 13], Spine02: [1, 0, 0, 7], neck: [1, 0, 0, -16], RightArm: [1, 0, 0, 105] } } },
+      runCycle: 'samurai', // his run is authored for his rig and speed (run-cycle.js)
       weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.18, doubleJump: true,
       height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.2, // EHP 105, fastest blade, deep stamina
       flow: { max: 5, per: 0.06, hold: 3 }, // +6% swing speed per stack; stacks fade one at a time after 3 s
@@ -233,9 +231,7 @@ export const CLASSES = {
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
-      // The same low sprint, lighter: both arms tucked and quiet, the head level
-      extraAnims: { src: 'assets/models/ps2_shade_moves.glb', map: { Lean_Forward_Sprint_inplace: 'Run' }, pinHips: ['Run'], armHold: { Left: 0.4, Right: 0.4 },
-        boneTurn: { Run: { Spine: [1, 0, 0, 16], Spine02: [1, 0, 0, 9], neck: [1, 0, 0, -20] } } },
+      runCycle: 'shinobi', // his run is authored for his rig and speed (run-cycle.js)
       extraClips: ['Sword_Dash', 'Sword_Block'],
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
       // The katana on his back is part of the model; the drawn blade only appears for the ultimate
