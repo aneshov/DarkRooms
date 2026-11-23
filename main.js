@@ -582,8 +582,6 @@ const loadWitchFiles = () => (witchFiles ||= Promise.all([
   loadModel('assets/models/Meshy_AI_ps2_hollow_witch_staf_1114151256_texture.glb'),
   loadModel('assets/models/Meshy_AI_ps2_hollow_witch_rigged_20261114_animated_mixamo_All_animation.glb'),
 ]).then(([animSrc, staff, skin]) => {
-  // Arrived after a fight against the other boss began: skip the retarget, it would stall the fight
-  if (fightChosen) return [null, null];
   // New witch skin wearing the original witch's animations (only the clips she plays)
   if (animSrc && skin) {
     try {
@@ -682,7 +680,7 @@ let shepherdReady = null;
 const getShepherd = () => (shepherdReady ||= Promise.all([
   loadModel('assets/models/ps2_bone_shepherd_rigged.glb'), loadModel('assets/models/class-skeleton.glb'),
 ]).then(async ([g, skel]) => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   g.animations = bossClips(g, SHEPHERD_CLIPS);
   const b = new Boss(scene, world, g, null, SHEPHERD);
   b.setHordeModel(skel);
@@ -701,7 +699,7 @@ let lampReady = null;
 const getLamplighter = () => (lampReady ||= Promise.all([
   loadModel('assets/models/ps2_lamplighter_rigged.glb'), loadModel('assets/models/ps2_lamplighter_pole.glb'),
 ]).then(async ([g, pole]) => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   g.animations = bossClips(g, LAMP_CLIPS, 'Lamp_Slam');
   const walk = g.animations.find(c => c.name === 'Walk');
   if (walk) { const run = walk.clone(); run.name = 'Run'; g.animations.push(run); } // a long stride either way
@@ -720,7 +718,7 @@ let hourReady = null;
 const getHourwarden = () => (hourReady ||= Promise.all([
   loadModel('assets/models/ps2_hourwarden_rigged.glb'), loadModel('assets/models/ps2_hourwarden_glaive.glb'),
 ]).then(async ([g, glaive]) => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   // His swings step the hips forward; the boss moves himself, so pin them over the feet
   const rest = g.scene.getObjectByName('Hips')?.position.clone();
   if (rest) for (const c of g.animations) {
@@ -749,7 +747,7 @@ const getStarless = () => (starReady ||= Promise.all([
   loadModel('assets/models/ps2_starless_rigged.glb'), loadModel('assets/models/ps2_starless_glaive.glb'),
   loadModel('assets/models/ps2_starless_moves.glb'), loader.loadAsync('assets/models/ps2_hourwarden_rigged.glb').catch(() => null),
 ]).then(async ([g, glaive, moves, src]) => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   const borrowed = src ? retargetClips(src.scene, src.animations.filter(c => STAR_BORROWED[c.name]), g.scene, 30) || [] : [];
   g.animations = bossClips({ scene: g.scene, animations: borrowed }, STAR_BORROWED);
   const rest = g.scene.getObjectByName('Hips')?.position;
@@ -776,7 +774,7 @@ const getStarless = () => (starReady ||= Promise.all([
 }));
 let duelistReady = null;
 const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   g.animations = bossClips(g, DUELIST_CLIPS, 'Duel_Leap');
   const d = new Boss(scene, world, g, null, DUELIST);
   d.setActive(false);
@@ -786,7 +784,7 @@ const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed
 }));
 let frostReady = null;
 const getFrost = () => (frostReady ||= loadModel('assets/models/ps2_frost_giant_v2_rigged.glb').then(async g => {
-  if (fightChosen || !g) return null;
+  if (!g) return null;
   const restHips = g.scene.getObjectByName('Hips')?.position.clone();
   const clips = [];
   for (const c of g.animations) {
@@ -816,7 +814,6 @@ const getFrost = () => (frostReady ||= loadModel('assets/models/ps2_frost_giant_
 }));
 let witchReady = null;
 const getWitch = () => (witchReady ||= loadWitchFiles().then(async ([g, s]) => {
-  if (fightChosen) return null;
   const w = new Boss(scene, world, g, s, WITCH);
   w.setActive(false);
   // Ready her exactly as she will be shown, while she is still hidden
@@ -1130,100 +1127,12 @@ function applyVestment(root, vest) {
   applyVestmentLook(root, vest);
 }
 
-// The Gauntlet on boss select: every foe on a slowly turning ring, each under a shaft of its own light.
-// A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
-// front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
-// in front again, then the camera pushes in.
-const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870, hourwarden: 0x7ae8ff, starless: 0xa070ff };
-const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
-const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
-const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
-let ringPillarGeo = null, ringFadeTex = null;
-function ringPillar(i) {
-  if (!ringPillarGeo) {
-    const cv = document.createElement('canvas'); // bright at the floor, fading as it rises
-    cv.width = 4; cv.height = 64;
-    const g = cv.getContext('2d');
-    const grad = g.createLinearGradient(0, 64, 0, 0);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 4, 64);
-    ringFadeTex = new THREE.CanvasTexture(cv);
-    ringPillarGeo = new THREE.CylinderGeometry(0.9, 1.5, 30, 20, 1, true).translate(0, 15, 0);
-  }
-  if (!ring.pillars[i]) {
-    const m = new THREE.Mesh(ringPillarGeo, new THREE.MeshBasicMaterial({ map: ringFadeTex, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    scene.add(m);
-    ring.pillars[i] = m;
-  }
-  return ring.pillars[i];
-}
-const slotAngle = i => ring.rot + (i / ring.members.length) * Math.PI * 2;
-function placeRing() {
-  const n = ring.members.length;
-  const cz = FRONT.z - ring.R;
-  ring.members.forEach((b, i) => {
-    const a = slotAngle(i);
-    b.pos.set(Math.sin(a) * ring.R, 0, cz + Math.cos(a) * ring.R);
-    b.yaw = Math.atan2(ringCam.x - b.pos.x, ringCam.z - b.pos.z);
-    b.sync();
-    ring.pillars[i]?.position.set(b.pos.x, 0, b.pos.z);
-  });
-  return n;
-}
-function enterRing(objs, front) {
-  ring.members = BOSSES.map(d => objs[d.key]).filter(Boolean);
-  const n = ring.members.length;
-  ring.R = Math.max(7, n * 1.9);
-  // A low camera from far back, tilted slightly down: the whole ring sits in the band between the title and
-  // the story text, front and back foes at much the same height (the distance grows with the ring)
-  ringCam.set(0, 2.8, FRONT.z + 15 + ring.R * 0.3);
-  ringLook.set(0, -0.6, FRONT.z - ring.R);
-  const fi = Math.max(0, ring.members.indexOf(front));
-  if (!ring.on && !ring.keep) ring.rot = -(fi / n) * Math.PI * 2; // the foe you came from stays in front
-  ring.on = true;
-  ring.target = null;
-  ring.keep = null;
-  ring.members.forEach((b, i) => {
-    if (!b.root.visible) showcasePose(b);
-    b.setActive(true);
-    const m = ringPillar(i);
-    m.material.color.setHex(RING_COLORS[b.def.key] ?? 0xdfe6ff);
-    m.visible = true;
-  });
-  placeRing();
-}
-function leaveRing(next) {
-  const n = ring.members.length, i = ring.members.indexOf(next);
-  ring.on = false;
-  ring.keep = next;
-  // Turn the shortest way until `next` is at the front
-  let t = -(i / n) * Math.PI * 2;
-  t += Math.round((ring.rot - t) / (Math.PI * 2)) * Math.PI * 2;
-  ring.target = t;
-}
-function closeRing(keep) {
-  for (const b of ring.members) {
-    if (b === keep) continue;
-    b.setActive(false);
-    b.pos.copy(FRONT);
-    showcasePose(b);
-  }
-  if (keep) { keep.pos.copy(FRONT); showcasePose(keep); keep.setActive(true); }
-  ring.pillars.forEach(m => { m.visible = false; m.material.opacity = 0; });
-  ring.members = [];
-  ring.on = false;
-  ring.keep = null;
-  ring.target = null;
-  ring.k = 0;
-}
+const FOE_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870, hourwarden: 0x7ae8ff, starless: 0xa070ff };
 // The select camera eases toward its target from wherever it is, so no switch can make it jump
 const camSmooth = { pos: new THREE.Vector3(), look: new THREE.Vector3(), init: false };
 
 let lastSelT = 0;
+let modeOnShow = false; // a game mode's own screen is up: no foe stands in the hub
 let bossFocus = false, camZoom = 0;
 let showcaseFlash = 0; // brief glow on the boss that was just switched to
 const camLook = new THREE.Vector3();
@@ -1251,21 +1160,7 @@ renderer.setAnimationLoop(time => {
     THREE.MathUtils.lerp(0.2, bp.x, k),
     THREE.MathUtils.lerp(1.9, bp.y + (sc?.look ?? 2.2 * big), k),
     THREE.MathUtils.lerp(0, bp.z, k));
-  if (ring.members.length) {
-    // Leaving: hold the zoom out until the chosen foe has turned to the front, then push in
-    const turned = ring.target === null || Math.abs(ring.rot - ring.target) < 0.05;
-    ring.k = THREE.MathUtils.damp(ring.k, ring.on || !turned ? 1 : 0, 2.6, dt);
-    if (ring.on) ring.rot += dt * 0.12;
-    else if (ring.target !== null) ring.rot = THREE.MathUtils.damp(ring.rot, ring.target, 3.2, dt);
-    placeRing();
-    const e = ring.k * ring.k * (3 - 2 * ring.k);
-    camera.position.lerp(ringCam, e);
-    camLook.lerp(ringLook, e);
-    for (const b of ring.members) if (b !== boss) b.mixer?.update(dt);
-    ring.pillars.forEach((m, i) => { m.material.opacity = e * (0.38 + 0.12 * Math.sin(time / 1000 * 1.6 + i * 1.7)); });
-    if (!ring.on && turned && ring.k < 0.02) closeRing(ring.keep);
-  }
-  aura.group.visible = ring.k < 0.5 && !menuOpen;
+  aura.group.visible = !menuOpen && !modeOnShow;
   if (!camSmooth.init) { camSmooth.pos.copy(camera.position); camSmooth.look.copy(camLook); camSmooth.init = true; }
   const ease = 1 - Math.exp(-7 * dt);
   camSmooth.pos.lerp(camera.position, ease);
@@ -1444,7 +1339,11 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter(), hourwarden: getHourwarden(), starless: getStarless() };
+// Foes load one at a time, only when asked for: the one you browse to, or the next one of a run. Adding bosses
+// therefore costs nothing up front, however long the roster gets.
+const FOE_LOADERS = { warden: async () => warden, witch: getWitch, frost: getFrost, duelist: getDuelist, shepherd: getShepherd, lamplighter: getLamplighter, hourwarden: getHourwarden, starless: getStarless };
+const liveFoes = { warden };
+const foe = key => FOE_LOADERS[key]().then(b => { if (b) liveFoes[key] = b; return b; });
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 // The Gauntlet: a fifth entry after the bosses, every foe back to back
@@ -1481,6 +1380,41 @@ const WAVE_BOSSES = ['warden', 'witch', 'frost', 'duelist'];
 let wavesMode = false;
 let endlessFirst = Prog.endlessNext(null);
 const ENTRIES = [...BOSSES, GAUNTLET, ENDLESS, WAVES, TRIAL];
+// ---------- Each game mode has its own screen ----------
+const hexCss = n => '#' + n.toString(16).padStart(6, '0');
+function hideModeStage() { const el = $('mode-stage'); el.className = 'hidden'; el.innerHTML = ''; document.body.classList.remove('mode-up'); }
+function showModeStage(def) {
+  const el = $('mode-stage');
+  document.body.classList.add('mode-up');
+  if (def === GAUNTLET) {
+    const g = profile.gauntlet;
+    el.className = 'ms-gauntlet';
+    el.innerHTML = `<div class="ms-arches">${Prog.GAUNTLET_ORDER.map((k, i) => `<div class="ms-arch${i < g.reach ? ' won' : ''}" style="--c:${hexCss(FOE_COLORS[k])};--i:${i}"><b>${Prog.ROMAN[i + 1]}</b><i></i><span>${Prog.BOSS_SHORT[k]}</span></div>`).join('')}</div>
+      <div class="ms-copy">Eight doors. One life. Flasks refill between foes; wounds only half close.</div>
+      <div class="ms-stat">${g.clears ? `Conquered ${g.clears}× · best ${Prog.formatTime(g.best)}` : g.reach ? `Furthest: door ${Prog.ROMAN[g.reach]}` : 'No door has been opened'}</div>`;
+  } else if (def === ENDLESS) {
+    const e = profile.endless;
+    el.className = 'ms-endless';
+    el.innerHTML = `<div class="ms-well">${Array.from({ length: 9 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+      <div class="ms-depth"><small>Deepest descent</small><b>${e.best || 0}</b><small>${e.best === 1 ? 'foe' : 'foes'} felled</small></div>
+      <div class="ms-copy">Random foes, each a depth deeper. Choose a boon between rounds. It only ends when you do.</div>`;
+  } else if (def === WAVES) {
+    const w = profile.waves;
+    const acts = WAVE_BOSSES.map((k, a) => `<div class="ms-act"><div class="ms-pips">${Array.from({ length: 5 }, (_, i) => { const n = a * 5 + i + 1; return `<i class="${i === 4 ? 'boss ' : ''}${n <= w.best ? 'done' : ''}"></i>`; }).join('')}</div><span>${Prog.BOSS_SHORT[k]}</span></div>`).join('');
+    el.className = 'ms-night';
+    el.innerHTML = `<div class="ms-moon"></div><div class="ms-sun"></div><div class="ms-acts">${acts}</div>
+      <div class="ms-copy">Twenty waves until dawn. Four hordes, then a boss, four times over. Three flasks an act.</div>
+      <div class="ms-stat">${w.clears ? `Dawn reached ${w.clears}×` : w.best ? `Furthest: wave ${w.best} of 20` : 'The sun has not risen yet'}</div>`;
+  } else {
+    const t = profile.trials, day = t.days[todayTrial.key];
+    el.className = 'ms-trial';
+    el.innerHTML = `<div class="ms-cards"><div class="ms-card side" style="--r:-9deg"><small>Mutator</small><b>${todayTrial.mutators[0].name}</b><p>${todayTrial.mutators[0].desc}</p></div>
+      <div class="ms-card main" style="--c:${hexCss(FOE_COLORS[todayTrial.boss])}"><small>${todayTrial.key}</small><b>${trialBoss.short}</b><p>Depth ${Prog.ROMAN[todayTrial.depth]}</p><em>${day?.won ? 'Cleared today' : day ? `${day.tries} ${day.tries === 1 ? 'attempt' : 'attempts'}` : 'Untried'}</em></div>
+      <div class="ms-card side" style="--r:9deg"><small>Mutator</small><b>${todayTrial.mutators[1].name}</b><p>${todayTrial.mutators[1].desc}</p></div></div>
+      <div class="ms-copy">One foe, the same for everyone today. Win on consecutive days to build a streak.</div>
+      <div class="ms-stat">Streak ${t.streak} · best ${t.bestStreak}</div>`;
+  }
+}
 await new Promise(resolve => {
   let idx = 0;
   let done = false;
@@ -1604,40 +1538,37 @@ await new Promise(resolve => {
     const token = ++bossToken;
     $('sel-name').textContent = def.epithet;
     $('sel-count').textContent = `${idx + 1} / ${ENTRIES.length}`;
-    $('sel-story').textContent = g ? `${def.story} — ${def.style}` : `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
+    $('sel-story').textContent = g || tr ? '' : `${def.story} — ${def.style} Arena: ${ARENA_NAMES[def.arena] || ARENA_NAMES.hub}.`;
     bossMeta();
     arena.setMood(g ? 'gauntlet' : tr ? todayTrial.boss : def.key); // the hub leans toward this foe's arena
     $('sel-go').disabled = true;
     const spinner = setTimeout(() => $('sel-loading').classList.remove('hidden'), 120);
-    // The Gauntlet needs every boss ready; it shows the first of them
-    const next = g ? (await Promise.all(Object.values(bossObjs)), await bossObjs.warden) : await bossObjs[tr ? todayTrial.boss : def.key];
+    // A game mode has its own screen and needs no foe yet; a single boss loads now, and only him
+    if (g || tr) {
+      clearTimeout(spinner);
+      $('sel-loading').classList.add('hidden');
+      boss.setActive(false);
+      for (const m of boss.mats) m.emissiveIntensity = 0;
+      modeOnShow = true;
+      showModeStage(def);
+      $('sel-go').disabled = false;
+      return;
+    }
+    hideModeStage();
+    modeOnShow = false;
+    const next = await foe(def.key);
     clearTimeout(spinner);
     if (token !== bossToken) return;
     $('sel-loading').classList.add('hidden');
     $('sel-go').disabled = false;
-    if (g) {
-      const objs = Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v])));
-      if (token !== bossToken) return;
-      for (const m of boss.mats) m.emissiveIntensity = 0;
-      enterRing(objs, boss); // the foe on show stays in front; the camera pulls back from him
-      arena.setMood('gauntlet');
-      return;
-    }
-    if (ring.members.length && ring.members.includes(next)) {
-      for (const m of boss.mats) m.emissiveIntensity = 0;
-      leaveRing(next); // turn him to the front, then push in
-      boss = next;
-      showcaseFlash = 1;
-      return;
-    }
     if (next && next !== boss) {
       for (const m of boss.mats) m.emissiveIntensity = 0;
       boss.setActive(false);
       boss = next;
       showcasePose(boss);
-      boss.setActive(true);
       showcaseFlash = 1;
     }
+    boss.setActive(true);
   };
   const step = d => { if (done) return; idx = (idx + d + ENTRIES.length) % ENTRIES.length; update(); };
   const confirm = () => {
@@ -1650,13 +1581,7 @@ await new Promise(resolve => {
     gauntlet = ENTRIES[idx] === GAUNTLET || endless || wavesMode;
     trialRun = ENTRIES[idx] === TRIAL;
     if (trialRun) depth = todayTrial.depth;
-    if (ring.members.length) {
-      // Into the fight: the Gauntlet opens with Morgrath; a single foe keeps his place at the front
-      if (endless) boss = ring.members.find(b => b.def.key === endlessFirst) || boss;
-      else if (wavesMode) boss = ring.members.find(b => b.def.key === WAVE_BOSSES[0]) || boss;
-      else if (gauntlet) boss = ring.members.find(b => b.def.key === Prog.GAUNTLET_ORDER[0]) || boss;
-      closeRing(boss);
-    }
+    hideModeStage();
     $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
     $('loading').textContent = `Summoning the ${cls.name}...`;
     $('progress-open').classList.add('hidden');
@@ -1683,6 +1608,13 @@ await new Promise(resolve => {
 });
 // The boss that was not picked is never drawn again: keep it out of the pre-fight texture upload
 fightChosen = true;
+// A run opens on its first foe: only now is he loaded
+if (gauntlet || trialRun) {
+  $('loading').textContent = 'The dark gathers...';
+  const first = await foe(endless ? endlessFirst : wavesMode ? WAVE_BOSSES[0] : gauntlet ? Prog.GAUNTLET_ORDER[0] : todayTrial.boss) || boss;
+  if (first !== boss) { boss.setActive(false); boss = first; showcasePose(boss); }
+  boss.setActive(true);
+}
 const depthMods = () => Prog.DEPTHS[depth];
 // Daily Trial mutators in force this fight (empty outside a trial)
 const MUT = new Set(trialRun ? todayTrial.mutators.map(m => m.id) : []);
@@ -1710,17 +1642,14 @@ function applyDepth() {
   $('boss-name').textContent = (gauntlet ? stageTag() : '') + boss.def.name + tag;
 }
 applyDepth();
-if (!gauntlet) {
-  if (boss !== warden) warden.root.userData.inactiveBoss = true;
-  for (const pending of [getWitch(), getFrost(), getDuelist(), getShepherd(), getLamplighter(), getHourwarden()]) pending.then(b => { if (b && b !== boss) b.root.userData.inactiveBoss = true; });
-}
+if (boss !== warden) warden.root.userData.inactiveBoss = true;
 // The Gauntlet's running order and progress
-gauntletOrder = wavesMode ? await Promise.all(WAVE_BOSSES.map(k => bossObjs[k])) : endless ? [boss] : gauntlet ? await Promise.all(Prog.GAUNTLET_ORDER.map(k => bossObjs[k])) : null;
+gauntletOrder = wavesMode ? [...WAVE_BOSSES] : endless ? [boss.def.key] : gauntlet ? [...Prog.GAUNTLET_ORDER] : null; // keys: each foe loads when his turn nears
+queueNextFoe();
 if (wavesMode) {
   horde = new Horde(scene, await loadModel('assets/models/class-skeleton.glb'));
   horde.onKill = m => { fight.hits++; earnUltimate('damage', m.maxHp * 1.5); };
 }
-const allBosses = endless ? Object.fromEntries(await Promise.all(Object.entries(bossObjs).map(async ([k, v]) => [k, await v]))) : null;
 $('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${['Four', 'Five', 'Six', 'Seven', 'Eight'][Prog.GAUNTLET_ORDER.length - 4] || Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
 
@@ -3162,8 +3091,10 @@ function resetGame() {
     // A new descent: a fresh random first foe, no boons, back to the surface
     for (const k in BOON) delete BOON[k];
     applyBoons();
+    // (a foe that is already loaded, so the retry is instant)
+    const ready = Object.keys(liveFoes).filter(k => k !== boss.def.key);
     gauntletOrder.length = 0;
-    gauntletOrder.push(allBosses[Prog.endlessNext(boss.def.key)]);
+    gauntletOrder.push(ready.length ? ready[Math.floor(Math.random() * ready.length)] : boss.def.key);
     gStage = -1;
     depth = 0;
   }
@@ -3224,15 +3155,19 @@ function resetGame() {
 // ---------- The Gauntlet: carry on to the next foe ----------
 // Put boss `i` of the running order in the arena (its own arena, sounds and name), at full health
 function gauntletSwap(i) {
-  if (gStage === i && boss === gauntletOrder[i]) return;
+  const next = liveFoes[gauntletOrder[i]] || boss;
+  if (gStage === i && boss === next) return;
   gStage = i;
+  const old = boss;
   boss.reset(); // clears its lingering runes, ice and shots
   boss.setActive(false);
-  boss = gauntletOrder[i];
+  boss = next;
+  if (old !== boss) parkFoe(old);
   boss.root.userData.inactiveBoss = false;
   boss.setDepth(Prog.DEPTHS[0]);
   boss.setActive(true);
   boss.reset();
+  queueNextFoe();
   boss.pose.rotation.x = 0;
   for (const m of boss.mats) m.emissiveIntensity = 0;
   arena.dispose();
@@ -3240,6 +3175,22 @@ function gauntletSwap(i) {
   audio.load(bossSfx(boss.def));
   audio.setRoom(boss.def?.sfx?.room ?? 0.22);
   $('boss-name').textContent = stageTag() + boss.def.name;
+}
+// A foe whose turn is over gives back his graphics memory (three.js uploads it again if he ever returns)
+function parkFoe(b) {
+  b.root.userData.inactiveBoss = true;
+  const seen = new Set();
+  b.root.traverse(o => {
+    if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+    for (const m of [].concat(o.material || [])) for (const slot of TEXTURE_SLOTS) if (m[slot] && !seen.has(m[slot])) { seen.add(m[slot]); m[slot].dispose(); }
+  });
+}
+// The next foe of a run loads quietly while this one is fought, so the change of foe has nothing left to wait for
+function queueNextFoe() {
+  if (!gauntletOrder) return;
+  if (endless && gauntletOrder.length <= gStage + 1) gauntletOrder.push(Prog.endlessNext(gauntletOrder[gStage] ?? boss.def.key));
+  const k = gauntletOrder[gStage + 1];
+  if (k) setTimeout(() => foe(k), 1800);
 }
 let gauntletTimer = 0;
 function gauntletNext() {
@@ -3250,14 +3201,14 @@ function gauntletNext() {
     $('fade').classList.add('on');
     gauntletTimer = setTimeout(() => {
       if (ended) return;
-      if (endless) {
-        gauntletOrder.push(allBosses[Prog.endlessNext(boss.def.key)]);
-        chooseBoon(nextFoe);
-      } else nextFoe();
+      if (endless) chooseBoon(nextFoe);
+      else nextFoe();
     }, 750);
   }, 3600);
 }
-function nextFoe() {
+async function nextFoe() {
+  if (ended) return;
+  await foe(gauntletOrder[gStage + 1]); // normally already here (queueNextFoe)
   if (ended) return;
   gauntletSwap(gStage + 1);
   if (endless) { depth = Prog.endlessDepth(gStage + 1); applyDepth(); }
@@ -3331,7 +3282,7 @@ function chooseBoon(done) {
   player.pause();
   if (document.pointerLockElement) document.exitPointerLock();
   const nextDepth = Prog.endlessDepth(gStage + 2);
-  $('boons-sub').textContent = `Round ${gStage + 1} survived · next: ${Prog.BOSS_SHORT[gauntletOrder[gStage + 1].def.key]}${nextDepth ? `, Depth ${Prog.ROMAN[nextDepth]}` : ''}`;
+  $('boons-sub').textContent = `Round ${gStage + 1} survived · next: ${Prog.BOSS_SHORT[gauntletOrder[gStage + 1]]}${nextDepth ? `, Depth ${Prog.ROMAN[nextDepth]}` : ''}`;
   const list = $('boon-list');
   list.innerHTML = '';
   picks.forEach((b, i) => {
@@ -6453,6 +6404,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   audio,
   THREE, renderer, scene, camera, player, get boss() { return boss; }, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
+  get liveFoes() { return Object.keys(liveFoes); }, get gauntletOrder() { return gauntletOrder; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },

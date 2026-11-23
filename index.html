@@ -220,6 +220,51 @@
       #fade.on { opacity: 1; }
       #toast.show { transform: translate(-50%, 0); opacity: 1; }
       #pause button { margin-top: 12px; }
+      /* Game modes: each has a screen of its own, drawn over the hub */
+      #mode-stage { position: absolute; inset: 0; z-index: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 176px 76px 132px; box-sizing: border-box; overflow: hidden; pointer-events: none; color: #dfe4ff; }
+      #mode-stage.hidden { display: none; }
+      body.mode-up .logo, body.mode-up .sel-middle, body.mode-up .sel-bottom { position: relative; z-index: 2; }
+      body.mode-up #insight-open, body.mode-up #progress-open, body.mode-up #settings-open { z-index: 2; }
+      body.mode-up #sel-story { display: none; }
+      body.mode-up .arrows { position: absolute !important; left: 14px !important; right: 14px !important; top: 50% !important; width: auto !important; transform: translateY(-50%) !important; display: flex !important; justify-content: space-between !important; pointer-events: none; }
+      body.mode-up .arrows .arrow { pointer-events: auto; }
+      body.mode-up #sel-count { position: relative; z-index: 3; }
+      #mode-stage .ms-card p { font-family: 'VT323', monospace !important; font-size: 17px !important; line-height: 1 !important; margin: 0 !important; text-transform: none !important; letter-spacing: 0 !important; }
+      .ms-copy { font-family: 'VT323', monospace; font-size: 22px; line-height: 1.15; text-align: center; max-width: 720px; margin-top: 18px; color: #cfd6ff; text-shadow: 0 2px 0 #000; }
+      .ms-stat { font-size: 10px; margin-top: 10px; color: #ffe08a; text-align: center; text-shadow: 0 2px 0 #000; }
+      .ms-gauntlet { background: linear-gradient(#08070f, #14101f 62%, #05040a); }
+      .ms-arches { display: flex; gap: clamp(4px, .9vw, 12px); align-items: flex-end; max-width: 100%; }
+      .ms-arch { position: relative; width: clamp(34px, 8.6vw, 112px); height: clamp(120px, 28vh, 210px); padding-top: 12px; box-sizing: border-box; text-align: center; border-radius: 999px 999px 0 0; background: linear-gradient(#17141f, #0a0910); box-shadow: inset 0 0 0 2px #3a3650, inset 0 0 0 5px #08070c; animation: ms-rise .5s calc(var(--i) * 50ms) both; overflow: hidden; }
+      .ms-arch b { display: block; margin-top: 16px; font-size: clamp(8px, 1.1vw, 13px); color: #8a86a8; }
+      .ms-arch i { position: absolute; left: 22%; right: 22%; bottom: 34px; top: 56px; border-radius: 99px 99px 0 0; background: linear-gradient(transparent, var(--c)); opacity: .22; }
+      .ms-arch span { position: absolute; left: 0; right: 0; bottom: 11px; font-size: clamp(5px, .72vw, 9px); color: #b8b4d4; }
+      .ms-arch.won { box-shadow: inset 0 0 0 2px var(--c), inset 0 0 0 5px #08070c, 0 0 18px -4px var(--c); }
+      .ms-arch.won i { opacity: .85; } .ms-arch.won b { color: #fff; }
+      @keyframes ms-rise { from { transform: translateY(26px); opacity: 0; } }
+      .ms-endless { background: radial-gradient(circle at 50% 50%, #000 0 9%, #0a0620 34%, #1a0d3e 72%, #0b0618); }
+      .ms-well { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+      .ms-well i { position: absolute; width: 120vmax; height: 120vmax; left: -60vmax; top: -60vmax; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(150, 112, 255, .55); animation: ms-fall 7.2s calc(var(--i) * -.8s) linear infinite; }
+      @keyframes ms-fall { from { transform: scale(1); opacity: 0; } 12% { opacity: .9; } to { transform: scale(.012); opacity: .1; } }
+      .ms-depth { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-shadow: 0 3px 0 #000; }
+      .ms-depth b { font-size: clamp(48px, 9vw, 84px); line-height: 1; color: #fff; } .ms-depth small { font-size: 9px; color: #b9a4ff; }
+      .ms-endless .ms-copy { position: relative; }
+      .ms-night { background: linear-gradient(100deg, #070a24 0%, #101442 48%, #3c2458 76%, #b85a48 93%, #f2b070 100%); }
+      .ms-moon { position: absolute; left: 7%; top: 19%; width: clamp(50px, 8vw, 92px); aspect-ratio: 1; border-radius: 50%; background: #eef0ff; box-shadow: 0 0 34px 8px rgba(190, 205, 255, .5), inset -14px -6px 0 #c6cce8; }
+      .ms-sun { position: absolute; right: -44px; bottom: 26%; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(#fff2c8, #ffb45e 58%, transparent 72%); }
+      .ms-acts { position: relative; display: flex; gap: clamp(8px, 2.2vw, 30px); }
+      .ms-act { text-align: center; } .ms-act span { display: block; margin-top: 10px; font-size: clamp(6px, .85vw, 10px); color: #fff; text-shadow: 0 2px 0 #000; }
+      .ms-pips { display: flex; align-items: center; gap: clamp(3px, .5vw, 7px); }
+      .ms-pips i { width: clamp(8px, 1.3vw, 16px); aspect-ratio: 1; transform: rotate(45deg); background: rgba(10, 10, 40, .8); box-shadow: 0 0 0 2px #aab4f0; }
+      .ms-pips i.boss { width: clamp(13px, 2vw, 25px); box-shadow: 0 0 0 2px #ffcf7a; }
+      .ms-pips i.done { background: #ffe9a8; box-shadow: 0 0 10px 2px rgba(255, 220, 140, .8); }
+      .ms-night .ms-copy, .ms-night .ms-stat { position: relative; }
+      .ms-trial { background: radial-gradient(ellipse at 50% 40%, #2a1f12, #120c08 62%, #080505); }
+      .ms-cards { display: flex; align-items: center; gap: 4px; }
+      .ms-card { width: clamp(92px, 17vw, 176px); min-height: clamp(130px, 27vh, 200px); padding: 12px 9px; box-sizing: border-box; text-align: center; background: linear-gradient(160deg, #2c2318, #15100a); box-shadow: 0 0 0 2px #c8a860, 0 0 0 5px #15100a, 0 12px 24px #000; display: flex; flex-direction: column; gap: 9px; justify-content: center; }
+      .ms-card.side { transform: rotate(var(--r)) translateY(12px); } .ms-card.main { position: relative; z-index: 1; transform: scale(1.08); box-shadow: 0 0 0 2px var(--c), 0 0 0 5px #15100a, 0 0 26px -4px var(--c), 0 12px 24px #000; }
+      .ms-card small { font-size: 7px; color: #c8a860; } .ms-card b { font-size: clamp(9px, 1.3vw, 15px); line-height: 1.4; color: #fff; }
+      .ms-card p { margin: 0 !important; font-family: 'VT323', monospace; font-size: 18px !important; line-height: 1.05 !important; color: #e4d8c0; } .ms-card em { font-style: normal; font-size: 7px; color: #ffe08a; }
+      @media (prefers-reduced-motion: reduce) { .ms-well i, .ms-arch { animation: none; } .ms-well i { transform: scale(calc(1 - var(--i) * .11)); opacity: .5; } }
       /* Endless Descent: a boon between rounds, drawn over the black fade */
       #boons { z-index: 5; background: rgba(5,5,15,.7) !important; }
       #boons h1 { color: #e8d8a8 !important; font-size: 38px !important; margin-bottom: 4px; }
@@ -355,6 +400,7 @@
           <button id="play-btn" class="hidden">ENTER ARENA</button>
           <div class="sel-hint"><span class="kb">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</span><span class="gp">D-pad to browse &nbsp;·&nbsp; A select &nbsp;·&nbsp; LB abilities &nbsp;·&nbsp; X progress &nbsp;·&nbsp; Y settings</span></div>
         </div>
+        <div id="mode-stage" class="hidden"></div>
         <div class="credit">Dark Rooms · v1.0</div>
         <button id="insight-open" class="hidden">Abilities</button>
         <button id="progress-open" class="hidden">Progress</button>

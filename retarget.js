@@ -259,7 +259,7 @@ export const STRIKE = {
   Lamp_Sweep: [0.2, 0.28], Lamp_Thrust: [0.15, 0.27], Lamp_Slam: [0.24, 0.28],
   // Velmoor (his own clips: the glaive hand's speed)
   Hour_Sweep: [0.12, 0.19], Hour_Slam: [0.24, 0.3], Hour_Spin: [0.3, 0.44],
-  Star_Sweep: [0.12, 0.19], Star_Slam: [0.24, 0.3], Star_Spin: [0.3, 0.44],
+  Star_Sweep: [0.46, 0.54], Star_Slam: [0.63, 0.71], Star_Spin: [0.3, 0.44], Star_Plant: [0.69, 0.73],
 };
 
 // Clips that should play at their own speed and freeze on the last frame when a move lasts longer
