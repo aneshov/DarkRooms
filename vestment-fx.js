@@ -19,6 +19,7 @@ export const VESTMENT_FX = {
   rime: { prop: 'iceCrown', motes: { colors: [0xeaf8ff, 0x9fdcff], rate: 18, rise: -0.7, spread: 0.75, size: 0.045, life: 1.6, from: 'top' }, light: 0x8ad8ff },
   eclipse: { prop: 'eclipseHalo', motes: { colors: [0x9a8aff, 0x5a3ad0, 0xe0dcff], rate: 16, rise: 0.4, spread: 0.6, size: 0.05, life: 1.6 } },
   clockwork: { perk: 'afterimages that trail behind you', echo: { count: 3, every: 0.07, color: 0x5ad8ff }, motes: { colors: [0x9ae8ff, 0xd8f4ff], rate: 8, rise: 0.2, spread: 0.6, size: 0.035, life: 1.6 } },
+  horizon: { perk: 'a void for skin and two black holes circling you', wisps: { count: 2, color: 0xa070ff, radius: 0.85, hole: true }, motes: { colors: [0xa070ff, 0xe8dcff, 0x3a1890], rate: 12, rise: -0.15, spread: 0.7, size: 0.035, life: 1.2 } },
   moonsilver: { prop: 'crescent', motes: { colors: [0xffffff, 0xd8e4ff, 0xb8c8ff], rate: 18, rise: 0.45, spread: 0.6, size: 0.045, life: 1.5 }, light: 0xd8e4ff },
   barrow: { perk: 'three soul-wisps circling you', wisps: { count: 3, color: 0x8aff6a, radius: 0.75 }, motes: { colors: [0x7aff5a, 0xd8ffc8, 0x2a6a1a], rate: 6, rise: 0.5, spread: 0.6, size: 0.04, life: 1.4 }, light: 0x6aff4a },
   lantern: { perk: 'a living shadow, smoke rising off it', motes: { colors: [0x3a3a44, 0x5a5a66, 0x26262e], rate: 30, rise: 0.9, spread: 0.35, size: 0.09, life: 1.6, swirl: 0.15 } },
@@ -365,8 +366,15 @@ export function createVestmentFx(scene) {
       a.wisps = [];
       for (let i = 0; i < cfg.wisps.count; i++) {
         const w = new THREE.Group();
-        w.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), add(0xeaffe0, 1)));
-        w.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), add(cfg.wisps.color, 0.35)));
+        if (cfg.wisps.hole) { // a tiny black hole: a dark core inside a bright tilted ring
+          w.add(new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: 0x000000 })));
+          const disc = new THREE.Mesh(new THREE.RingGeometry(0.085, 0.17, 20), add(cfg.wisps.color, 0.9));
+          disc.rotation.x = Math.PI / 2 - 0.4;
+          w.add(disc);
+        } else {
+          w.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), add(0xeaffe0, 1)));
+          w.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), add(cfg.wisps.color, 0.35)));
+        }
         w.scale.setScalar(height / 1.8);
         scene.add(w);
         a.wisps.push(w);
@@ -460,7 +468,7 @@ export function createVestmentFx(scene) {
           w.visible = on;
           const ang = a.t * (1.3 + i * 0.25) + (i / a.wisps.length) * TAU;
           w.position.set(origin.x + Math.cos(ang) * W.radius * s, origin.y + a.height * (0.35 + 0.22 * i) + Math.sin(a.t * 2 + i) * 0.08, origin.z + Math.sin(ang) * W.radius * s);
-          if (on && Math.random() < dt * 22) emitAt(w.position, [W.color, 0xd8ffc8], 0.035 * s, 0.7);
+          if (on && Math.random() < dt * 22) emitAt(w.position, [W.color, W.hole ? 0xe8dcff : 0xd8ffc8], 0.035 * s, 0.7);
         });
       }
       if (a.echoes) {

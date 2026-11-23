@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createWorld, fitModel } from './rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
 import { Horde, waveRoster } from './horde.js';
-import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, BOSSES } from './boss.js';
+import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
@@ -739,6 +739,35 @@ const getHourwarden = () => (hourReady ||= Promise.all([
   await warmBoss(b);
   return b;
 }));
+// Noctael has no clips of his own yet: the Keeper's glaive set, retargeted onto his rig (a fresh parse, because
+// getHourwarden renames the clips of the shared cached copy)
+const STAR_CLIPS = {
+  Hour_Idle: ['Idle'], Spear_Walk_inplace: ['Walk'], Hit_Reaction: ['Hit_Knockback'], Dead: ['Death01'], Zombie_Scream: ['Star_Scream'],
+  Hour_Sweep: ['Star_Sweep'], Hour_Slam: ['Star_Slam'], Hour_Spin: ['Star_Spin'], Hour_Plant: ['Star_Plant'], Hour_Cast: ['Star_Cast'], Hour_Pull: ['Star_Pull'],
+};
+let starReady = null;
+const getStarless = () => (starReady ||= Promise.all([
+  loadModel('assets/models/ps2_starless_rigged.glb'), loadModel('assets/models/ps2_starless_glaive.glb'),
+  loader.loadAsync('assets/models/ps2_hourwarden_rigged.glb').catch(() => null),
+]).then(async ([g, glaive, src]) => {
+  if (fightChosen || !g) return null;
+  if (src) {
+    const wanted = src.animations.filter(c => STAR_CLIPS[c.name]);
+    for (const c of wanted) if (/^Hour_(Sweep|Slam|Spin|Plant|Cast|Pull)$/.test(c.name)) {
+      const rest = src.scene.getObjectByName('Hips')?.position;
+      for (const t of c.tracks) if (rest && /Hips\.position$/.test(t.name)) for (let i = 0; i < t.values.length; i += 3) { t.values[i] = rest.x; t.values[i + 2] = rest.z; }
+    }
+    g.animations = retargetClips(src.scene, wanted, g.scene, 30) || [];
+  }
+  g.animations = bossClips(g, STAR_CLIPS, 'Star_Slam');
+  const walk = g.animations.find(c => c.name === 'Walk');
+  if (walk) { const run = walk.clone(); run.name = 'Run'; g.animations.push(run); }
+  const b = new Boss(scene, world, g, glaive, STARLESS);
+  b.setActive(false);
+  showcasePose(b);
+  await warmBoss(b);
+  return b;
+}));
 let duelistReady = null;
 const getDuelist = () => (duelistReady ||= loadModel('assets/models/ps2_eclipsed_duelist_rigged.glb').then(async g => {
   if (fightChosen || !g) return null;
@@ -1099,7 +1128,7 @@ function applyVestment(root, vest) {
 // A ring scales with the roster: it simply widens as bosses are added. The foe you came from stands at the
 // front of it, so the camera pulls back from him; going back to a single foe turns the ring until that foe is
 // in front again, then the camera pushes in.
-const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870, hourwarden: 0x7ae8ff };
+const RING_COLORS = { warden: 0xff5a2a, witch: 0x5cff9a, frost: 0x7ad8ff, duelist: 0x9a8aff, shepherd: 0x9aff6a, lamplighter: 0xffc870, hourwarden: 0x7ae8ff, starless: 0xa070ff };
 const FRONT = new THREE.Vector3(0, 0, -10); // where a single showcased foe stands
 const ring = { on: false, k: 0, members: [], pillars: [], rot: 0, target: null, keep: null, R: 8 };
 const ringCam = new THREE.Vector3(), ringLook = new THREE.Vector3();
@@ -1239,7 +1268,7 @@ renderer.setAnimationLoop(time => {
   camLook.copy(camSmooth.look);
   camera.lookAt(camLook);
   aura.group.position.copy(bp);
-  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse', shepherd: 'grave', lamplighter: 'lamp', hourwarden: 'time' }[boss.def.key] || 'red');
+  aura.setPalette({ witch: 'purple', frost: 'ice', duelist: 'eclipse', shepherd: 'grave', lamplighter: 'lamp', hourwarden: 'time', starless: 'purple' }[boss.def.key] || 'red');
   vfx.update(dt);
   if (preview) {
     preview.obj.visible = !menuOpen;
@@ -1409,14 +1438,14 @@ for (const p of Object.values(builtPreviews)) {
 }
 
 // ---------- Boss select: browse the bosses standing in the arena ----------
-const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter(), hourwarden: getHourwarden() };
+const bossObjs = { warden, witch: getWitch(), frost: getFrost(), duelist: getDuelist(), shepherd: getShepherd(), lamplighter: getLamplighter(), hourwarden: getHourwarden(), starless: getStarless() };
 bossFocus = true;
 let depth = 0; // chosen difficulty (progression.js DEPTHS), may deepen after a victory
 // The Gauntlet: a fifth entry after the bosses, every foe back to back
 const GAUNTLET = {
   key: 'gauntlet', epithet: 'The Gauntlet', short: 'The Gauntlet', arena: 'inferno',
-  story: 'Morgrath, Vesperine, Ymir, Vorhal, Ossian, Velmoor, then Caelum: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
-  style: 'Seven arenas, one life.',
+  story: 'Morgrath, Vesperine, Ymir, Vorhal, Ossian, Velmoor, Caelum, then Noctael: one after another, no rest between. Your flasks refill between foes; your wounds only half close.',
+  style: 'Eight arenas, one life.',
 };
 let gauntlet = false;
 // The Daily Trial: today's seeded foe, depth and two mutators (progression.js), the same for everyone today
@@ -2975,6 +3004,7 @@ function addChill(n) {
 }
 // Vorhal's crook drags the fighter to his feet over a quarter second
 let pullT = 0;
+const gravDrift = { x: 0, z: 0 };
 const pullFrom = new THREE.Vector3(), pullTo = new THREE.Vector3();
 // Ossian's darkness (seconds left; a struck lamp ends it) and his flare's blindness (seconds left)
 let darkT = 0, blindT = 0;
@@ -4761,6 +4791,19 @@ function updatePlayer(dt) {
     player.teleport([THREE.MathUtils.lerp(pullFrom.x, pullTo.x, k), Math.max(0.2, player.position.y), THREE.MathUtils.lerp(pullFrom.z, pullTo.z, k)]);
     if (pullT === 0) player.setVelocity([0, Math.min(0, player.velocity.y), 0]); // arrive and stop: no sliding on into him
   }
+  // Gravity: a push on top of the fighter's own stride, so they keep their footing and can run against it.
+  // The controller's boost decays by exp(-c dt) each step (c 10 grounded, 1.5 airborne), so adding p(1 - decay)
+  // per frame settles at exactly p. A roll cuts through it; it never pushes anyone over the edge.
+  if (gravDrift.x || gravDrift.z) {
+    if (pullT <= 0 && !ended && dt > 0) {
+      const p = player.position, add = (dodgeT > 0 ? 0.3 : 1) * (1 - Math.exp(-(player.grounded ? 10 : 1.5) * dt)) / dt;
+      if (!(Math.hypot(p.x, p.z) > 28.5 && p.x * gravDrift.x + p.z * gravDrift.z > 0)) {
+        const v = player.velocity;
+        player.setVelocity([v.x + gravDrift.x * add, v.y, v.z + gravDrift.z * add]);
+      }
+    }
+    gravDrift.x = gravDrift.z = 0;
+  }
   hurtFlash = Math.max(0, hurtFlash - dt * 2);
   if (hurtT > 0) {
     hurtT = Math.max(0, hurtT - dt);
@@ -6084,6 +6127,9 @@ const bossCtx = {
     if (kind === 'shatter') showBanner('The Hourglass Shatters');
     if (kind === 'rewind') showBanner(n > 1 ? `Time Rewinds · ${Math.round(n)} Undone` : 'Time Rewinds');
   },
+  // Noctael's gravity: a slow slide toward a black hole, added up each frame and applied once
+  drift: (vx, vz, dt) => { gravDrift.x += vx * dt; gravDrift.z += vz * dt; },
+  onVoid: kind => { if (kind === 'hole') showBanner('A Star Collapses'); if (kind === 'moons') toast('Jump or roll through the ring of moons', 1800); },
   onHarvest: n => showBanner(n > 1 ? `Vorhal Devours ${n} of His Flock` : 'Vorhal Devours His Flock'),
   shake: a => {
     shakeAmt = Math.max(shakeAmt, a);

@@ -446,7 +446,58 @@ export const HOURWARDEN = {
     voice: { intro: 'vo_hw_intro', phase: 'vo_hw_phase', death: 'vo_hw_death' },
   },
 };
-export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN];
+// Noctael, the Starless: gravity. Black holes that drag you in and collapse, moons that spiral out from him
+// (jump or roll through the ring), and the Event Horizon, a long inhale that ends in a blast around him.
+const STAR_MOVES = {
+  sweep: { type: 'swing', clip: 'Star_Sweep', dir: 1, wind: 0.62, act: 0.25, rec: 0.55, range: 6.8, arc: 200 * DEG, dmg: 26, lunge: 4 },
+  chop: { type: 'overhead', clip: 'Star_Slam', shape: 'line', width: 2.4, wind: 0.92, act: 0.2, rec: 0.8, range: 8.2, dmg: 36, lunge: 3 },
+  wheel: { type: 'spin', clip: 'Star_Spin', wind: 0.72, act: 0.5, rec: 0.7, range: 6.2, arc: Math.PI * 2, dmg: 28, lunge: 3 },
+  fold: { type: 'blink', clip: 'Star_Cast', behind: 3.4, wind: 0.42, act: 0.1, rec: 0.15, range: 1.6 },
+  singularity: { type: 'singularity', clip: 'Star_Cast', wind: 0.8, act: 0.2, rec: 0.6, count: 1, extra: 1, life: 4.4, pull: 4.4, reach: 13, blast: 4.6, dmg: 36 },
+  orbit: { type: 'orbit', clip: 'Star_Pull', wind: 0.85, act: 0.2, rec: 0.5, moons: 6, speed: 6.4, spin: 0.85, dmg: 26 },
+  horizon: { type: 'horizon', clip: 'Star_Plant', wind: 2.4, act: 0.25, rec: 1.15, range: 10.5, pull: 5.4, dmg: 50 },
+};
+const STAR_AI = {
+  bands: { close: 5, far: 11 },
+  punish: ['reap', 'fold'],
+  strings: [
+    { id: 'reap', moves: ['sweep'], w: { close: 30, mid: 6 }, tail: [['chop|wheel', 0.45]] },
+    { id: 'chop', moves: ['chop'], w: { close: 14, mid: 14 }, tail: [['sweep', 0.35]] },
+    { id: 'wheel', moves: ['wheel'], w: { close: 16 }, tail: [['sweep', 0.25]] },
+    { id: 'turn', moves: ['wheel'], w: { behind: 40 } },
+    { id: 'well', moves: ['singularity'], w: { close: 6, mid: 18, far: 24 }, cooldown: 11 },
+    { id: 'moons', moves: ['orbit'], w: { close: 10, mid: 18, far: 14 }, cooldown: 9 },
+    { id: 'fold', moves: ['fold', 'sweep'], w: { mid: 10, far: 16 }, cooldown: 7 },
+    { id: 'horizon', moves: ['horizon'], w: { close: 12, mid: 12, far: 6 }, cooldown: 22 },
+    // Enraged: the wells and the moons together, and he folds space to stay on you
+    { id: 'collapse', moves: ['singularity', 'orbit'], w: { close: 10, mid: 14, far: 12 }, phase: 2, cooldown: 14 },
+    { id: 'infall', moves: ['fold', 'horizon'], w: { mid: 8, far: 10 }, phase: 2, cooldown: 24 },
+    { id: 'reaping', moves: ['sweep', 'chop', 'wheel'], w: { close: 20 }, phase: 2 },
+  ],
+};
+export const STARLESS = {
+  key: 'starless',
+  name: 'Noctael, the Starless',
+  short: 'Noctael',
+  epithet: 'The Starless',
+  story: 'It was the last king of a sky that no longer exists. When its stars began to die it opened its own face to swallow them, so none would ever go out alone. It has been hungry ever since.',
+  style: 'A crescent glaive, black holes that drag you in, moons spiralling out in rings, and an Event Horizon you must outrun.',
+  height: 3.4, hp: 1520, speed: 1.0,
+  arena: 'starless', phaseText: 'The Sky Falls In',
+  moves: STAR_MOVES, ai: STAR_AI,
+  roarClip: 'Star_Scream', landClip: null,
+  glow: [0.2, 0.12, 0.42], color: 0xa070ff, shotColor: 0xd0b8ff, beamColor: 0xa070ff, beamCore: 0xf0e8ff,
+  weaponH: 3.2, weaponDrop: 0.85, idleClip: 'Idle',
+  grip: { clip: 'Idle', dir: [0.1, 0.95, 0.3] },
+  sfx: {
+    start: { singularity: 've_hexcharge', orbit: 've_hexcharge', horizon: 've_hexcharge', blink: 'du_step' },
+    whoosh: { swing: 'lm_swing', overhead: 'lm_swing', spin: 'lm_swing' },
+    impact: { overhead: 'mg_slam', horizon: 'mg_slam', singularity: 'mg_slam' },
+    stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.5,
+    voice: {},
+  },
+};
+export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS];
 
 // Poise break: knocked flat, then back on his feet by the end of it
 const STAGGER_TIME = 2.6;
@@ -756,6 +807,7 @@ export class Boss {
     for (const w of this.wicks || []) this.scene.remove(w.g);
     this.wicks = [];
     this.clearTime();
+    this.clearVoid();
     this.darkness = 0;
     this.headBoost = 1;
     for (const s of this.shots || []) { this.scene.remove(s.mesh); this.shotPool.push(s.mesh); }
@@ -1027,6 +1079,7 @@ export class Boss {
     if (this.def.headFlame) this.updateHeadFlame(dt);
     if (this.wicks?.length) this.updateWicks(dt, ctx);
     if (this.glass || this.domes?.length || this.pendulums?.length) this.updateTime(dt, ctx);
+    if (this.holes?.length || this.moons?.length) this.updateVoid(dt, ctx);
     if (this.chain && !(this.state === 'combo' && this.moves[this.combo?.list[this.combo.index]]?.type === 'hook')) this.chain.visible = false;
     // Beam is only shown while a beam move is running (interrupts hide it)
     this.beam.visible = false;
@@ -1441,6 +1494,19 @@ export class Boss {
       }
     } else if (m.type === 'impale') {
       this.glow.intensity = inWind ? 20 + 70 * pw : 50 * (1 - pr);
+    } else if (m.type === 'singularity' || m.type === 'orbit') {
+      this.glow.intensity = inWind ? 20 + 80 * pw : 40 * (1 - pr);
+    } else if (m.type === 'horizon') {
+      // The long inhale: everything slides toward him while the ring of the blast burns on the floor
+      this.circle.position.set(this.pos.x, 0.07, this.pos.z);
+      if (inWind) {
+        this.glow.intensity = 30 + 170 * pw;
+        this.circle.scale.setScalar(m.range);
+        this.circleMat.opacity = 0.3 + 0.35 * pw + 0.12 * Math.sin(t * 16);
+        const dx = this.pos.x - player.x, dz = this.pos.z - player.z, d = Math.hypot(dx, dz);
+        if (d > 1.5) ctx.drift?.((dx / d) * m.pull * Math.min(1, 0.45 + pw), (dz / d) * m.pull * Math.min(1, 0.45 + pw), dt);
+        if (pw > 0.75 && Math.random() < dt * 18) ctx.shake(0.1);
+      } else { this.glow.intensity = 60 * (1 - pr); this.circleMat.opacity = Math.max(0, 0.6 - pr * 3); }
     } else if (m.type === 'nova') {
       if (inWind) {
         this.pose.rotation.x = -0.4 * pw;
@@ -1506,6 +1572,15 @@ export class Boss {
         ctx.flare?.(this.headPos(), m);
       } else if (m.type === 'wicks') {
         this.hangWicks(m, player, ctx);
+      } else if (m.type === 'singularity') {
+        this.castHoles(m, player, ctx);
+      } else if (m.type === 'orbit') {
+        this.castMoons(m, ctx);
+      } else if (m.type === 'horizon') {
+        ctx.shake(1.3);
+        ctx.sound?.(this.def.sfx?.impact.horizon, this.pos, { vol: 1, rate: 0.7 });
+        ctx.burst?.(this.pos.clone().setY(1.6), this.def.color);
+        if (Math.hypot(player.x - this.pos.x, player.z - this.pos.z) < m.range + 0.4 && player.y < 3) ctx.hurt(m.dmg, this.pos);
       } else if (m.type === 'rewind') {
         this.plantGlass(m, ctx);
       } else if (m.type === 'stasis') {
@@ -1532,7 +1607,7 @@ export class Boss {
         this.echo.hits.push({ t: this.time, m, x: this.pos.x, z: this.pos.z, yaw: this.yaw, at: m.type === 'leap' ? c.leapTo.clone() : null });
       }
       // Attacks also smash any summoned thralls nearby
-      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre', 'snuff', 'flare', 'wicks', 'rewind', 'stasis', 'pendulum'].includes(m.type)) {
+      if (!['projectile', 'runes', 'impale', 'rupture', 'firewave', 'eruption', 'hook', 'toll', 'harvest', 'raise', 'pyre', 'snuff', 'flare', 'wicks', 'rewind', 'stasis', 'pendulum', 'singularity', 'orbit'].includes(m.type)) {
         const big = m.type === 'leap' || m.type === 'nova' || m.type === 'spin';
         ctx.area?.(this.pos, big ? m.range + 0.5 : 4);
       }
@@ -2456,6 +2531,104 @@ export class Boss {
     this.domes = [];
     for (const p of this.pendulums || []) { this.scene.remove(p.g); this.scene.remove(p.lane); }
     this.pendulums = [];
+  }
+  // ---------- Noctael's gravity ----------
+  clearVoid() {
+    for (const h of this.holes || []) this.scene.remove(h.g);
+    for (const o of this.moons || []) this.scene.remove(o.g);
+    this.holes = []; this.moons = [];
+  }
+  castHoles(m, player, ctx) {
+    this.holes ||= [];
+    const n = m.count + (this.phase === 2 ? m.extra : 0);
+    for (let i = 0; i < n; i++) {
+      // Off to one side of the fighter, never on top of them: it must not fill the camera
+      const toBoss = Math.atan2(this.pos.z - player.z, this.pos.x - player.x), side = Math.random() < 0.5 ? 1 : -1;
+      const a = toBoss + side * (0.7 + Math.random() * 0.7) + i * 2.1, d = 5.5 + Math.random() * 2.5;
+      const pos = new THREE.Vector3(player.x + Math.cos(a) * d, 0, player.z + Math.sin(a) * d);
+      const r0 = Math.hypot(pos.x, pos.z);
+      if (r0 > 25) pos.multiplyScalar(25 / r0);
+      const g = new THREE.Group();
+      const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+      const photon = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.035, 6, 36), additive(0xf0e8ff, 0.9));
+      const disc = new THREE.Mesh(new THREE.RingGeometry(0.72, 1.7, 40), additive(this.def.color, 0.4));
+      const outer = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.15, 40), additive(0x4a22b0, 0.2));
+      const spin = new THREE.Group(); spin.add(disc, outer); spin.rotation.x = Math.PI / 2 - 0.42;
+      const body = new THREE.Group(); body.add(core, photon, spin); body.position.y = 1.5;
+      const ringMat = additive(this.def.color, 0);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(m.blast - 0.16, m.blast, 56).rotateX(-Math.PI / 2), ringMat);
+      ring.position.y = 0.06;
+      const fillMat = additive(this.def.color, 0);
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(m.blast, 40).rotateX(-Math.PI / 2), fillMat);
+      fill.position.y = 0.05;
+      const light = new THREE.PointLight(this.def.color, 0, 14, 2); light.position.y = 1.5;
+      g.add(body, ring, fill, light);
+      g.position.copy(pos);
+      this.scene.add(g);
+      this.holes.push({ g, pos, body, spin, photon, ringMat, fillMat, light, t: -i * 0.3, life: m.life, pull: m.pull, reach: m.reach, blast: m.blast, dmg: m.dmg, chip: 0 });
+    }
+    ctx.onVoid?.('hole');
+  }
+  castMoons(m, ctx) {
+    this.moons ||= [];
+    const rings = this.phase === 2 ? 2 : 1;
+    const geo = new THREE.IcosahedronGeometry(0.6, 1);
+    for (let r = 0; r < rings; r++) {
+      const hit = { done: false }, dir = r ? -1 : 1, base = Math.random() * Math.PI * 2;
+      for (let i = 0; i < m.moons; i++) {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x14101f, roughness: 0.8, emissive: this.def.color, emissiveIntensity: 0.28, flatShading: true })));
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.74, 10, 8), new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false })));
+        this.scene.add(g);
+        this.moons.push({ g, cx: this.pos.x, cz: this.pos.z, a: base + (i / m.moons) * Math.PI * 2, r: 1.6, dir, speed: m.speed * (r ? 0.8 : 1), spin: m.spin, delay: r * 0.75, dmg: m.dmg, hit });
+      }
+    }
+    ctx.onVoid?.('moons');
+  }
+  updateVoid(dt, ctx) {
+    const pl = ctx.player;
+    if (!this.alive) { this.clearVoid(); return; }
+    let keep = 0;
+    for (const h of this.holes) {
+      h.t += dt;
+      if (h.t < 0) { h.g.visible = false; this.holes[keep++] = h; continue; }
+      h.g.visible = true;
+      const grow = ease(Math.min(1, h.t / 0.55)), left = h.life - h.t, warn = THREE.MathUtils.clamp(1 - left / 1.2, 0, 1);
+      h.body.scale.setScalar(Math.max(0.05, grow * (1 + warn * 0.25 + (warn > 0 ? 0.06 * Math.sin(h.t * 34) : 0))));
+      h.spin.rotation.z += dt * (2.2 + warn * 7);
+      h.ringMat.opacity = 0.25 + warn * 0.65; h.fillMat.opacity = warn * 0.22;
+      h.light.intensity = 10 + warn * 50;
+      const dx = h.pos.x - pl.x, dz = h.pos.z - pl.z, d = Math.hypot(dx, dz);
+      // The pull: gentle at the edge of its reach, hard close in. You can run from it, but not stand still
+      if (d > 0.5 && d < h.reach && h.t > 0.25) { const k = h.pull * (1 - d / h.reach) ** 0.7; ctx.drift?.((dx / d) * k, (dz / d) * k, dt); }
+      if (d < 1.2 && pl.y < 2.8 && (h.chip -= dt) <= 0) { h.chip = 0.45; ctx.burn?.(5, h.pos); }
+      if (left <= 0) {
+        ctx.burst?.(h.pos.clone().setY(2), 0xf0e8ff); ctx.burst?.(h.pos.clone().setY(0.6), this.def.color);
+        ctx.shake?.(0.6);
+        ctx.sound?.(this.def.sfx?.impact.singularity, h.pos, { vol: 0.9, rate: 0.8 });
+        if (d < h.blast && pl.y < 3.6) ctx.hurt(h.dmg, h.pos);
+        this.scene.remove(h.g);
+        continue;
+      }
+      this.holes[keep++] = h;
+    }
+    this.holes.length = keep;
+    keep = 0;
+    for (const o of this.moons) {
+      if ((o.delay -= dt) > 0) { o.g.visible = false; this.moons[keep++] = o; continue; }
+      o.g.visible = true;
+      o.r += o.speed * dt;
+      o.a += (o.dir * o.spin * 5.5 / Math.max(3, o.r)) * dt; // swings fast near him, slower far out
+      const x = o.cx + Math.cos(o.a) * o.r, z = o.cz + Math.sin(o.a) * o.r;
+      o.g.position.set(x, 0.95, z);
+      o.g.rotation.y += dt * 2; o.g.rotation.x += dt * 1.3;
+      // Low enough to jump; a roll passes through it
+      if (!o.hit.done && Math.hypot(pl.x - x, pl.z - z) < 1.05 && pl.y < 1.25 && ctx.hurt(o.dmg, new THREE.Vector3(x, 0, z))) o.hit.done = true;
+      if (o.r > 31) { this.scene.remove(o.g); continue; }
+      this.moons[keep++] = o;
+    }
+    this.moons.length = keep;
   }
   /** How much time is stopped where the player stands: 1 free, lower inside a stasis dome */
   timeAt(x, z) {

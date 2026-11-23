@@ -12,10 +12,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const ARENA_RADIUS = 30;
 const TAU = Math.PI * 2;
 
-export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns', lamplight: 'The Lamplit Square', belfry: 'The Stopped Belfry' };
+export const ARENA_NAMES = { hub: 'The Dark Rooms', inferno: 'The Ashen Throne', glade: 'The Weeping Glade', frost: 'The Frozen Maw', cloister: 'The Drowned Cloister', cairns: 'The Field of Cairns', lamplight: 'The Lamplit Square', belfry: 'The Stopped Belfry', starless: 'The Starless Reach' };
 
 export function buildArena(scene, world, renderer, key = 'hub', sky = null) {
-  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns, lamplight: buildLamplight, belfry: buildBelfry }[key] || buildHub;
+  const build = { hub: buildHub, inferno: buildInferno, glade: buildGlade, frost: buildFrost, cloister: buildCloister, cairns: buildCairns, lamplight: buildLamplight, belfry: buildBelfry, starless: buildStarless }[key] || buildHub;
   const kit = makeKit(scene, world);
   const arena = build(kit, renderer);
   kit.setSky(sky);
@@ -332,6 +332,7 @@ function buildHub(kit, renderer) {
     shepherd: { torch: 0x7aff5a, flame: 0xd8ffc8, fog: 0x14241a, ember: 0xb8ff9a },
     lamplighter: { torch: 0xffc870, flame: 0xfff0c8, fog: 0x161826, ember: 0xffe0a0 },
     hourwarden: { torch: 0x7ae8ff, flame: 0xd8f8ff, fog: 0x121a26, ember: 0x9ae8ff },
+    starless: { torch: 0xa070ff, flame: 0xe8dcff, fog: 0x100c24, ember: 0xc8a8ff },
     trial: { torch: 0xbfd8ff, flame: 0xffffff, fog: 0x161a2a, ember: 0xdfe8ff },
     gauntlet: { torch: 0xdfe6ff, flame: 0xffffff, fog: 0x14141f, ember: 0xf4f6ff },
   };
@@ -2206,5 +2207,143 @@ function buildBelfry(kit, renderer) {
     const scene = kit.group.parent;
     if (scene?.fog) { scene.fog.color.copy(fogCalm).lerp(fogRage, rage); scene.fog.density = 0.014 + rage * 0.005; }
   }
+  return { update };
+}
+
+// Noctael's arena: the last floor of a dead kingdom, adrift in the void under the black hole that ate its sky.
+// A star-chart disc with nothing beyond its rim, broken monoliths as cover, and rubble slowly falling inward.
+function buildStarless(kit, renderer) {
+  const rand = mulberry(777);
+  kit.atmosphere({ fog: 0x0c0a1e, density: 0.006, sky: 0, env: 0.45, bg: 0x03030a });
+  const hemi = kit.add(new THREE.HemisphereLight(0xa8b0e8, 0x14142a, 1.25));
+  const moon = moonLight(kit, 0xd0d4ff, 2.2, [10, 38, -30]);
+  const stoneMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [2, 2]), color: 0x5a5478, roughness: 0.92, flatShading: true });
+  const obsidian = new THREE.MeshStandardMaterial({ color: 0x15121f, roughness: 0.35, metalness: 0.55, flatShading: true });
+
+  // ---- The floor: a star chart cut into dark stone
+  const chart = canvasTex(1024, (g, size) => {
+    const c = size / 2, r = mulberry(31);
+    g.fillStyle = '#1c1a30'; g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 5000; i++) { const v = 22 + Math.floor(r() * 24); g.fillStyle = `rgba(${v},${v - 2},${v + 16},0.7)`; g.fillRect(r() * size, r() * size, 3, 3); }
+    g.strokeStyle = '#0a0914'; g.lineWidth = 2;
+    for (const rr of [120, 210, 300, 390, 480]) { g.beginPath(); g.arc(c, c, rr, 0, TAU); g.stroke(); }
+    for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU; g.beginPath(); g.moveTo(c + Math.cos(a) * 120, c + Math.sin(a) * 120); g.lineTo(c + Math.cos(a) * 500, c + Math.sin(a) * 500); g.stroke(); }
+    g.strokeStyle = '#7a62d0'; g.lineWidth = 3;
+    for (const rr of [496, 470]) { g.beginPath(); g.arc(c, c, rr, 0, TAU); g.stroke(); }
+    // Constellations, their stars long dead
+    for (let k = 0; k < 14; k++) {
+      const a = r() * TAU, d = 150 + r() * 290; let x = c + Math.cos(a) * d, y = c + Math.sin(a) * d;
+      g.strokeStyle = 'rgba(160,130,255,.55)'; g.fillStyle = '#d8ccff'; g.lineWidth = 1.5;
+      for (let i = 0; i < 5; i++) {
+        const nx = x + (r() - 0.5) * 80, ny = y + (r() - 0.5) * 80;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+        g.fillRect(x - 2, y - 2, 5, 5); x = nx; y = ny;
+      }
+      g.fillRect(x - 2, y - 2, 5, 5);
+    }
+  });
+  chart.wrapS = chart.wrapT = THREE.ClampToEdgeWrapping;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(32, 72), new THREE.MeshStandardMaterial({ map: chart, color: 0xffffff, roughness: 0.62, metalness: 0.1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  kit.solid(floor);
+  boundary(kit);
+  // The floor's broken underside and a burning rim where it ends
+  const under = new THREE.Mesh(new THREE.ConeGeometry(32, 22, 28, 3, true).rotateX(Math.PI), obsidian);
+  under.position.y = -11.1;
+  kit.add(under);
+  const rimMat = additive(0xa070ff, 0.75);
+  const rim = new THREE.Mesh(new THREE.RingGeometry(31.7, 32.15, 96).rotateX(-Math.PI / 2), rimMat);
+  rim.position.y = 0.04;
+  kit.add(rim);
+  const sigilMat = additive(0xa070ff, 0.2);
+  const sigil = new THREE.Mesh(new THREE.RingGeometry(3.4, 3.65, 48).rotateX(-Math.PI / 2), sigilMat);
+  sigil.position.y = 0.05;
+  kit.add(sigil);
+
+  // ---- Broken monoliths at the rim, as cover
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU + 0.35, R = 26 + rand() * 2.4, h = 5 + rand() * 5;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, h, 1.5, 1, 3, 1).translate(0, h / 2, 0), i % 2 ? obsidian : stoneMat);
+    const p = m.geometry.attributes.position;
+    for (let v = 0; v < p.count; v++) if (p.getY(v) > h * 0.9) p.setY(v, p.getY(v) - rand() * 1.6);
+    m.geometry.computeVertexNormals();
+    m.position.set(Math.cos(a) * R, -0.2, Math.sin(a) * R);
+    m.rotation.set((rand() - 0.5) * 0.14, -a, (rand() - 0.5) * 0.14);
+    m.castShadow = m.receiveShadow = true;
+    kit.add(m);
+    trunkCollider(kit, m.position.x, m.position.z, 1.35, h);
+  }
+
+  // ---- The thing in the sky: a black hole with a blazing tilted disc
+  const hole = new THREE.Group();
+  hole.position.set(0, 34, -112);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(21, 36, 24), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+  const photon = new THREE.Mesh(new THREE.TorusGeometry(21.6, 0.42, 8, 96), new THREE.MeshBasicMaterial({ color: 0xf6f0ff, fog: false }));
+  const discTex = canvasTex(512, (g, size) => {
+    const c = size / 2, r = mulberry(5);
+    g.clearRect(0, 0, size, size);
+    for (let i = 0; i < 900; i++) {
+      const rr = 92 + Math.pow(r(), 1.6) * 160, a0 = r() * TAU, len = 0.2 + r() * 0.9, t = 1 - (rr - 92) / 160;
+      g.strokeStyle = `rgba(${150 + t * 105},${90 + t * 150},255,${0.08 + t * 0.34})`; g.lineWidth = 1 + r() * 3;
+      g.beginPath(); g.arc(c, c, rr, a0, a0 + len); g.stroke();
+    }
+  });
+  discTex.wrapS = discTex.wrapT = THREE.ClampToEdgeWrapping;
+  const discMat = new THREE.MeshBasicMaterial({ map: discTex, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(112, 112), discMat);
+  const discSpin = new THREE.Group();
+  discSpin.add(disc);
+  discSpin.rotation.x = Math.PI / 2 - 0.3;
+  discSpin.rotation.y = 0.16;
+  // The light bent over the top of the hole
+  const halo = new THREE.Mesh(new THREE.RingGeometry(21.8, 27, 72), new THREE.MeshBasicMaterial({ color: 0x7a4ae0, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  hole.add(halo, discSpin, core, photon);
+  kit.add(hole);
+
+  // ---- A thin field of stars that have not been eaten yet
+  const starGeo = new THREE.BufferGeometry(), sp = [];
+  for (let i = 0; i < 1400; i++) {
+    const a = rand() * TAU, e = Math.asin(rand() * 2 - 1), R = 230;
+    sp.push(Math.cos(a) * Math.cos(e) * R, Math.sin(e) * R, Math.sin(a) * Math.cos(e) * R);
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+  kit.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xd8d0ff, size: 0.9, fog: false, transparent: true, opacity: 0.85 })));
+
+  // ---- Rubble of the kingdom, adrift and spiralling slowly toward the hole
+  const rocks = [];
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  for (let i = 0; i < 34; i++) {
+    const m = new THREE.Mesh(rockGeo, i % 3 ? stoneMat : obsidian), a = rand() * TAU, R = 42 + rand() * 60, s = 0.6 + rand() * 3.4;
+    m.scale.set(s, s * (0.6 + rand() * 0.6), s);
+    m.rotation.set(rand() * TAU, rand() * TAU, 0);
+    kit.add(m);
+    rocks.push({ m, a, R, y: -8 + rand() * 34, sp: (0.012 + rand() * 0.02) * (rand() < 0.5 ? 1 : -1), rx: (rand() - 0.5) * 0.4, ry: (rand() - 0.5) * 0.4 });
+  }
+  const motes = drifters(kit, { count: 260, color: 0xc8a8ff, size: 0.06, rise: 0.16, sway: 0.28, height: 15, spread: 60, opacity: 0.6 });
+
+  let rage = 0;
+  const fogCalm = new THREE.Color(0x0c0a1e), fogRage = new THREE.Color(0x1a0a34);
+  function update(dt, time, enraged) {
+    rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.8, dt);
+    disc.rotation.z -= dt * (0.05 + rage * 0.2);
+    // Enraged, the hole swells and the sky falls toward you
+    hole.scale.setScalar(1 + rage * 0.42);
+    hole.position.y = 34 + rage * 5;
+    discMat.opacity = 0.85 + 0.1 * Math.sin(time * 1.1) + rage * 0.05;
+    for (const r of rocks) {
+      r.a += r.sp * dt * (1 + rage * 3.5);
+      r.m.position.set(Math.cos(r.a) * r.R, r.y + Math.sin(time * 0.3 + r.a) * 1.2, Math.sin(r.a) * r.R);
+      r.m.rotation.x += r.rx * dt; r.m.rotation.y += r.ry * dt;
+    }
+    rimMat.opacity = 0.55 + 0.2 * Math.sin(time * 1.6) + rage * 0.2;
+    sigilMat.opacity = 0.18 + 0.08 * Math.sin(time * 1.3) + rage * 0.3;
+    motes.update(dt, time, 1 + rage * 2);
+    hemi.intensity = 1.25 + rage * 0.1;
+    moon.intensity = 2.2 * (1 - rage * 0.2);
+    const scene = kit.group.parent;
+    if (scene?.fog) { scene.fog.color.copy(fogCalm).lerp(fogRage, rage); scene.fog.density = 0.006 + rage * 0.003; }
+  }
+  update(0, 0, false);
   return { update };
 }
