@@ -106,6 +106,15 @@ export function createSpells(scene) {
       parts.inner.scale.set(1.3, 1.6, 1);
       parts.halo = sprite(0xffffff, 3.2);
       g.add(parts.halo, parts.arc, parts.inner);
+    } else if (look === 'vial') {
+      // A little flask of contagion, tumbling: a glowing round belly, a pale neck
+      parts.body = new THREE.Mesh(GEO.core, add(0xffffff));
+      parts.body.scale.setScalar(0.42);
+      parts.neck = new THREE.Mesh(GEO.blade, add(0xffffff));
+      parts.neck.scale.set(0.9, 0.9, 0.34);
+      parts.neck.position.z = 0.56;
+      parts.halo = sprite(0xffffff, 1.9);
+      g.add(parts.halo, parts.body, parts.neck);
     } else if (look === 'blood') {
       // A teardrop bolt: a dark crimson body, a white-hot heart, two droplets coiling round it
       parts.body = new THREE.Mesh(GEO.shard, add(0xffffff));
@@ -168,6 +177,9 @@ export function createSpells(scene) {
     const p = g.userData.parts;
     const t = (g.userData.t += dt);
     switch (g.userData.look) {
+      case 'vial':
+        g.rotation.x += dt * 13; g.rotation.y += dt * 5;
+        break;
       case 'blood':
         g.lookAt(_q.copy(pos).add(vel));
         p.drop1.position.set(Math.cos(t * 26) * 0.42, Math.sin(t * 26) * 0.42, -0.5);
@@ -222,6 +234,7 @@ export function createSpells(scene) {
       case 'bloom': return { colors: [color, 0xfff3a0, 0xa8ffe0], n: 3, spd: 0.8 };
       case 'shuriken': return { colors: [color, 0xd0ffe8], n: 1, spd: 0.3 };
       case 'rift': return { colors: [color, 0xffffff, 0x101828], n: 4, spd: 1.2 };
+      case 'vial': return { colors: [color, 0x2a8a3a, 0xc8ffb0], n: 2, spd: 0.5 };
       case 'blood': return { colors: [color, 0x3a0008, 0xff5a68], n: 3, spd: 0.7 };
       default: return null;
     }

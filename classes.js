@@ -36,7 +36,9 @@ export const CLASSES = {
       story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
       model: 'assets/models/ps2_ronin_samurai_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
-      extraAnims: { src: 'assets/models/ps2_samurai_run.glb', map: { Samurai_Run: 'Run' }, pinHips: ['Run'], boneTurn: { Run: { RightArm: [1, 0, 0, 52] } } }, // a driving run (Meshy library); the sword arm is lowered so the katana trails at his side
+      // A low, leaning sprint: the torso pitched forward, the head level, the sword arm held still and trailing
+      extraAnims: { src: 'assets/models/ps2_shade_moves.glb', map: { Lean_Forward_Sprint_inplace: 'Run' }, pinHips: ['Run'], armHold: { Right: 0.06 },
+        boneTurn: { Run: { Spine: [1, 0, 0, 13], Spine02: [1, 0, 0, 7], neck: [1, 0, 0, -16], RightArm: [1, 0, 0, 105] } } },
       weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.18, doubleJump: true,
       height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.2, // EHP 105, fastest blade, deep stamina
       flow: { max: 5, per: 0.06, hold: 3 }, // +6% swing speed per stack; stacks fade one at a time after 3 s
@@ -231,7 +233,9 @@ export const CLASSES = {
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
-      extraAnims: { src: 'assets/models/ps2_shinobi_run.glb', map: { Shinobi_Run: 'Run' }, pinHips: ['Run'] }, // a low, leaning assassin's run, one hand leading (Meshy library)
+      // The same low sprint, lighter: both arms tucked and quiet, the head level
+      extraAnims: { src: 'assets/models/ps2_shade_moves.glb', map: { Lean_Forward_Sprint_inplace: 'Run' }, pinHips: ['Run'], armHold: { Left: 0.4, Right: 0.4 },
+        boneTurn: { Run: { Spine: [1, 0, 0, 16], Spine02: [1, 0, 0, 9], neck: [1, 0, 0, -20] } } },
       extraClips: ['Sword_Dash', 'Sword_Block'],
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
       // The katana on his back is part of the model; the drawn blade only appears for the ultimate
@@ -288,8 +292,8 @@ export const CLASSES = {
     },
     plague: {
       name: 'Plague Doctor',
-      desc: 'A beaked physician of the pits who treats the living like a disease. His iron cane sows Blight in the foe, and with one word he makes it all burst at once.',
-      trait: 'Blight: every cane blow adds Blight to the foe (the heavy adds three, up to eight). It fades if you stop. Purge (E) spends it all.',
+      desc: 'A beaked physician of the pits who treats the living like a disease. He hurls vials of contagion, breathes plague through his mask, and with one word makes it all burst at once.',
+      trait: 'Blight: every vial that shatters on the foe adds Blight, and his plague breath adds it fast (up to eight). It fades if you stop. Purge (E) spends it all.',
       story: 'He walked into the quarantine wards with a mask and a cane and never came out the same. The sickness did not kill him; it taught him. Now he carries the cure and the cause in the same glass vials.',
       model: 'assets/models/ps2_plague_doctor_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
@@ -302,10 +306,15 @@ export const CLASSES = {
       height: 1.9, hp: 100, stamina: 120, speed: 7.7, armor: 0.06, atkSpeed: 1.05,
       blight: { max: 8, hold: 7 },
       dodge: { speed: 11.5, time: 0.44, iframes: 0.23, cost: 18 },
-      light: { cost: 12, dmg: 21, poise: 8, range: 3.2, blight: 1, clips: ['Plague_A', 'Plague_B', 'Plague_C'],
-        hitFracs: { Plague_A: 0.58, Plague_B: 0.72, Plague_C: 0.35 } },
-      heavy: { cost: 30, dmg: 54, poise: 32, range: 3.5, blight: 3, clips: ['Plague_Smash'], hitFracs: { Plague_Smash: 0.54 } },
-      ability: { type: 'purge', name: 'Purge', cooldown: 8, radius: 5, perStack: 12, poisePerStack: 6, heal: 0.012, color: 0x7aff5a },
+      // Light: a flicked vial of contagion; every third throw is a fan of three
+      light: { cost: 12, dmg: 16, poise: 6, range: 0, clips: ['Plague_A', 'Plague_B', 'Plague_C'],
+        hitFracs: { Plague_A: 0.58, Plague_B: 0.72, Plague_C: 0.35 },
+        projectile: { speed: 27, size: 0.42, color: 0x7aff5a, homing: 0.8, count: 1, look: 'vial', blight: 1 } },
+      // Heavy: he bows and exhales the plague through his beak, a rolling cone of gas
+      heavy: { cost: 30, dmg: 0, poise: 0, range: 0, clips: ['Plague_Smash'], hitFracs: { Plague_Smash: 0.5 },
+        breath: { range: 8, arc: 0.62, ticks: 7, every: 0.11, dmg: 9, poise: 5 } },
+      echoEvery: 3,
+      ability: { type: 'purge', name: 'Purge', cooldown: 8, radius: 5, reach: 22, perStack: 12, poisePerStack: 6, heal: 0.012, color: 0x7aff5a },
       ult: { type: 'pestilence', name: 'Black Death', active: 7, clip: 'Plague_Smash',
         desc: 'For 7s a choking plague cloud follows you, gnawing at everything near and filling the foe with Blight. When it ends, all of it bursts half again as hard.' },
       bars: { vigor: 3, might: 3, agility: 3 },
@@ -338,7 +347,7 @@ const ABILITY_C = {
   werewolf: { type: 'dash', name: 'Throat Tear', desc: 'Lunge 7 m onto the foe and bite: you drink half of the damage it deals.', cooldown: 10, dist: 7, dmg: 48, poise: 20, drain: 0.5, color: 0xff3030 },
 };
 const ABILITY_E_DESC = {
-  plague: 'Speak the word: all the Blight on the foe within 5 m bursts. More Blight, a bigger blast, a longer stagger, and it mends you a little.',
+  plague: 'Speak the word: all the Blight on the foe bursts, wherever he stands. More Blight, a bigger blast, a longer stagger, and it mends you a little.',
   knight: 'Raise your shield for a moment: a blow it blocks readies an Oathbound Riposte.',
   samurai: 'Take the Iai stance: struck in it, you dash in and cut him down.',
   mage: 'Blink 7 m the way you move, out of harm’s reach.',
@@ -359,11 +368,11 @@ for (const k in ABILITY_C) if (CLASSES[k]) {
 // Fighter guide (the Abilities overlay, `renderInsight` in main.js): what each basic move does and how to play
 // the fighter. Abilities, the ultimate and the trait are read from the class itself, so they never drift.
 const INSIGHT = {
-  plague: { role: 'Melee · build and burst',
-    light: 'Quick iron-cane strikes. Each one adds a stack of Blight.',
-    heavy: 'A two-handed overhead blow that adds three stacks at once.',
+  plague: { role: 'Ranged · build and burst',
+    light: 'Flick a vial of contagion that shatters on the foe and adds Blight. Every third throw is a fan of three.',
+    heavy: 'Plague Breath: he bows and exhales a rolling cone of gas that hits everything in front of him and piles on Blight.',
     dodge: 'A steady roll.',
-    tips: ['Build to eight Blight, then Purge (E) during his recovery for a huge burst and stagger.', 'Blight fades after 7 s without a hit, so do not sit on it. Lob a Miasma Flask (C) where he is heading to keep it going.'] },
+    tips: ['Build to eight Blight from range, then Purge (E) during his recovery for a huge burst and stagger.', 'Blight fades after 7 s without a hit, so do not sit on it. Lob a Miasma Flask (C) where he is heading to keep it going.'] },
   knight: { role: 'Melee · balanced',
     light: 'Steady sword cuts; every third swing of a chain is a heavier finisher.',
     heavy: 'A two-handed overhead blow that breaks posture.',

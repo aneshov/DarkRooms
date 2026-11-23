@@ -88,7 +88,7 @@ window.addEventListener('storage', e => {
 
 // ---------- Audio ----------
 const MUSIC_VOL = 0.45, TITLE_VOL = 0.35;
-const music = new Audio('assets/audio/boss-theme.mp3');
+const music = new Audio();
 music.loop = true;
 music.volume = MUSIC_VOL * settings.music;
 // Effects and boss voices: generated clips in assets/audio/sfx, played through audio.js
@@ -522,7 +522,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v9';
+const MODEL_CACHE = 'dark-rooms-models-v10';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1556,6 +1556,8 @@ await new Promise(resolve => {
     }
     hideModeStage();
     modeOnShow = false;
+    // Flicking through the list loads nothing: only the foe you stop on
+    if (!liveFoes[def.key]) { await new Promise(r => setTimeout(r, 220)); if (token !== bossToken) { clearTimeout(spinner); return; } }
     const next = await foe(def.key);
     clearTimeout(spinner);
     if (token !== bossToken) return;
@@ -1765,10 +1767,12 @@ if (cls.animSource && heroGltf) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
           }
+          // armHold: quiet one arm's swing (a hand carrying a sword); 0 holds it still, 1 leaves it as authored
+          for (const [side, k] of Object.entries(cls.extraAnims.armHold || {})) if (c.name === 'Run') dampArmSwing({ tracks: c.tracks.filter(t => t.name.includes(side)) }, { shoulder: k, arm: k, forearm: k, hand: k });
           // boneTurn: re-aim a limb across a whole clip (axis in the model's space, degrees), e.g. a borrowed run's
           // arm carrying a sword: { Run: { RightArm: [1, 0, 0, 60] } }
           for (const [bone, [ax, ay, az, deg]] of Object.entries(cls.extraAnims.boneTurn?.[c.name] || {})) {
-            let b = null; heroGltf.scene.traverse(o => { if (!b && o.isBone && o.name.endsWith(bone)) b = o; });
+            let b = null; heroGltf.scene.traverse(o => { if (!b && o.isBone && o.name.toLowerCase().endsWith(bone.toLowerCase())) b = o; });
             const tr = c.tracks.find(t => t.name.endsWith(`${b?.name}.quaternion`));
             if (!b || !tr) continue;
             heroGltf.scene.updateMatrixWorld(true);
@@ -2576,6 +2580,7 @@ function updateProjectiles(dt) {
     // A projectile stops in the first skeleton of Vorhal's flock (or Ossian's wick lantern) it meets
     if (((boss.horde || boss.wicks?.length || boss.glass) && boss.hitMinionAt(pr.pos, 0.7, pr.dmg)) || hitHordeAt(pr.pos, 0.8, pr.dmg)) {
       pr.life = 0;
+      if (pr.fx?.blight) addBlight(pr.fx.blight);
       spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff });
       continue;
     }
@@ -2585,6 +2590,7 @@ function updateProjectiles(dt) {
       applyBossDamage(pr.dmg, pr.poise, pr.kind, pr.pos.clone(), false);
       spells.hit(pr.fx?.knife ? 'blade' : 'magic', pr.pos, camera, { color: pr.fx?.color ?? 0xffffff, heavy: pr.kind === 'heavy' });
       if (pr.fx?.mark && boss.alive) markBoss(pr.fx.mark);
+      if (pr.fx?.blight && boss.alive) addBlight(pr.fx.blight);
       if (pr.fx?.bloom) bloomBurst(pr.pos.clone(), pr.fx);
       else if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, 10, 3);
     }
@@ -3167,6 +3173,7 @@ function gauntletSwap(i) {
   boss.setDepth(Prog.DEPTHS[0]);
   boss.setActive(true);
   boss.reset();
+  setBossMusic();
   queueNextFoe();
   boss.pose.rotation.x = 0;
   for (const m of boss.mats) m.emissiveIntensity = 0;
@@ -3186,6 +3193,17 @@ function parkFoe(b) {
   });
 }
 // The next foe of a run loads quietly while this one is fought, so the change of foe has nothing left to wait for
+// Every foe has his own theme (assets/audio/music/<key>.m4a, looped); a run changes track with the foe
+let musicKey = null;
+function setBossMusic() {
+  const k = boss.def.key;
+  if (k === musicKey) return;
+  const playing = musicKey !== null && !music.paused;
+  musicKey = k;
+  music.src = `assets/audio/music/${k}.m4a`;
+  music.load();
+  if (playing) music.play().catch(() => {});
+}
 function queueNextFoe() {
   if (!gauntletOrder) return;
   if (endless && gauntletOrder.length <= gStage + 1) gauntletOrder.push(Prog.endlessNext(gauntletOrder[gStage] ?? boss.def.key));
@@ -4663,6 +4681,7 @@ function beginFight() {
   fight.t0 = gameTime;
   gauntletT0 = gameTime;
   stopTitleMusic(); // hand over to the boss theme
+  setBossMusic();
   music.play().catch(() => {});
   player.start();
   if (wavesMode) startWave();
@@ -4910,6 +4929,7 @@ function updatePlayer(dt) {
     }
     if (!a.hit && a.t >= a.hitAt) {
       if (a.summon) { a.hit = true; summonMinions(a.summon); }
+      else if (a.breath) { a.hit = true; startBreath(a); }
       else if (a.projectile) { a.hit = true; castProjectiles(a); }
       else if (a.nova) { a.hit = true; castNova(a); }
       else if (a.leapFrom) { a.hit = true; a.landed = true; riftLand(a); }
@@ -5353,6 +5373,7 @@ function resetKit() {
   kitBuff = { t: 0 }; kitWard = { hp: 0, t: 0 }; kitHex = { t: 0, mul: 1 }; kitZones = [];
   kitParry = { t: 0, ab: null }; kitRunes = []; kitTraps = [];
   Object.assign(blight, { n: 0, t: 0, tick: 0, was: 0 });
+  breath = null;
   for (const p of kitProps) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
   kitProps = [];
 }
@@ -5510,10 +5531,41 @@ function purgeBlight(mul, radius) {
   showBanner(n >= cls.blight.max ? 'Full Purge' : 'Purge');
   hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal * n);
   boss.hitMinionAt?.(at, R, dmg); hitHordeAt(new THREE.Vector3(pp.x, 0.5, pp.z), R, dmg);
-  if (boss.alive && !bossAway && Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) < R + 2.4) applyBossDamage(dmg, n * ab.poisePerStack * mul, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), false, mul > 1 ? 'ultimate' : 'ability');
+  if (boss.alive && !bossAway && Math.hypot(boss.pos.x - pp.x, boss.pos.z - pp.z) < Math.max(ab.reach || 0, R + 2.4)) applyBossDamage(dmg, n * ab.poisePerStack * mul, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), false, mul > 1 ? 'ultimate' : 'ability');
+}
+// Plague Breath: a rolling cone of gas from the beak, a few ticks of damage, each pair adding Blight
+let breath = null;
+function startBreath(a) {
+  const dir = (a.faceDir || attackDirection().dir).clone().setY(0).normalize();
+  breath = { dir, cfg: a.breath, n: 0, t: 0, kind: a.kind };
+  sfx(KIT.strike, { vol: 0.7, rate: 1.25 });
+}
+function updateBreath(dt) {
+  if (!breath) return;
+  if (hurtT > 0 || ended) { breath = null; return; } // a blow chokes it off
+  const b = breath, c = b.cfg, pp = player.position;
+  // The gas: motes thrown along the cone, wider the further they get
+  for (let k = 0; k < 4; k++) {
+    const d = 0.8 + Math.random() * c.range, sw = (Math.random() - 0.5) * c.arc * 2 * d, side = new THREE.Vector3(-b.dir.z, 0, b.dir.x);
+    emitGlitter(new THREE.Vector3(pp.x + b.dir.x * d + side.x * sw, pp.y + 1.45 - d * 0.1 + (Math.random() - 0.5) * d * 0.25, pp.z + b.dir.z * d + side.z * sw), [0x7aff5a, 0x2a8a3a, 0xc8ffb0], 1, 0.7);
+  }
+  if ((b.t -= dt) > 0) return;
+  b.t = c.every;
+  if (++b.n > c.ticks) { breath = null; return; }
+  for (let d = 2; d <= c.range; d += 2) hitHordeAt(new THREE.Vector3(pp.x + b.dir.x * d, 0.5, pp.z + b.dir.z * d), 0.9 + d * c.arc * 0.5, c.dmg);
+  if (!boss.alive || bossAway) { if (bossAway && b.n % 2 === 0) addBlight(1); return; }
+  const dx = boss.pos.x - pp.x, dz = boss.pos.z - pp.z, dist = Math.hypot(dx, dz);
+  const facing = dist > 0.01 ? (dx * b.dir.x + dz * b.dir.z) / dist : 1;
+  if (dist < c.range + 1.4 && facing > Math.cos(c.arc + 1.1 / Math.max(1.5, dist))) {
+    const flash = boss.flash || 0;
+    applyBossDamage(c.dmg, c.poise, 'light', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), false, 'ability');
+    boss.flash = Math.max(flash, Math.min(boss.flash || 0, 0.3));
+    if (b.n % 2 === 0) addBlight(1);
+  }
 }
 function updateBlight(dt) {
   if (!cls.blight) return;
+  updateBreath(dt);
   if (blight.n > 0 && (blight.t -= dt) <= 0) { blight.n--; blight.t = 0.7; } // stop hitting and it drains away
   if (blight.n > 0 && boss.alive && !bossAway && Math.random() < dt * (4 + blight.n * 3)) {
     const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.6;
@@ -6404,6 +6456,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   audio,
   THREE, renderer, scene, camera, player, get boss() { return boss; }, cls, tryAttack, tryDodge, tryHeal, tryUlt, hurtPlayer, applyBossDamage, heroClips, clipDur, keys,
   requestAction, resetGame, get profile() { return profile; }, fight, get depth() { return depth; }, get introT() { return introT; },
+  get musicSrc() { return music.src.split('/').pop(); }, get musicPlaying() { return !music.paused; },
   get liveFoes() { return Object.keys(liveFoes); }, get gauntletOrder() { return gauntletOrder; },
   get attack() { return attack; }, get attackClip() { return attackClip; }, get actionAnim() { return actionAnim; },
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
