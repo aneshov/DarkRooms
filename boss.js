@@ -494,7 +494,7 @@ export const STARLESS = {
     whoosh: { swing: 'lm_swing', overhead: 'lm_swing', spin: 'lm_swing' },
     impact: { overhead: 'mg_slam', horizon: 'mg_slam', singularity: 'mg_slam' },
     stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.5,
-    voice: {},
+    voice: { intro: 'vo_st_intro', phase: 'vo_st_phase', death: 'vo_st_death' },
   },
 };
 export const BOSSES = [WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS];

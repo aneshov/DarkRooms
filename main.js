@@ -5910,6 +5910,7 @@ function updateLash(dt) {
 function iaiCounter() {
   const ab = cls.ability;
   iaiT = 0;
+  abilityCd = Math.min(abilityCd, ab.cooldown * 0.5); // a counter that lands comes back sooner, like every other counter
   iframes = Math.max(iframes, 0.45);
   hitstop = Math.max(hitstop, 0.1);
   showBanner('Iai Counter');
