@@ -292,16 +292,21 @@ export const CLASSES = {
       trait: 'Blight: every cane blow adds Blight to the foe (the heavy adds three, up to eight). It fades if you stop. Purge (E) spends it all.',
       story: 'He walked into the quarantine wards with a mask and a cane and never came out the same. The sickness did not kill him; it taught him. Now he carries the cure and the cause in the same glass vials.',
       model: 'assets/models/ps2_plague_doctor_rigged.glb',
-      animSource: 'assets/models/blue-knight.glb', // the shared sword set, swung with a cane
+      animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
+      extraAnims: { src: 'assets/models/ps2_plague_moves.glb', native: true, pinHips: true, capHips: ['Plague_Smash'], // the smash leaps in its clip: he stays on the ground but still drops into the crouch
+        clipRate: { Run: 2.1 }, // the stalk is a slow walk: quickened to his running pace
+        map: { Plague_Stance: 'Idle', Plague_Stalk: 'Run', Plague_Smash: ['Plague_Smash', 0, 1.6],
+          Plague_Combo: [['Plague_A', 0, 1.2], ['Plague_B', 1.15, 2.1], ['Plague_C', 2.0, 3.0]] } }, // one cane combo, cut where each blow begins
       weapon: 'assets/models/ps2_plague_cane.glb', weaponH: 1.25, grip: 0.2, weaponTint: 0x8a9a84,
       fxColors: [0x7aff5a, 0xd8ffc8, 0x2a8a3a, 0x0a1408], hitColor: 0x7aff5a,
       height: 1.9, hp: 100, stamina: 120, speed: 7.7, armor: 0.06, atkSpeed: 1.05,
       blight: { max: 8, hold: 7 },
       dodge: { speed: 11.5, time: 0.44, iframes: 0.23, cost: 18 },
-      light: { cost: 12, dmg: 21, poise: 8, range: 3.2, blight: 1, clips: ['Sword_Regular_A', 'Sword_Regular_B'] },
-      heavy: { cost: 30, dmg: 54, poise: 32, range: 3.5, blight: 3, clips: ['Sword_Attack'] },
+      light: { cost: 12, dmg: 21, poise: 8, range: 3.2, blight: 1, clips: ['Plague_A', 'Plague_B', 'Plague_C'],
+        hitFracs: { Plague_A: 0.58, Plague_B: 0.72, Plague_C: 0.35 } },
+      heavy: { cost: 30, dmg: 54, poise: 32, range: 3.5, blight: 3, clips: ['Plague_Smash'], hitFracs: { Plague_Smash: 0.54 } },
       ability: { type: 'purge', name: 'Purge', cooldown: 8, radius: 5, perStack: 12, poisePerStack: 6, heal: 0.012, color: 0x7aff5a },
-      ult: { type: 'pestilence', name: 'Black Death', active: 7, clip: 'Sword_Attack',
+      ult: { type: 'pestilence', name: 'Black Death', active: 7, clip: 'Plague_Smash',
         desc: 'For 7s a choking plague cloud follows you, gnawing at everything near and filling the foe with Blight. When it ends, all of it bursts half again as hard.' },
       bars: { vigor: 3, might: 3, agility: 3 },
     },

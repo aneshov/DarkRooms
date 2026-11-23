@@ -522,7 +522,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v7';
+const MODEL_CACHE = 'dark-rooms-models-v8';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1796,10 +1796,18 @@ if (cls.animSource && heroGltf) {
           let c = jobs.length > own.length ? src0.clone() : src0;
           if (spec.length === 3) c = THREE.AnimationUtils.subclip(src0, spec[0], Math.round(spec[1] * 30), Math.round(spec[2] * 30), 30);
           c.name = spec[0];
+          // clipRate: play a clip faster for good (a walk cycle quickened into a run)
+          const rate = cls.extraAnims.clipRate?.[c.name];
+          if (rate) { for (const t of c.tracks) t.times = t.times.map(x => x / rate); c.duration /= rate; }
           // flatHips: drop the clip's own rise (the game moves the body, e.g. the Rift Leap's arc)
           if (cls.extraAnims.flatHips?.includes(c.name)) for (const t of c.tracks) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) t.values[k + 1] = t.values[1];
+          }
+          // capHips: the clip may crouch but never rise above where it starts (a jumping smash stays on the ground)
+          if (cls.extraAnims.capHips?.includes(c.name)) for (const t of c.tracks) {
+            if (!/hips\.position$/i.test(t.name)) continue;
+            for (let k = 0; k < t.values.length; k += 3) t.values[k + 1] = Math.min(t.values[k + 1], t.values[1]);
           }
           // flatYaw: clips that turn the whole body (the Ghoul's throw spins her right round) keep facing forward;
           // the hips' twist about the vertical is removed, so the swing of the body and the arms stay as authored
