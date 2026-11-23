@@ -3394,7 +3394,7 @@ const KIT = {
   riftblade: { light: 'rift_swing', heavy: 'rift_lunge', hit: 'rift_hit', ult: 'rift_ult', strike: 'rift_hit', wave: 'rift_wave', step: 'rift_step' },
   shinobi: { light: 'shin_throw', heavy: 'shin_fan', hit: 'shin_hit', ult: 'shin_ult', strike: 'shin_dash', deflect: 'shin_deflect', dash: 'shin_dash' },
   werewolf: { light: 'wolf_light', heavy: 'wolf_heavy', hit: 'wolf_hit', ult: 'wolf_howl', transform: 'wolf_transform' },
-  plague: { light: 'knight_light', heavy: 'knight_heavy', hit: 'necro_impact', ult: 'necro_ult', strike: 'necro_impact' },
+  plague: { light: 'pl_swing', heavy: 'pl_swing', hit: 'pl_hit', ult: 'pl_purge', strike: 'pl_purge' },
 }[CLASS_KEY] || {};
 const bossSfx = def => def.sfx ? [...Object.values(def.sfx.start), ...Object.values(def.sfx.whoosh || {}), ...Object.values(def.sfx.impact),
   ...Object.values(def.sfx.voice), ...Object.values(def.sfx.time || {}), def.sfx.beam, def.sfx.rune, def.sfx.stagger, def.sfx.death, def.sfx.phase, def.sfx.parry, def.sfx.echo, def.sfx.raise, def.sfx.toll, def.sfx.burst, def.sfx.snuff, def.sfx.flare, def.sfx.relight].filter(Boolean) : [];
@@ -5549,7 +5549,7 @@ function purgeBlight(mul, radius) {
   for (let k = 0; k < 4; k++) emitGlitter(new THREE.Vector3(at.x, 0.5 + k * 0.8, at.z), [ab.color, 0xd8ffc8, 0x2a8a3a], 12 + n * 3, R * 0.55);
   shakeAmt = Math.max(shakeAmt, 0.35 + n * 0.08);
   hitstop = Math.max(hitstop, n >= cls.blight.max ? 0.09 : 0.04);
-  sfx('necro_impact', { at, vol: 1, rate: 0.9 });
+  sfx(KIT.strike, { at, vol: 1, rate: n >= cls.blight.max ? 0.82 : 1 });
   showBanner(n >= cls.blight.max ? 'Full Purge' : 'Purge');
   hp = Math.min(MAX_HP, hp + MAX_HP * ab.heal * n);
   boss.hitMinionAt?.(at, R, dmg); hitHordeAt(new THREE.Vector3(pp.x, 0.5, pp.z), R, dmg);

@@ -490,7 +490,7 @@ export const STARLESS = {
   weaponH: 3.2, weaponDrop: 0.85, idleClip: 'Idle',
   grip: { clip: 'Idle', dir: [0.1, 0.95, 0.3] },
   sfx: {
-    start: { singularity: 've_hexcharge', orbit: 've_hexcharge', horizon: 've_hexcharge', blink: 'du_step' },
+    start: { singularity: 'st_hole', orbit: 'st_moons', horizon: 'st_horizon', blink: 'du_step' },
     whoosh: { swing: 'lm_swing', overhead: 'lm_swing', spin: 'lm_swing' },
     impact: { overhead: 'mg_slam', horizon: 'mg_slam', singularity: 'mg_slam' },
     stagger: 'sh_stagger', death: 'sh_death', phase: 'sh_phase', room: 0.5,
