@@ -295,7 +295,7 @@ export const CLASSES = {
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
       extraAnims: { src: 'assets/models/ps2_plague_moves.glb', native: true, pinHips: true, capHips: ['Plague_Smash'], // the smash leaps in its clip: he stays on the ground but still drops into the crouch
         clipRate: { Run: 2.1 }, // the stalk is a slow walk: quickened to his running pace
-        map: { Plague_Stance: 'Idle', Plague_Stalk: 'Run', Plague_Smash: ['Plague_Smash', 0, 1.6],
+        map: { Plague_Stance: 'Idle', Plague_Stalk: 'Run', Plague_Death: 'Death01', Plague_Smash: ['Plague_Smash', 0, 1.6],
           Plague_Combo: [['Plague_A', 0, 1.2], ['Plague_B', 1.15, 2.1], ['Plague_C', 2.0, 3.0]] } }, // one cane combo, cut where each blow begins
       weapon: 'assets/models/ps2_plague_cane.glb', weaponH: 1.25, grip: 0.2, weaponTint: 0x8a9a84,
       fxColors: [0x7aff5a, 0xd8ffc8, 0x2a8a3a, 0x0a1408], hitColor: 0x7aff5a,

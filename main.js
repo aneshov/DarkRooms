@@ -522,7 +522,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v8';
+const MODEL_CACHE = 'dark-rooms-models-v9';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -739,29 +739,35 @@ const getHourwarden = () => (hourReady ||= Promise.all([
   await warmBoss(b);
   return b;
 }));
-// Noctael has no clips of his own yet: the Keeper's glaive set, retargeted onto his rig (a fresh parse, because
+// Noctael: his own stance, stride, sweep-and-chop, grasp and great inhale (`ps2_starless_moves.glb`, made on his rig);
+// the turning spin, the pull, hit, death and scream are the Keeper's, retargeted (a fresh parse, because
 // getHourwarden renames the clips of the shared cached copy)
-const STAR_CLIPS = {
-  Hour_Idle: ['Idle'], Spear_Walk_inplace: ['Walk'], Hit_Reaction: ['Hit_Knockback'], Dead: ['Death01'], Zombie_Scream: ['Star_Scream'],
-  Hour_Sweep: ['Star_Sweep'], Hour_Slam: ['Star_Slam'], Hour_Spin: ['Star_Spin'], Hour_Plant: ['Star_Plant'], Hour_Cast: ['Star_Cast'], Hour_Pull: ['Star_Pull'],
-};
+const STAR_BORROWED = { Hit_Reaction: ['Hit_Knockback'], Zombie_Scream: ['Star_Scream'], Hour_Spin: ['Star_Spin'], Hour_Pull: ['Star_Pull'] };
+const STAR_OWN = { Star_Stance: [['Idle']], Star_Stride: [['Walk', 0, 4.5, 1.7]], Star_Combo: [['Star_Sweep', 0.2, 1.6], ['Star_Slam', 2.1, 3.7]], Star_Grasp: [['Star_Cast', 0, 2.4]], Star_Inhale: [['Star_Plant']], Star_Death: [['Death01']] };
 let starReady = null;
 const getStarless = () => (starReady ||= Promise.all([
   loadModel('assets/models/ps2_starless_rigged.glb'), loadModel('assets/models/ps2_starless_glaive.glb'),
-  loader.loadAsync('assets/models/ps2_hourwarden_rigged.glb').catch(() => null),
-]).then(async ([g, glaive, src]) => {
+  loadModel('assets/models/ps2_starless_moves.glb'), loader.loadAsync('assets/models/ps2_hourwarden_rigged.glb').catch(() => null),
+]).then(async ([g, glaive, moves, src]) => {
   if (fightChosen || !g) return null;
-  if (src) {
-    const wanted = src.animations.filter(c => STAR_CLIPS[c.name]);
-    for (const c of wanted) if (/^Hour_(Sweep|Slam|Spin|Plant|Cast|Pull)$/.test(c.name)) {
-      const rest = src.scene.getObjectByName('Hips')?.position;
-      for (const t of c.tracks) if (rest && /Hips\.position$/.test(t.name)) for (let i = 0; i < t.values.length; i += 3) { t.values[i] = rest.x; t.values[i + 2] = rest.z; }
+  const borrowed = src ? retargetClips(src.scene, src.animations.filter(c => STAR_BORROWED[c.name]), g.scene, 30) || [] : [];
+  g.animations = bossClips({ scene: g.scene, animations: borrowed }, STAR_BORROWED);
+  const rest = g.scene.getObjectByName('Hips')?.position;
+  for (const c0 of moves?.animations || []) for (const [name, from, to, rate] of STAR_OWN[c0.name] || []) {
+    const c = from !== undefined ? THREE.AnimationUtils.subclip(c0, name, Math.round(from * 30), Math.round(to * 30), 30) : c0.clone();
+    c.name = name;
+    if (rate) { for (const t of c.tracks) t.times = t.times.map(x => x / rate); c.duration /= rate; }
+    for (const t of c.tracks) { // he moves himself: hips over the feet, and the inhale's rearing stays on the ground
+      if (!rest || !/Hips\.position$/.test(t.name)) continue;
+      const v = t.values, y0 = v[1];
+      for (let i = 0; i < v.length; i += 3) { v[i] = rest.x; v[i + 2] = rest.z; if (name === 'Star_Plant') v[i + 1] = Math.min(v[i + 1], y0); }
     }
-    g.animations = retargetClips(src.scene, wanted, g.scene, 30) || [];
+    g.animations.push(c);
   }
-  g.animations = bossClips(g, STAR_CLIPS, 'Star_Slam');
   const walk = g.animations.find(c => c.name === 'Walk');
   if (walk) { const run = walk.clone(); run.name = 'Run'; g.animations.push(run); }
+  // The glaive is an untextured sculpt: black starmetal with a faint violet heat
+  glaive?.scene.traverse(o => { if (o.isMesh) o.material = new THREE.MeshStandardMaterial({ color: 0x17121f, roughness: 0.32, metalness: 0.75, emissive: 0x5a2ad0, emissiveIntensity: 0.32, flatShading: true }); });
   const b = new Boss(scene, world, g, glaive, STARLESS);
   b.setActive(false);
   showcasePose(b);
