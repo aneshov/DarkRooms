@@ -36,6 +36,7 @@ export const CLASSES = {
       story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
       model: 'assets/models/ps2_ronin_samurai_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
+      extraAnims: { src: 'assets/models/ps2_samurai_run.glb', map: { Samurai_Run: 'Run' }, pinHips: ['Run'], boneTurn: { Run: { RightArm: [1, 0, 0, 52] } } }, // a driving run (Meshy library); the sword arm is lowered so the katana trails at his side
       weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.18, doubleJump: true,
       height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.2, // EHP 105, fastest blade, deep stamina
       flow: { max: 5, per: 0.06, hold: 3 }, // +6% swing speed per stack; stacks fade one at a time after 3 s
@@ -153,7 +154,7 @@ export const CLASSES = {
       fxColors: [0xd0102a, 0x5a0410, 0xff5a68, 0x0a0204], // blood energy, clotted dark, a bright wet red, the grave
       height: 1.72, hp: 88, stamina: 125, speed: 8.6, armor: 0, atkSpeed: 1.5, backstab: 1.8, // EHP 88: lives by the dodge
       // Red Mist: she bursts into a cloud of blood for the dodge and reforms out of it
-      dodge: { speed: 12.5, time: 0.42, iframes: 0.27, cost: 14, shadow: true },
+      dodge: { speed: 11.5, time: 0.42, iframes: 0.18, cost: 22, recover: 0.16, shadow: true },
       light: { cost: 8, dmg: 15, poise: 5, range: 2.6, clips: ['Shade_Stab', 'Shade_Cut'] },
       // Heavy: three bolts of blood energy in a tight fan; each that lands renews the mark
       heavy: { cost: 24, dmg: 16, poise: 7, range: 0, clips: ['Shade_Throw'],
@@ -230,6 +231,7 @@ export const CLASSES = {
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
+      extraAnims: { src: 'assets/models/ps2_shinobi_run.glb', map: { Shinobi_Run: 'Run' }, pinHips: ['Run'] }, // a low, leaning assassin's run, one hand leading (Meshy library)
       extraClips: ['Sword_Dash', 'Sword_Block'],
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
       // The katana on his back is part of the model; the drawn blade only appears for the ultimate
@@ -237,7 +239,7 @@ export const CLASSES = {
       doubleJump: true,
       height: 1.78, hp: 92, stamina: 120, speed: 8.6, armor: 0, atkSpeed: 1.4, // EHP 92: lives by mobility
       // Swift Strike: the dodge is a dash that cuts through him (and works in the air); free during Spirit Blade
-      dodge: { speed: 17, time: 0.34, iframes: 0.22, cost: 16, air: true, clip: 'Sword_Dash', strike: { dmg: 28, poise: 14 }, freeInForm: true },
+      dodge: { speed: 17, time: 0.34, iframes: 0.16, cost: 24, recover: 0.14, air: true, airCharges: 1, clip: 'Sword_Dash', strike: { dmg: 10, poise: 3, every: 2.5 }, freeInForm: true },
       deflect: { time: 1.1, cooldown: 7 },
       light: { cost: 10, dmg: 7, poise: 3, range: 0, clips: ['Spell_Simple_Shoot'], // 3 x 7: ranged pays for its safety
         projectile: { speed: 40, size: 0.32, color: 0x5affb0, homing: 0.6, count: 3, spread: 0, look: 'shuriken' } },
@@ -359,7 +361,7 @@ const INSIGHT = {
   shade: { role: 'Melee · assassin',
     light: 'Fast raking claw strikes, very cheap on stamina.',
     heavy: 'Hurl three blood bolts; the ones that land put a Blood Mark on the foe.',
-    dodge: 'She bursts into red mist and re-forms (long invincible window).',
+    dodge: 'She bursts into red mist for a brief instant. Time it: there is a beat of recovery after, and dodging again at once protects less.',
     tips: ['A blow on a marked foe, or from behind, is a backstab: +80% damage.', 'Her ultimate is a beam aimed with the camera: you are rooted while it pours, and it heals you.'] },
   riftblade: { role: 'Melee · heavy hitter',
     light: 'A three-cut greatsword combo: rising diagonal, wide sweep, then an overhead chop.',
@@ -369,7 +371,7 @@ const INSIGHT = {
   shinobi: { role: 'Ranged · mobile',
     light: 'Three shuriken thrown in a line.',
     heavy: 'Three shuriken fanned wide.',
-    dodge: 'Swift Strike: a fast dash that cuts through whatever it passes, usable in the air.',
+    dodge: 'Swift Strike: a fast dash that nicks what it passes (at most every 2.5 s). One per jump in the air, a beat of recovery after, and dashing again at once protects less.',
     tips: ['Double-jump and air-dash to stay out of reach.', 'Deflect (E) sends projectiles back and negates a melee blow.'] },
   werewolf: { role: 'Melee · aggressive',
     light: 'Clawing swipes that lunge forward a little.',

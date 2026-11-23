@@ -522,7 +522,7 @@ const onProg = url => e => {
 };
 // Models are kept in the browser's persistent cache, so returning to the menu
 // (Change Class) reuses them from disk instead of downloading everything again
-const MODEL_CACHE = 'dark-rooms-models-v6';
+const MODEL_CACHE = 'dark-rooms-models-v7';
 const cacheOpen = (async () => {
   try {
     // Drop older versions so a replaced model is never served stale
@@ -1793,6 +1793,18 @@ if (cls.animSource && heroGltf) {
             if (!/hips\.position$/i.test(t.name)) continue;
             for (let k = 0; k < t.values.length; k += 3) { t.values[k] = t.values[0]; t.values[k + 2] = t.values[2]; }
           }
+          // boneTurn: re-aim a limb across a whole clip (axis in the model's space, degrees), e.g. a borrowed run's
+          // arm carrying a sword: { Run: { RightArm: [1, 0, 0, 60] } }
+          for (const [bone, [ax, ay, az, deg]] of Object.entries(cls.extraAnims.boneTurn?.[c.name] || {})) {
+            let b = null; heroGltf.scene.traverse(o => { if (!b && o.isBone && o.name.endsWith(bone)) b = o; });
+            const tr = c.tracks.find(t => t.name.endsWith(`${b?.name}.quaternion`));
+            if (!b || !tr) continue;
+            heroGltf.scene.updateMatrixWorld(true);
+            const root = heroGltf.scene.getWorldQuaternion(new THREE.Quaternion()), P = b.parent.getWorldQuaternion(new THREE.Quaternion()).premultiply(root.invert());
+            const R = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(ax, ay, az).normalize(), THREE.MathUtils.degToRad(deg));
+            const D = P.clone().invert().multiply(R).multiply(P), q = new THREE.Quaternion();
+            for (let k = 0; k < tr.values.length; k += 4) { q.fromArray(tr.values, k).premultiply(D).toArray(tr.values, k); }
+          }
           const old = clips.findIndex(k => k.name === c.name);
           if (old >= 0) clips.splice(old, 1);
           clips.push(c);
@@ -2702,7 +2714,16 @@ function tryDodge() {
   // Jade Dragon form: Swift Strike chains, a fresh dash from halfway through the last one
   const chain = buff.form > 0 && cls.dodge.freeInForm && dodgeT > 0 && dodgeT < DODGE_TIME * 0.55;
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || (dodgeT > 0 && !chain) || healT > 0 || !recoveryReady(attack, 'dodge')) return false;
-  if (!(player.grounded || cls.dodge.air) || !spendStamina(buff.form > 0 && cls.dodge.freeInForm ? 0 : cls.dodge.cost)) return false;
+  // Evasive fighters pay for it: a beat of recovery between dodges and only so many in the air
+  const d = cls.dodge, inForm = buff.form > 0 && d.freeInForm;
+  if (d.recover && !inForm && gameTime < dodgeLimit.readyAt) return false;
+  if (d.airCharges && !inForm && !player.grounded && dodgeLimit.air >= d.airCharges) return false;
+  if (!(player.grounded || d.air) || !spendStamina(inForm ? 0 : d.cost)) return false;
+  if (!player.grounded) dodgeLimit.air++;
+  // Dodging again straight away protects less and less: spamming it is how you get caught
+  dodgeLimit.chain = gameTime - dodgeLimit.last < 1.1 ? dodgeLimit.chain + 1 : 0;
+  dodgeLimit.last = gameTime;
+  dodgeLimit.readyAt = gameTime + d.time + (d.recover || 0);
   dodgeStruck = false;
   attack = null;
   releaseAttackClip();
@@ -2728,7 +2749,7 @@ function tryDodge() {
   dodgeT = DODGE_TIME;
   buff.siphon = 0; // a dodge cuts the Ghoul's siphon short
   dodgeRewarded = false;
-  iframes = cls.dodge.iframes;
+  iframes = d.iframes * (d.recover && !inForm ? DODGE_FATIGUE[Math.min(dodgeLimit.chain, DODGE_FATIGUE.length - 1)] : 1);
   const rollDur = clipDur[resolveClip('Roll')];
   const rollSpeed = borrowedClips && rollDur
     ? THREE.MathUtils.clamp(rollDur * ROLL_UP_AT / (DODGE_TIME + ROLL_GRACE), 1, 2) : 1;
@@ -2737,6 +2758,8 @@ function tryDodge() {
   return true;
 }
 let dodgeStruck = false;
+const DODGE_FATIGUE = [1, 0.7, 0.45];
+const dodgeLimit = { readyAt: 0, last: -9, chain: 0, air: 0, strikeAt: 0 };
 
 // ---------- Lock-on ----------
 const lockMarker = new THREE.Mesh(
@@ -4308,7 +4331,7 @@ function updateUlt(dt) {
   }
   // Shadowstep: the Shade's dodge is a step through the dark; the body is gone while it lasts
   if (cls.dodge.shadow && heroModel) {
-    const hide = dodgeT > 0.05 && !ended;
+    const hide = dodgeT > 0.05 && iframes > 0 && !ended; // visible again the moment she can be hit
     if (hide !== !heroModel.visible) {
       heroModel.visible = !hide;
       swordPivot.visible = !hide;
@@ -4360,6 +4383,7 @@ function resetUlt() {
   hideDragon();
   markT = 0;
   deflectT = deflectCd = 0;
+  Object.assign(dodgeLimit, { readyAt: 0, last: -9, chain: 0, air: 0, strikeAt: 0 });
   abilityCd = guardT = iaiT = howlT = 0;
   abilityCdC = 0; resetKit();
   wells = [];
@@ -4737,6 +4761,7 @@ function updatePlayer(dt) {
   updateGlitter(dt);
   updateMinions(dt);
 
+  if (player.grounded) dodgeLimit.air = 0;
   // Dodge roll: sustain the burst, then ease out
   if (dodgeT > 0) {
     dodgeT -= dt;
@@ -4748,9 +4773,10 @@ function updatePlayer(dt) {
     if (dodgeT <= 0 && !attack && healT <= 0) player.setMoveSpeed(SPEED, RUN);
     // Swift Strike: the dash cuts whatever it passes through, once
     const st = cls.dodge.strike;
-    if (st && !dodgeStruck && boss.alive && Math.hypot(player.position.x - boss.pos.x, player.position.z - boss.pos.z) < 2.8) {
+    if (st && !dodgeStruck && boss.alive && (buff.form > 0 || gameTime >= dodgeLimit.strikeAt) && Math.hypot(player.position.x - boss.pos.x, player.position.z - boss.pos.z) < 2.8) {
       dodgeStruck = true;
-      const mul = buff.form > 0 ? 1.6 : 1;
+      dodgeLimit.strikeAt = gameTime + (st.every || 0); // a light nick on a cooldown, so dashing back and forth is not a damage rotation
+      const mul = buff.form > 0 ? 2.4 : 1;
       applyBossDamage(st.dmg * mul, st.poise, 'heavy', new THREE.Vector3(boss.pos.x, boss.pos.y + 1.4, boss.pos.z), true);
       sfx(KIT.strike, { vol: 0.9 });
     }

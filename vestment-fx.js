@@ -482,7 +482,7 @@ export function createVestmentFx(scene) {
           e.updateMatrixWorld(true);
           // Brighter the farther it lags behind; a faint shimmer even standing still
           const lag = _v.setFromMatrixPosition(h.m).distanceTo(origin);
-          e.userData.mat.opacity = (0.08 + 0.4 * Math.min(1, lag / 0.6)) * (1 - i / (a.echoes.length + 0.5));
+          e.userData.mat.opacity = (0.015 + 0.1 * Math.min(1, lag / 0.9)) * (1 - i / (a.echoes.length + 0.5)); // a whisper: it must never hide the fight
         });
       }
       if (a.light) {
