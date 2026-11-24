@@ -1,18 +1,22 @@
-// The hand-authored run on the real rigs: feet planted at the fighter's speed, on the ground, a clean loop.
+// The motion-captured run on the real rigs: feet planted at the fighter's speed, on the ground, hips up, a clean loop.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/build/three.module.js';
-import { model, context } from './glb-fixture.mjs';
+import { model, context, modules } from './glb-fixture.mjs';
+import { fileURLToPath } from 'node:url';
 import { CLASSES } from '../classes.js';
 
 const three = new vm.SyntheticModule(Object.keys(THREE), function () {
   for (const key of Object.keys(THREE)) this.setExport(key, THREE[key]);
 }, { context });
+const mocap = new vm.SourceTextModule(await readFile(new URL('../run-mocap.js', import.meta.url), 'utf8'), { context, identifier: 'run-mocap.js' });
+await mocap.link(() => three);
 const mod = new vm.SourceTextModule(await readFile(new URL('../run-cycle.js', import.meta.url), 'utf8'), { context, identifier: 'run-cycle.js' });
-await mod.link(() => three);
+await mod.link(spec => spec.includes('run-mocap') ? mocap : three);
 await mod.evaluate();
-const { buildRunClip, RUN_STYLES } = mod.namespace;
+const { buildRunClip, aimWeaponInClip, RUN_STYLES } = mod.namespace;
+const projectModule = path => modules.get(fileURLToPath(new URL(path, import.meta.url))).namespace;
 
 let checks = 0;
 const check = (name, run) => { run(); checks++; console.log('PASS ' + name); };
@@ -26,9 +30,10 @@ for (const [key, file] of [['samurai', 'ps2_ronin_samurai_rigged.glb'], ['shinob
   skin.geometry.computeBoundingBox();
   const unit = (skin.geometry.boundingBox.max.y - skin.geometry.boundingBox.min.y) / c.height;
   const floor = skin.geometry.boundingBox.min.y;
+  const bone = n => g.scene.getObjectByName(n);
+  const standingHip = bone('Hips').getWorldPosition(new THREE.Vector3()).y - floor;
   const mixer = new THREE.AnimationMixer(g.scene);
   mixer.clipAction(clip).play();
-  const bone = n => g.scene.getObjectByName(n);
   const sample = (t, n) => {
     mixer.setTime(t % clip.duration);
     g.scene.updateMatrixWorld(true);
@@ -36,9 +41,10 @@ for (const [key, file] of [['samurai', 'ps2_ronin_samurai_rigged.glb'], ['shinob
   };
   check(`${key}: the planted toes move back at the fighter's speed (no skating)`, () => {
     const dt = clip.duration * 0.02;
-    for (const [n, start] of [['LeftToeBase', 0], ['RightToeBase', 0.5]]) {
+    for (const side of ['Left', 'Right']) {
+      const n = side + 'ToeBase', [start, duty] = clip.userData.plants[side];
       for (let u = 0.1; u < 0.9; u += 0.2) {
-        const t = clip.duration * (start + style.stance * u);
+        const t = clip.duration * (((start + duty * u) % 1 + 1) % 1);
         const v = (sample(t, n).z - sample(t + dt, n).z) / dt / unit;
         assert.ok(Math.abs(v - c.speed) < c.speed * 0.12, `${n} at ${u.toFixed(1)}: ${v.toFixed(2)} m/s against ${c.speed}`);
       }
@@ -53,9 +59,19 @@ for (const [key, file] of [['samurai', 'ps2_ronin_samurai_rigged.glb'], ['shinob
     assert.ok(low > -0.02, `lowest ankle ${low.toFixed(3)}`);
     assert.ok(high > 0.35, `highest ankle ${high.toFixed(3)}`);
   });
-  check(`${key}: the torso leans into the run and the hips sit lower than standing`, () => {
-    const hips = sample(0.1, 'Hips'), head = sample(0.1, 'Head');
-    assert.ok(head.z - hips.z > 0.08 * c.height, `lean ${(head.z - hips.z).toFixed(2)}`);
+  check(`${key}: the head leads and the pelvis stays over the support leg`, () => {
+    for (let i = 0; i < 32; i++) {
+      const t = clip.duration * i / 32, hips = sample(t, 'Hips');
+      // the recorded runner's knees give him 86-91% of his standing hip height; lower than that is a squat
+      assert.ok(hips.y - floor > 0.84 * standingHip, `pelvis drops into a squat: ${((hips.y - floor) / standingHip).toFixed(3)}`);
+      assert.ok(hips.y - floor < 0.97 * standingHip, 'pelvis rides up on straight legs');
+      assert.ok(sample(t, 'Head').z - hips.z > 0.08 * c.height, 'torso loses its forward line');
+    }
+    for (const side of ['Left', 'Right']) {
+      const t = ((clip.userData.plants[side][0] % 1 + 1) % 1) * clip.duration;
+      assert.ok(sample(t, side + 'Foot').z - sample(t, side + 'UpLeg').z < 0.23 * c.height * unit,
+        'landing foot reaches too far ahead');
+    }
   });
   check(`${key}: the loop closes on itself`, () => {
     for (const t of clip.tracks) {
@@ -63,5 +79,32 @@ for (const [key, file] of [['samurai', 'ps2_ronin_samurai_rigged.glb'], ['shinob
       for (let i = 0; i < size; i++) assert.ok(Math.abs(Math.abs(t.values[i]) - Math.abs(t.values[n - size + i])) < 1e-5, t.name);
     }
   });
+  mixer.stopAllAction();
+  mixer.uncacheRoot(g.scene);
+  if (key === 'samurai') {
+    const { fitModel } = projectModule('../rosie/roseblox.js');
+    const { attachWeapon } = projectModule('../weapon-grip.js');
+    const { retargetClips } = projectModule('../retarget.js');
+    const source = await model(c.animSource.split('/').pop());
+    const idle = retargetClips(source.scene, source.animations.filter(a => a.name === 'Idle'), g.scene)[0];
+    const visual = fitModel(g.scene, { height: c.height });
+    const pivot = new THREE.Group();
+    pivot.add(fitModel((await model(c.weapon.split('/').pop())).scene, { height: c.weaponH }));
+    visual.add(pivot);
+    const restWrist = bone('RightHand').quaternion.clone();
+    const grip = attachWeapon(visual, pivot, { grip: c.grip, clips: [idle] });
+    const axis = new THREE.Vector3(0, 1, 0).transformDirection(grip.local);
+    check('samurai: the fitted katana trails with a relaxed wrist throughout the run', () => {
+      assert.ok(aimWeaponInClip(clip, visual, grip.hand, axis, style.blade));
+      mixer.clipAction(clip).play();
+      for (let i = 0; i < 60; i++) {
+        mixer.setTime(clip.duration * i / 60);
+        const direction = axis.clone().applyQuaternion(grip.hand.getWorldQuaternion(new THREE.Quaternion()));
+        assert.ok(direction.z < -0.85, 'katana swings across the stride');
+        assert.ok(grip.hand.quaternion.angleTo(restWrist) < THREE.MathUtils.degToRad(39), 'wrist folds around the grip');
+      }
+      mixer.stopAllAction();
+    });
+  }
 }
 console.log(`${checks} run cycle checks passed.`);

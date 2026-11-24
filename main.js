@@ -309,6 +309,7 @@ const CREDITS = [
   ['Engine', 'three.js · Rapier physics · Rosebud starter kit'],
   ['Characters, bosses & textures', 'Generated with Meshy, rigged and animated in Meshy'],
   ['Sound effects & voices', 'Generated with ElevenLabs, processed offline'],
+  ['Motion capture', 'The Shinobi and Samurai run: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu'],
   ['Music', 'Title: Crown of Mirth · Fight: Boss Theme'],
   ['Fonts', 'Press Start 2P · VT323 · Pirata One · EB Garamond'],
   ['Thanks', 'to everyone who walks into the dark rooms'],
@@ -1838,10 +1839,9 @@ for (const clip of heroGltf?.animations || []) {
   if (/^(Run|Sprint_Loop)$/.test(clip.name)) dampArmSwing(clip, RUN_ARM);
 }
 // A fighter with an authored run: built on his own rig for his own speed, replacing the borrowed one
-if (cls.runCycle && heroGltf) {
-  const run = buildRunClip(heroGltf.scene, RUN_STYLES[cls.runCycle], cls.speed, cls.height);
-  if (run) heroGltf.animations = [...heroGltf.animations.filter(c => c.name !== 'Run'), run];
-}
+const runStyle = RUN_STYLES[cls.runCycle];
+const authoredRun = runStyle && heroGltf ? buildRunClip(heroGltf.scene, runStyle, cls.speed, cls.height) : null;
+if (authoredRun) heroGltf.animations = [...heroGltf.animations.filter(c => c.name !== 'Run'), authoredRun];
 
 const SPAWN = [0, 0.2, 14];
 let combatCameraDistance = 5.5 * Math.max(0.8, cls.height / 1.8);
@@ -1926,16 +1926,17 @@ const REST_X = 0.5;
 swordPivot.rotation.x = REST_X;
 
 // Seat the handle in the visible palm and keep it rigidly attached through every clip.
+const carryRun = runStyle?.blade && authoredRun;
 const weaponBinding = swordGltf
   ? attachWeapon(player.visual, swordPivot, {
-    grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim,
+    grip: cls.grip, aim: cls.gripAim,
+    // The carry has its own wrist pose. The ready-stance grip still applies to the rest of his kit.
+    clips: carryRun ? heroGltf.animations.filter(c => c !== carryRun) : heroGltf?.animations,
   }) : null;
 const swordInHand = !!weaponBinding;
-// An authored run can carry the weapon on a fixed line (the Samurai's katana trailing low behind him)
-if (cls.runCycle && weaponBinding && RUN_STYLES[cls.runCycle].blade) {
+if (carryRun && weaponBinding) {
   const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local);
-  const run = heroGltf.animations.find(c => c.name === 'Run');
-  if (run) aimWeaponInClip(run, player.visual, weaponBinding.hand, axis, RUN_STYLES[cls.runCycle].blade);
+  aimWeaponInClip(carryRun, player.visual, weaponBinding.hand, axis, runStyle.blade);
 }
 // A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;

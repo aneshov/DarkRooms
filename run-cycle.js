@@ -1,41 +1,31 @@
-// A hand-authored run, built on the fighter's own rig instead of borrowed from another one.
-// The legs are solved with two-bone IK from foot paths on the ground, so the stance foot travels backward at
-// exactly the fighter's speed (no skating), the hips can really drop (the knees bend to take it) and every clip
-// fits the skeleton it plays on. The cycle starts at the left foot's contact; the right foot is half a cycle on.
+// The run, played from real motion capture on the fighter's own rig (the strides are in run-mocap.js).
+// The spine, head and arms take the recorded rotations. The legs follow the recorded foot paths through two-bone IK,
+// scaled to the rig, with the knee where the runner's knee was. A recorded runner is about half as fast as a fighter,
+// so each foot's contact is shortened in time, as a sprinter's is, until the planted foot moves back at exactly the
+// fighter's speed. The shape of the stride never changes, so nothing has to crouch or overreach to keep up.
 //
 // Space: the skinned mesh's bind space, +Z forward, +Y up, +X the character's left.
 import * as THREE from 'three';
+import { MOCAP_RUNS } from './run-mocap.js';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
 
-// Angles in degrees. Arm: mid/amp swing the upper arm (+ forward), flex bends the elbow, out/in splay it.
+// take: which recorded stride. beat: seconds per full stride at the fighter's base speed.
+// right (optional): holds that arm in a carry instead of the recording, for a hand with a sword in it.
 export const RUN_STYLES = {
-  // Light and fast: folded low over the hips, elbows tight, hands cutting short arcs close to the ribs
-  shinobi: {
-    beat: 0.52, stance: 0.24, crouch: 0.87, bob: 0.03, narrow: 0.55, toeOut: 5,
-    hipPitch: 16, chestPitch: 37, headPitch: 7, hipTwist: 10, chestTwist: 15, sway: 0.012, roll: 3,
-    knee: 0.58, kick: 0.66,
-    left: { mid: -25, amp: 31, flex: 63, flexAmp: 7, out: 10, in: 20 },
-    right: { mid: -25, amp: 31, flex: 63, flexAmp: 7, out: 10, in: 20 },
-  },
-  // Heavier and grounded: the same low line, longer strides, the free arm driving, the sword arm still and
-  // trailing the blade low behind him
+  shinobi: { take: 'steady', beat: 0.50 },
   samurai: {
-    beat: 0.56, stance: 0.25, crouch: 0.85, bob: 0.026, narrow: 0.62, toeOut: 7,
-    hipPitch: 15, chestPitch: 33, headPitch: 5, hipTwist: 8, chestTwist: 11, sway: 0.012, roll: 2.5,
-    knee: 0.54, kick: 0.56,
-    left: { mid: -22, amp: 26, flex: 62, flexAmp: 6, out: 12, in: 18 },
-    right: { mid: -24, amp: 5, flex: 26, flexAmp: 3, out: 15, in: 0 },
-    blade: [-0.24, -0.4, -0.88], // where the katana points while he runs
+    take: 'steady', beat: 0.52,
+    right: { mid: -12, amp: 7, flex: 41, flexAmp: 5, out: 24, in: 4, upperRoll: -52, foreRoll: -82 },
+    blade: [-0.28, -0.22, -0.94],
   },
 };
 
 const smooth = t => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
-const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 const axisQ = (axis, a) => new THREE.Quaternion().setFromAxisAngle(axis, a);
-// yaw, then pitch (+ leans forward), then roll
-const turn = (pitch, yaw = 0, roll = 0) => axisQ(Y, yaw).multiply(axisQ(X, pitch)).multiply(axisQ(Z, roll));
+const wrap = x => x - Math.floor(x + 0.5); // to [-0.5, 0.5)
 
 // A rotation frame from a bone's direction and its hinge axis
 function frame(dir, hinge) {
@@ -45,36 +35,30 @@ function frame(dir, hinge) {
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 }
 
-// Piecewise cubic through keys [t, ...values]; the end tangents are given, so a path can leave and join another
-function hermite(keys, startTan, endTan) {
-  const n = keys.length, dim = keys[0].length - 1;
-  const tan = keys.map((k, i) => {
-    if (i === 0) return startTan;
-    if (i === n - 1) return endTan;
-    const a = keys[i - 1], b = keys[i + 1];
-    return k.slice(1).map((_, d) => (b[d + 1] - a[d + 1]) / (b[0] - a[0]));
-  });
-  return t => {
-    let i = 0;
-    while (i < n - 2 && t > keys[i + 1][0]) i++;
-    const a = keys[i], b = keys[i + 1], h = b[0] - a[0], u = (t - a[0]) / h, u2 = u * u, u3 = u2 * u;
-    const out = new Array(dim);
-    for (let d = 0; d < dim; d++) {
-      out[d] = (2 * u3 - 3 * u2 + 1) * a[d + 1] + (u3 - 2 * u2 + u) * h * tan[i][d]
-        + (-2 * u3 + 3 * u2) * b[d + 1] + (u3 - u2) * h * tan[i + 1][d];
-    }
-    return out;
-  };
+// Catmull-Rom around a looping table of `size`-wide rows
+function loopSample(values, size, phase, out) {
+  const n = values.length / size, f = ((phase % 1) + 1) % 1 * n, i = Math.floor(f), u = f - i, u2 = u * u, u3 = u2 * u;
+  for (let d = 0; d < size; d++) {
+    const at = k => values[((i + k + n) % n) * size + d];
+    const a = at(-1), b = at(0), c = at(1), e = at(2);
+    out[d] = 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - e) * u2 + (3 * b - a - 3 * c + e) * u3);
+  }
+  return out;
 }
+
+const BONE_MAP = { Hips: 'root', Spine02: 'lowerback', Spine01: 'upperback', Spine: 'thorax', neck: 'lowerneck', Head: 'head' };
+const LIMB_MAP = { Shoulder: 'clavicle', Arm: 'humerus', ForeArm: 'radius', Hand: 'wrist', UpLeg: 'femur', Leg: 'tibia', Foot: 'foot', ToeBase: 'toes' };
+const LIMB_NEXT = { Shoulder: 'Arm', Arm: 'ForeArm', ForeArm: 'Hand', UpLeg: 'Leg', Leg: 'Foot', Foot: 'ToeBase' };
 
 /**
  * Build the looping 'Run' clip for a rig. `speed` is the fighter's running speed (m/s) and `height` their fitted
- * height: the stride is measured so the planted foot matches that speed. Returns null for a rig it cannot read.
+ * height. Returns null for a rig it cannot read.
  */
 export function buildRunClip(scene, style, speed, height, name = 'Run') {
+  const take = MOCAP_RUNS[style.take];
   let skin = null;
   scene.traverse(o => { if (!skin && o.isSkinnedMesh) skin = o; });
-  if (!skin) return null;
+  if (!skin || !take) return null;
   scene.updateWorldMatrix(true, true);
   const bones = {};
   const rest = new Map();
@@ -85,56 +69,59 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
     m.copy(skin.skeleton.boneInverses[i]).invert().decompose(p, q, new THREE.Vector3());
     rest.set(b, { p, q });
   });
-  const need = ['Hips', 'Spine02', 'Spine01', 'Spine', 'neck', 'Head'];
-  for (const s of ['Left', 'Right']) for (const part of ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase']) need.push(s + part);
+  const need = Object.keys(BONE_MAP);
+  for (const s of ['Left', 'Right']) for (const part of Object.keys(LIMB_MAP)) need.push(s + part);
   if (need.some(n => !bones[n])) return null;
   const P = n => rest.get(bones[n]).p, Q = n => rest.get(bones[n]).q;
 
-  // The rig's measurements
+  // The rig against the recorded runner
   skin.geometry.computeBoundingBox();
   const meshTall = skin.geometry.boundingBox.max.y - skin.geometry.boundingBox.min.y;
-  const unit = meshTall / height, floor = skin.geometry.boundingBox.min.y;
-  const v = speed * unit;
+  const unit = meshTall / height;
+  const v = speed * unit, T = style.beat;
   const limb = s => ({
     thigh: P(s + 'UpLeg').distanceTo(P(s + 'Leg')), shin: P(s + 'Leg').distanceTo(P(s + 'Foot')),
     upper: P(s + 'Arm').distanceTo(P(s + 'ForeArm')), fore: P(s + 'ForeArm').distanceTo(P(s + 'Hand')),
   });
-  const L = limb('Left'), R = limb('Right');
-  const leg = (L.thigh + L.shin + R.thigh + R.shin) / 2;
+  const lengths = { Left: limb('Left'), Right: limb('Right') };
+  const k = (lengths.Left.thigh + lengths.Left.shin + lengths.Right.thigh + lengths.Right.shin) / 2 / take.leg;
 
-  // The foot's path, the same for both legs: a stance the toes hold to the ground, then a swing back to contact
-  const T = style.beat, duty = style.stance;
-  const travel = v * T * duty;                 // how far the planted toes move past the hips
-  const land = travel * 0.5 + 0.05 * leg;      // ahead of the hips at contact
-  const anklePos = (s, toeZ, pitch) => {
-    const toe = P(s + 'ToeBase'), ank = P(s + 'Foot');
-    const dy = ank.y - toe.y, dz = ank.z - toe.z;
-    const c = Math.cos(pitch), sn = Math.sin(pitch);
-    return [toeZ + dy * sn + dz * c, toe.y + dy * c - dz * sn];
-  };
-  const pitchOff = 46 * DEG, pitchLand = 7 * DEG;
-  const stancePitch = u => pitchLand * (1 - smooth(u / 0.2)) + pitchOff * smooth((u - 0.34) / 0.66) ** 1.25;
-  const swings = {};
-  for (const s of ['Left', 'Right']) {
-    const [z0, y0] = anklePos(s, land - travel, pitchOff);
-    const [z1, y1] = anklePos(s, land, pitchLand);
-    const groundRate = -travel / duty * (1 - duty);   // the foot's speed, per unit of swing, while it is planted
-    swings[s] = hermite([
-      [0, z0, y0, pitchOff],
-      [0.24, -0.46 * leg, style.kick * leg * 0.82, 76 * DEG],  // heel flicks up behind
-      [0.48, -0.03 * leg, style.kick * leg, 62 * DEG],         // folded, passing under the hips
-      [0.72, style.knee * leg * 0.86, 0.5 * leg, 8 * DEG],     // knee driven, shin swinging through
-      [0.9, (land + style.knee * leg * 0.7) * 0.62, 0.17 * leg, -8 * DEG], // reaching down
-      [1, z1, y1, pitchLand],
-    ], [groundRate, 0.9 * leg, 1.4], [groundRate, -0.5 * leg, 0.4]);
-  }
-  const footAt = (s, q) => {
-    if (q < duty) {
-      const u = q / duty, pitch = stancePitch(u), [z, y] = anklePos(s, land - travel * u, pitch);
-      return { z, y, pitch, toe: 0 };
+  // Recorded rotations and paths at a phase of the stride
+  const row = [0, 0, 0, 0];
+  const rotAt = (bone, phase) => { loopSample(take.rot[bone], 4, phase, row); return new THREE.Quaternion(row[0], row[1], row[2], row[3]).normalize(); };
+  const posAt = (joint, phase) => { loopSample(take.pos[joint], 3, phase, row); return new THREE.Vector3(row[0], row[1], row[2]); };
+  const series = (joint, axis) => { const v3 = take.pos[joint], out = []; for (let i = axis; i < v3.length; i += 3) out.push(v3[i]); return out; };
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+
+  // The turn that lays the rig's rest bone along the recording's rest bone
+  const align = {};
+  const cmuDir = key => new THREE.Vector3(...take.dirs[key]).normalize();
+  for (const [s, c] of [['Left', 'l'], ['Right', 'r']]) {
+    for (const [part, next] of Object.entries(LIMB_NEXT)) {
+      const d = P(s + next).clone().sub(P(s + part)).normalize();
+      align[s + part] = new THREE.Quaternion().setFromUnitVectors(d, cmuDir(c + LIMB_MAP[part]));
     }
-    const [z, y, pitch] = swings[s]((q - duty) / (1 - duty));
-    return { z, y, pitch, toe: pitch * 0.5 };
+    align[s + 'Hand'] = align[s + 'ForeArm'];
+    align[s + 'ToeBase'] = align[s + 'Foot'];
+  }
+
+  // Each foot: when it is down, how far it travels, and how much the contact has to shorten
+  const ballFloor = Math.min(...series('lfoot', 1), ...series('rfoot', 1));
+  const hipOffset = mean(series('root', 1)) - (mean(series('lhipjoint', 1)) + mean(series('rhipjoint', 1))) / 2;
+  const legs = {};
+  for (const [s, c, key] of [['Left', 'l', 'L'], ['Right', 'r', 'R']]) {
+    const [a, b] = take.contact[key], D = b - a, centre = (a + b) / 2;
+    const travel = posAt(c + 'foot', a).z - posAt(c + 'foot', b).z;
+    const duty = THREE.MathUtils.clamp(k * travel / (v * T), 0.14, D);
+    legs[s] = { c, D, centre, duty, zAt: k * (posAt(c + 'foot', a).z + posAt(c + 'foot', b).z) / 2, hipX: mean(series(c + 'hipjoint', 0)) };
+  }
+  // Game phase to recording phase for one leg: the contact runs fast, the swing takes up the rest, with no jump in rate
+  const legPhase = (p, g) => {
+    const x = wrap(p - g.centre), side = Math.sign(x) || 1, ax = Math.abs(x), hd = g.duty / 2, hD = g.D / 2;
+    if (ax <= hd) return g.centre + x * (g.D / g.duty);
+    const u = (ax - hd) / (0.5 - hd), m0 = (g.D / g.duty) * (0.5 - hd) / (0.5 - hD), m1 = 0.6;
+    const f = (u * u * u - 2 * u * u + u) * m0 + (-2 * u * u * u + 3 * u * u) + (u * u * u - u * u) * m1;
+    return g.centre + side * (hD + (0.5 - hD) * f);
   };
 
   // One frame: a world (bind space) rotation per bone, solved from the hips outward
@@ -148,84 +135,89 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
     pos.set(b, pos.get(pb).clone().add(rest.get(b).p.clone().sub(pr.p).applyQuaternion(delta)));
   };
   const hinge = (poleV, d) => new THREE.Vector3().crossVectors(poleV, d).normalize();
+  const limbTurn = (s, part, cmu, phase) => rotAt(cmu, phase).multiply(align[s + part]);
 
-  function solveLeg(s, side, q) {
-    const f = footAt(s, q);
-    put(s + 'UpLeg', 'Hips', world.get(bones.Hips).clone().multiply(Q('Hips').clone().invert()).multiply(Q(s + 'UpLeg')));
+  function solveLeg(s, p) {
+    const g = legs[s], c = g.c, lp = legPhase(p, g), L = lengths[s];
+    const footTurn = limbTurn(s, 'Foot', c + 'foot', lp), thighTurn = limbTurn(s, 'UpLeg', c + 'femur', lp), shinTurn = limbTurn(s, 'Leg', c + 'tibia', lp);
+    put(s + 'UpLeg', 'Hips', thighTurn.clone().multiply(Q(s + 'UpLeg')));
     const hip = pos.get(bones[s + 'UpLeg']);
-    const lm = side > 0 ? L : R;
-    const ankle = new THREE.Vector3(side * Math.abs(P(s + 'Foot').x) * style.narrow, f.y, f.z);
-    const d = ankle.clone().sub(hip);
-    const reach = (lm.thigh + lm.shin) * 0.997;
+    // The ball of the foot, on its recorded path and held to the ground for the contact
+    const rec = posAt(c + 'foot', lp), restBall = P(s + 'ToeBase');
+    const ball = new THREE.Vector3(P(s + 'UpLeg').x + k * (rec.x - g.hipX), restBall.y + k * Math.max(0, rec.y - ballFloor), P('Hips').z + k * rec.z);
+    const x = wrap(p - g.centre), edge = Math.abs(x) - g.duty / 2, hold = edge <= 0 ? 1 : 1 - smooth(edge / 0.07);
+    ball.z += (P('Hips').z + g.zAt - v * T * x - ball.z) * hold;
+    ball.y += (restBall.y - ball.y) * hold;
+    const ankle = ball.clone().sub(P(s + 'ToeBase').clone().sub(P(s + 'Foot')).applyQuaternion(footTurn));
+    // Two bones, with the knee on the side the runner's knee was
+    const d = ankle.clone().sub(hip), reach = (L.thigh + L.shin) * 0.997;
     if (d.length() > reach) { d.setLength(reach); ankle.copy(hip).add(d); }
     const len = d.length(), dir = d.clone().normalize();
-    const along = (lm.thigh ** 2 - lm.shin ** 2 + len ** 2) / (2 * len);
-    const off = Math.sqrt(Math.max(1e-6, lm.thigh ** 2 - along ** 2));
-    const pole = new THREE.Vector3(side * 0.16, 0, 1);
-    pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const along = (L.thigh ** 2 - L.shin ** 2 + len ** 2) / (2 * len), off = Math.sqrt(Math.max(1e-6, L.thigh ** 2 - along ** 2));
+    const pole = cmuDir(c + 'femur').applyQuaternion(rotAt(c + 'femur', lp));
+    pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() < 1e-5) pole.copy(Z).addScaledVector(dir, -dir.z);
+    pole.normalize();
     const knee = hip.clone().addScaledVector(dir, along).addScaledVector(pole, off);
-    const h = hinge(pole, dir);
-    const aim = (a, b, ra, rb, restQ) => {
-      const restDir = rb.clone().sub(ra);
-      const R0 = frame(restDir, X);
-      return frame(b.clone().sub(a), h).multiply(R0.invert()).multiply(restQ);
-    };
-    put(s + 'UpLeg', 'Hips', aim(hip, knee, P(s + 'UpLeg'), P(s + 'Leg'), Q(s + 'UpLeg')));
-    put(s + 'Leg', s + 'UpLeg', aim(knee, ankle, P(s + 'Leg'), P(s + 'Foot'), Q(s + 'Leg')));
-    put(s + 'Foot', s + 'Leg', turn(f.pitch, side * style.toeOut * DEG).multiply(Q(s + 'Foot')));
-    put(s + 'ToeBase', s + 'Foot', turn(f.toe, side * style.toeOut * DEG).multiply(Q(s + 'ToeBase')));
+    const onto = (turn, from, to) => new THREE.Quaternion().setFromUnitVectors(from.clone().applyQuaternion(turn).normalize(), to).multiply(turn);
+    const restThigh = P(s + 'Leg').clone().sub(P(s + 'UpLeg')).normalize(), restShin = P(s + 'Foot').clone().sub(P(s + 'Leg')).normalize();
+    put(s + 'UpLeg', 'Hips', onto(thighTurn, restThigh, knee.clone().sub(hip).normalize()).multiply(Q(s + 'UpLeg')));
+    put(s + 'Leg', s + 'UpLeg', onto(shinTurn, restShin, ankle.clone().sub(knee).normalize()).multiply(Q(s + 'Leg')));
+    put(s + 'Foot', s + 'Leg', footTurn.clone().multiply(Q(s + 'Foot')));
+    put(s + 'ToeBase', s + 'Foot', limbTurn(s, 'ToeBase', c + 'toes', lp).multiply(Q(s + 'ToeBase')));
   }
 
-  function solveArm(s, side, cfg, swing, chest) {
+  function recordedArm(s, c, p) {
+    put(s + 'Shoulder', 'Spine', limbTurn(s, 'Shoulder', c + 'clavicle', p).multiply(Q(s + 'Shoulder')));
+    put(s + 'Arm', s + 'Shoulder', limbTurn(s, 'Arm', c + 'humerus', p).multiply(Q(s + 'Arm')));
+    put(s + 'ForeArm', s + 'Arm', limbTurn(s, 'ForeArm', c + 'radius', p).multiply(Q(s + 'ForeArm')));
+    put(s + 'Hand', s + 'ForeArm', limbTurn(s, 'Hand', c + 'wrist', p).multiply(Q(s + 'Hand')));
+  }
+
+  // A held arm, for the hand with the sword: posed in the chest's frame with only a little swing
+  function carryArm(s, side, cfg, swing, chest) {
     const a = cfg.mid * DEG + cfg.amp * DEG * swing;
-    const flex = (cfg.flex + cfg.flexAmp * swing) * DEG; // the arm driving forward folds tight, the one going back opens
-    // Down, swung about the shoulder axis, then splayed: in the chest's frame
+    const flex = (cfg.flex + cfg.flexAmp * swing) * DEG;
     const down = new THREE.Vector3(0, -1, 0);
     const upperDir = down.clone().applyQuaternion(axisQ(X, -a)).applyQuaternion(axisQ(Z, side * cfg.out * DEG)).applyQuaternion(chest);
     const foreDir = down.clone().applyQuaternion(axisQ(X, -(a + flex))).applyQuaternion(axisQ(Z, side * (cfg.out - cfg.in) * DEG)).applyQuaternion(chest);
-    const lift = 1 + 0.05 * swing;
-    put(s + 'Shoulder', 'Spine', axisQ(Y, side * -0.05 * swing * lift).premultiply(chest).multiply(Q(s + 'Shoulder')));
+    put(s + 'Shoulder', 'Spine', chest.clone().multiply(Q(s + 'Shoulder')));
     const perp = foreDir.clone().addScaledVector(upperDir, -foreDir.dot(upperDir)).normalize();
     const h = hinge(perp, upperDir);
     const restU = P(s + 'ForeArm').clone().sub(P(s + 'Arm')), restF = P(s + 'Hand').clone().sub(P(s + 'ForeArm'));
     const restH = new THREE.Vector3().crossVectors(Z, restU).normalize();
     const upperQ = frame(upperDir, h).multiply(frame(restU, restH).invert()).multiply(Q(s + 'Arm'));
     const foreTurn = frame(foreDir, h).multiply(frame(restF, restH).invert());
+    if (cfg.upperRoll) {
+      const roll = axisQ(upperDir, cfg.upperRoll * DEG);
+      upperQ.premultiply(roll);
+      foreDir.applyQuaternion(roll);
+      foreTurn.premultiply(roll);
+    }
+    if (cfg.foreRoll) foreTurn.premultiply(axisQ(foreDir, cfg.foreRoll * DEG));
     put(s + 'Arm', s + 'Shoulder', upperQ);
     put(s + 'ForeArm', s + 'Arm', foreTurn.clone().multiply(Q(s + 'ForeArm')));
     put(s + 'Hand', s + 'ForeArm', foreTurn.clone().multiply(Q(s + 'Hand')));
   }
 
+  const upLegY = (P('LeftUpLeg').y + P('RightUpLeg').y) / 2, ballY = (P('LeftToeBase').y + P('RightToeBase').y) / 2;
   function poseAt(p) {
-    const stride = Math.cos(TAU * (p - 0.92));          // +1: the left leg is driven forward
-    const beat = Math.cos(2 * TAU * (p - (duty + 0.5) / 2)); // +1 at the top of the flight, -1 pressing into the ground
-    const armBeat = Math.cos(TAU * (p - 0.95));
-    const lean = beat * 1.2 * DEG;
-    const hipQ = turn((style.hipPitch * DEG) - lean, -style.hipTwist * DEG * stride, style.roll * DEG * Math.sin(TAU * (p - 0.02)));
-    const hipPos = P('Hips').clone();
-    hipPos.y = floor + (P('Hips').y - floor) * style.crouch + style.bob * leg * beat;
-    hipPos.x = style.sway * leg * Math.cos(TAU * (p - duty / 2));
-    hipPos.z = 0;
     world.clear(); pos.clear();
-    world.set(bones.Hips, hipQ.clone().multiply(Q('Hips')));
+    const root = posAt('root', p);
+    const hipPos = new THREE.Vector3(P('Hips').x + k * root.x, ballY + k * (root.y - ballFloor - hipOffset) + (P('Hips').y - upLegY), P('Hips').z + k * root.z);
+    world.set(bones.Hips, rotAt('root', p).multiply(Q('Hips')));
     pos.set(bones.Hips, hipPos);
-    const k = i => style.hipPitch + (style.chestPitch - style.hipPitch) * i;
-    const tw = i => -style.hipTwist + (style.hipTwist + style.chestTwist) * i;
-    const seg = i => turn((k(i) * DEG) + lean * (1 - i) * 0.6, tw(i) * DEG * stride, -style.roll * DEG * 0.5 * i * Math.sin(TAU * (p - 0.02)));
-    const spine = [['Spine02', 'Hips', 0.4], ['Spine01', 'Spine02', 0.72], ['Spine', 'Spine01', 1]];
-    let chest = null;
-    for (const [n, par, i] of spine) { chest = seg(i); put(n, par, chest.clone().multiply(Q(n))); }
-    // The head stays level and on the target while the body works under it
-    put('neck', 'Spine', turn((style.chestPitch + style.headPitch) * 0.5 * DEG, style.chestTwist * 0.35 * DEG * stride).multiply(Q('neck')));
-    put('Head', 'neck', turn(style.headPitch * DEG - lean * 0.5, style.chestTwist * 0.08 * DEG * stride).multiply(Q('Head')));
-    solveArm('Left', 1, style.left, -armBeat, chest);
-    solveArm('Right', -1, style.right, armBeat, chest);
-    solveLeg('Left', 1, p % 1);
-    solveLeg('Right', -1, (p + 0.5) % 1);
+    let up = 'Hips';
+    for (const n of ['Spine02', 'Spine01', 'Spine', 'neck', 'Head']) { put(n, up, rotAt(BONE_MAP[n], p).multiply(Q(n))); up = n; }
+    recordedArm('Left', 'l', p);
+    if (style.right) carryArm('Right', -1, style.right, Math.cos(TAU * (p - take.contact.L[0])), rotAt('thorax', p));
+    else recordedArm('Right', 'r', p);
+    solveLeg('Left', p);
+    solveLeg('Right', p);
   }
 
   // Bake: local rotations, plus the hips' position in their parent's space
-  const FRAMES = 32;
+  const FRAMES = 60;
   const times = Array.from({ length: FRAMES + 1 }, (_, i) => T * i / FRAMES);
   const chain = need.map(n => bones[n]);
   const tracks = new Map(chain.map(b => [b, []]));
@@ -236,8 +228,8 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
   for (let i = 0; i <= FRAMES; i++) {
     poseAt((i % FRAMES) / FRAMES);
     for (const b of chain) {
-      const up = b === bones.Hips ? parentQ : world.get(b.parent);
-      const local = up.clone().invert().multiply(world.get(b)).normalize();
+      const parentWorld = b === bones.Hips ? parentQ : world.get(b.parent);
+      const local = parentWorld.clone().invert().multiply(world.get(b)).normalize();
       const out = tracks.get(b), n = out.length;
       if (n && out[n - 4] * local.x + out[n - 3] * local.y + out[n - 2] * local.z + out[n - 1] * local.w < 0) local.set(-local.x, -local.y, -local.z, -local.w);
       out.push(local.x, local.y, local.z, local.w);
@@ -248,13 +240,15 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
   const list = chain.map(b => new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, tracks.get(b)));
   list.push(new THREE.VectorKeyframeTrack(`${bones.Hips.name}.position`, times, hipValues));
   const clip = new THREE.AnimationClip(name, T, list);
-  clip.userData = { ...clip.userData, handAuthored: true, stance: duty, speed };
+  const plants = {};
+  for (const s of ['Left', 'Right']) plants[s] = [legs[s].centre - legs[s].duty / 2, legs[s].duty];
+  clip.userData = { ...clip.userData, handAuthored: true, plants, speed };
   return clip;
 }
 
 /**
- * Hold a carried weapon on one line through a clip: the wrist turns, every key, so the blade points along `dir`
- * (model space). `axis` is the weapon's tip direction in the hand bone's frame.
+ * Guide the blade toward its carry direction in model space. The arm establishes the grip and the wrist
+ * takes up part of the remaining angle, leaving the blade free to follow the step.
  */
 export function aimWeaponInClip(clip, model, hand, axis, dir) {
   const track = clip.tracks.find(t => t.name === `${hand.name}.quaternion`);
@@ -266,8 +260,9 @@ export function aimWeaponInClip(clip, model, hand, axis, dir) {
   const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), l = new THREE.Quaternion(), w = new THREE.Quaternion(), t = new THREE.Quaternion();
   const baked = new Float32Array(track.values);
   const cur = new THREE.Vector3();
+  const neutral = new THREE.Quaternion(), bend = new THREE.Quaternion();
   for (let i = 0; i < track.times.length; i++) {
-    mixer.setTime(Math.min(track.times[i], clip.duration - 1e-4));
+    mixer.setTime(i === track.times.length - 1 ? 0 : track.times[i]);
     model.updateMatrixWorld(true);
     model.getWorldQuaternion(modelQ);
     hand.parent.getWorldQuaternion(fore);
@@ -276,7 +271,9 @@ export function aimWeaponInClip(clip, model, hand, axis, dir) {
     w.copy(fore).multiply(l);
     cur.copy(axis).applyQuaternion(w).normalize();
     t.setFromUnitVectors(cur, target);
-    w.premultiply(t);
+    const angle = 2 * Math.acos(THREE.MathUtils.clamp(t.w, -1, 1));
+    bend.slerpQuaternions(neutral, t, angle > 0 ? Math.min(0.78, 38 * DEG / angle) : 0);
+    w.premultiply(bend);
     l.copy(fore).invert().multiply(w).normalize();
     if (i && l.x * baked[i * 4 - 4] + l.y * baked[i * 4 - 3] + l.z * baked[i * 4 - 2] + l.w * baked[i * 4 - 1] < 0) l.set(-l.x, -l.y, -l.z, -l.w);
     l.toArray(baked, i * 4);
