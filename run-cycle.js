@@ -1,5 +1,7 @@
-// The run, played from real motion capture on the fighter's own rig (the strides are in run-mocap.js).
-// The spine, head and arms take the recorded rotations. The legs follow the recorded foot paths through two-bone IK,
+// The run, played from real motion capture on the fighter's own rig (the strides are in run-mocap.js), styled into a
+// low dash: the trunk leans as one straight line (the recording's own lean curls the back over the hips, which reads
+// as a hunch), the feet land behind the hips so the legs angle back under it, and the arms pump low.
+// The trunk keeps the recorded sway and twist. The legs follow the recorded foot paths through two-bone IK,
 // scaled to the rig, with the knee where the runner's knee was. A recorded runner is about half as fast as a fighter,
 // so each foot's contact is shortened in time, as a sprinter's is, until the planted foot moves back at exactly the
 // fighter's speed. The shape of the stride never changes, so nothing has to crouch or overreach to keep up.
@@ -12,11 +14,19 @@ const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
 
 // take: which recorded stride. beat: seconds per full stride at the fighter's base speed.
-// right (optional): holds that arm in a carry instead of the recording, for a hand with a sword in it.
+// trunk: the forward lean of each trunk bone in degrees. The recording's own lean is replaced (the runner tips his
+//   pelvis forward and curls his back up over it, which on these rigs reads as a hunch); his sway and twist stay.
+// back: the feet land this far (× leg) behind the hips, so the legs angle back under the lean.
+// drop: lowers the hips (× leg), the knees bending to take it.
+// reach: the foot path's length front to back (1 = as recorded). bob: how much of the recorded bounce to keep.
+// arms: both arms held low and a little back, swinging gently in the recorded rhythm (degrees in the chest's frame:
+//   mid/amp swing the upper arm, + forward; flex bends the elbow; out splays it). right: the sword arm's carry.
+const DASH = { Hips: 27, Spine02: 29, Spine01: 30, Spine: 29, neck: 14, Head: 4 };
+const LOW_ARMS = { mid: 10, amp: 17, flex: 42, flexAmp: 8, out: 9, in: 6 };
 export const RUN_STYLES = {
-  shinobi: { take: 'steady', beat: 0.50 },
+  shinobi: { take: 'steady', beat: 0.54, trunk: DASH, back: 0.11, drop: 0.04, reach: 1.0, bob: 0.6, arms: LOW_ARMS },
   samurai: {
-    take: 'steady', beat: 0.52,
+    take: 'steady', beat: 0.56, trunk: DASH, back: 0.11, drop: 0.04, reach: 1.0, bob: 0.6, arms: LOW_ARMS,
     right: { mid: -12, amp: 7, flex: 41, flexAmp: 5, out: 24, in: 4, upperRoll: -52, foreRoll: -82 },
     blade: [-0.28, -0.22, -0.94],
   },
@@ -109,11 +119,15 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
   const ballFloor = Math.min(...series('lfoot', 1), ...series('rfoot', 1));
   const hipOffset = mean(series('root', 1)) - (mean(series('lhipjoint', 1)) + mean(series('rhipjoint', 1))) / 2;
   const legs = {};
+  const reach = style.reach ?? 1, back = (style.back ?? 0) * (lengths.Left.thigh + lengths.Left.shin);
   for (const [s, c, key] of [['Left', 'l', 'L'], ['Right', 'r', 'R']]) {
     const [a, b] = take.contact[key], D = b - a, centre = (a + b) / 2;
-    const travel = posAt(c + 'foot', a).z - posAt(c + 'foot', b).z;
+    const travel = (posAt(c + 'foot', a).z - posAt(c + 'foot', b).z) * reach;
     const duty = THREE.MathUtils.clamp(k * travel / (v * T), 0.14, D);
-    legs[s] = { c, D, centre, duty, zAt: k * (posAt(c + 'foot', a).z + posAt(c + 'foot', b).z) / 2, hipX: mean(series(c + 'hipjoint', 0)) };
+    const zMid = mean(series(c + 'foot', 2));
+    // a recorded foot z, lengthened about the foot's own middle and set back behind the hips
+    const footZ = z => k * (zMid + (z - zMid) * reach) - back;
+    legs[s] = { c, D, centre, duty, footZ, zAt: footZ((posAt(c + 'foot', a).z + posAt(c + 'foot', b).z) / 2), hipX: mean(series(c + 'hipjoint', 0)) };
   }
   // Game phase to recording phase for one leg: the contact runs fast, the swing takes up the rest, with no jump in rate
   const legPhase = (p, g) => {
@@ -144,7 +158,7 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
     const hip = pos.get(bones[s + 'UpLeg']);
     // The ball of the foot, on its recorded path and held to the ground for the contact
     const rec = posAt(c + 'foot', lp), restBall = P(s + 'ToeBase');
-    const ball = new THREE.Vector3(P(s + 'UpLeg').x + k * (rec.x - g.hipX), restBall.y + k * Math.max(0, rec.y - ballFloor), P('Hips').z + k * rec.z);
+    const ball = new THREE.Vector3(P(s + 'UpLeg').x + k * (rec.x - g.hipX), restBall.y + k * Math.max(0, rec.y - ballFloor), P('Hips').z + g.footZ(rec.z));
     const x = wrap(p - g.centre), edge = Math.abs(x) - g.duty / 2, hold = edge <= 0 ? 1 : 1 - smooth(edge / 0.07);
     ball.z += (P('Hips').z + g.zAt - v * T * x - ball.z) * hold;
     ball.y += (restBall.y - ball.y) * hold;
@@ -201,16 +215,36 @@ export function buildRunClip(scene, style, speed, height, name = 'Run') {
   }
 
   const upLegY = (P('LeftUpLeg').y + P('RightUpLeg').y) / 2, ballY = (P('LeftToeBase').y + P('RightToeBase').y) / 2;
+  // Each trunk bone's average forward lean in the recording, to swap for the style's
+  const pitchOf = q => { const u = new THREE.Vector3(0, 1, 0).applyQuaternion(q); return Math.atan2(u.z, u.y); };
+  const lean = {};
+  for (const [n, cmu] of Object.entries(BONE_MAP)) {
+    let sum = 0;
+    for (let i = 0; i < take.frames; i++) sum += pitchOf(rotAt(cmu, i / take.frames));
+    lean[n] = axisQ(X, (style.trunk ? style.trunk[n] * DEG : sum / take.frames) - sum / take.frames);
+  }
+  const trunkAt = (n, p) => lean[n].clone().multiply(rotAt(BONE_MAP[n], p));
+  // The recorded arm rhythm: the phase where the left upper arm is furthest forward
+  let armPhase = 0, best = -Infinity;
+  for (let i = 0; i < take.frames; i++) {
+    const z = cmuDir('lhumerus').applyQuaternion(rotAt('lhumerus', i / take.frames)).z;
+    if (z > best) { best = z; armPhase = i / take.frames; }
+  }
+  const restRootY = mean(series('root', 1)), drop = (style.drop ?? 0) * (lengths.Left.thigh + lengths.Left.shin);
   function poseAt(p) {
     world.clear(); pos.clear();
     const root = posAt('root', p);
-    const hipPos = new THREE.Vector3(P('Hips').x + k * root.x, ballY + k * (root.y - ballFloor - hipOffset) + (P('Hips').y - upLegY), P('Hips').z + k * root.z);
-    world.set(bones.Hips, rotAt('root', p).multiply(Q('Hips')));
+    root.y = restRootY + (root.y - restRootY) * (style.bob ?? 1);
+    const hipPos = new THREE.Vector3(P('Hips').x + k * root.x, ballY + k * (root.y - ballFloor - hipOffset) + (P('Hips').y - upLegY) - drop, P('Hips').z + k * root.z);
+    world.set(bones.Hips, trunkAt('Hips', p).multiply(Q('Hips')));
     pos.set(bones.Hips, hipPos);
     let up = 'Hips';
-    for (const n of ['Spine02', 'Spine01', 'Spine', 'neck', 'Head']) { put(n, up, rotAt(BONE_MAP[n], p).multiply(Q(n))); up = n; }
-    recordedArm('Left', 'l', p);
-    if (style.right) carryArm('Right', -1, style.right, Math.cos(TAU * (p - take.contact.L[0])), rotAt('thorax', p));
+    for (const n of ['Spine02', 'Spine01', 'Spine', 'neck', 'Head']) { put(n, up, trunkAt(n, p).multiply(Q(n))); up = n; }
+    const chest = trunkAt('Spine', p), swing = Math.cos(TAU * (p - armPhase));
+    if (style.arms) carryArm('Left', 1, style.arms, swing, chest);
+    else recordedArm('Left', 'l', p);
+    if (style.right) carryArm('Right', -1, style.right, Math.cos(TAU * (p - take.contact.L[0])), chest);
+    else if (style.arms) carryArm('Right', -1, style.arms, -swing, chest);
     else recordedArm('Right', 'r', p);
     solveLeg('Left', p);
     solveLeg('Right', p);
