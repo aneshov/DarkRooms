@@ -36,7 +36,6 @@ export const CLASSES = {
       story: 'His master was slain by the Warden before his eyes. He tore off his family crest, took up the mask, and swore his blade would not rest in its sheath until the debt is paid in ash.',
       model: 'assets/models/ps2_ronin_samurai_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb', // borrow the original samurai's animations
-      runCycle: 'samurai', // his run is authored for his rig and speed (run-cycle.js)
       weapon: 'assets/models/ps2_ronin_katana_game.glb', weaponH: 1.1, grip: 0.18, doubleJump: true,
       height: 1.8, hp: 100, stamina: 130, speed: 8.0, armor: 0.05, atkSpeed: 1.2, // EHP 105, fastest blade, deep stamina
       flow: { max: 5, per: 0.06, hold: 3 }, // +6% swing speed per stack; stacks fade one at a time after 3 s
@@ -231,7 +230,6 @@ export const CLASSES = {
       story: 'The fox spirit wore him first; now he wears it. He moves between the moon-shadows and never stays where the blow lands.',
       model: 'assets/models/ps2_shinobi_rigged.glb',
       animSource: 'assets/models/samurai-rig2.glb',
-      runCycle: 'shinobi', // his run is authored for his rig and speed (run-cycle.js)
       extraClips: ['Sword_Dash', 'Sword_Block'],
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
       // The katana on his back is part of the model; the drawn blade only appears for the ultimate

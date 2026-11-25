@@ -23,7 +23,7 @@ const check = (name, run) => { run(); checks++; console.log('PASS ' + name); };
 
 for (const [key, file] of [['samurai', 'ps2_ronin_samurai_rigged.glb'], ['shinobi', 'ps2_shinobi_rigged.glb']]) {
   const c = CLASSES[key], g = await model(file);
-  const style = RUN_STYLES[c.runCycle];
+  const style = RUN_STYLES[key];
   const clip = buildRunClip(g.scene, style, c.speed, c.height);
   assert.ok(clip, `${key}: built`);
   let skin; g.scene.traverse(o => { if (!skin && o.isSkinnedMesh) skin = o; });
