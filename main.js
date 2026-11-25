@@ -309,7 +309,6 @@ const CREDITS = [
   ['Engine', 'three.js · Rapier physics · Rosebud starter kit'],
   ['Characters, bosses & textures', 'Generated with Meshy, rigged and animated in Meshy'],
   ['Sound effects & voices', 'Generated with ElevenLabs, processed offline'],
-  ['Motion capture', 'The Shinobi and Samurai run: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu'],
   ['Music', 'Title: Crown of Mirth · Fight: Boss Theme'],
   ['Fonts', 'Press Start 2P · VT323 · Pirata One · EB Garamond'],
   ['Thanks', 'to everyone who walks into the dark rooms'],
