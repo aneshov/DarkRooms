@@ -2183,7 +2183,7 @@ function tryAttack(kind) {
     const L = cfg.leap, from = player.position.clone();
     let dist = L.dist;
     const lf = lockTarget()?.foe;
-    if (aim.onBoss && boss.alive) dist = THREE.MathUtils.clamp(Math.hypot(boss.pos.x - from.x, boss.pos.z - from.z) - 1.7, 2, L.maxDist);
+    if (aim.onBoss && boss.alive) dist = THREE.MathUtils.clamp(Math.hypot(boss.pos.x - from.x, boss.pos.z - from.z) - LEAP_CLEAR, 2, L.maxDist);
     else if (lf) dist = THREE.MathUtils.clamp(Math.hypot(lf.pos.x - from.x, lf.pos.z - from.z) - 1.2, 2, L.maxDist); // onto the locked foe
     const to = from.clone().addScaledVector(aim.dir, dist);
     const r = Math.hypot(to.x, to.z);
@@ -4870,7 +4870,11 @@ function updatePlayer(dt) {
         e = p < 1 ? p * (2 - p) * 0.35 + p * 0.65 : 1; // eases a touch at take-off, hammers down at the end
         h = a.leap.height * 4 * p * (1 - p);
       }
-      if (!a.landed) player.teleport([THREE.MathUtils.lerp(a.leapFrom.x, a.leapTo.x, e), a.leapFrom.y + h, THREE.MathUtils.lerp(a.leapFrom.z, a.leapTo.z, e)]);
+      if (!a.landed) {
+        // Never through him: the arc is held outside his body, so she can't come down inside his capsule
+        const [x, z] = clearOfBoss(THREE.MathUtils.lerp(a.leapFrom.x, a.leapTo.x, e), THREE.MathUtils.lerp(a.leapFrom.z, a.leapTo.z, e), a.leapFrom, a.leapFrom.y + h);
+        player.teleport([x, a.leapFrom.y + h, z]);
+      }
       if (p > 0.3 && p < 1 && Math.random() < dt * 40) emitGlitter(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z), [FXC[0], FXC[2]], 1, 0.4);
     }
     if (a.lungeDir) {
@@ -5960,10 +5964,27 @@ function markBoss(t) {
   }
   markT = t;
 }
+// Keep a leaping fighter out of the boss's body (his capsule is 1.3 m, hers about 0.5): a point inside is pushed
+// out to his edge, on the side she came from. Above his head (y over 5.5) she may pass over him.
+const LEAP_CLEAR = 2.1;
+function clearOfBoss(x, z, from, y = 0) {
+  if (!boss.alive || bossAway || y - boss.pos.y > 5.5) return [x, z];
+  let dx = x - boss.pos.x, dz = z - boss.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d >= LEAP_CLEAR) return [x, z];
+  if (d < 1e-3) { dx = from.x - boss.pos.x; dz = from.z - boss.pos.z; }
+  const l = Math.hypot(dx, dz) || 1;
+  let nx = boss.pos.x + dx / l * LEAP_CLEAR, nz = boss.pos.z + dz / l * LEAP_CLEAR;
+  const r = Math.hypot(nx, nz);
+  if (r > 29) { nx *= 29 / r; nz *= 29 / r; }
+  return [nx, nz];
+}
 // The Rift Leap comes down: a ring of damage around the landing (any facing), a fissure and a shockwave
 function riftLand(a) {
   const p = player.position, R = a.leap.radius;
-  player.teleport([a.leapTo.x, a.leapFrom.y, a.leapTo.z]);
+  const [lx, lz] = clearOfBoss(a.leapTo.x, a.leapTo.z, a.leapFrom);
+  a.leapTo.set(lx, a.leapTo.y, lz);
+  player.teleport([lx, a.leapFrom.y, lz]);
   shakeAmt = Math.max(shakeAmt, 0.9);
   hitstop = Math.max(hitstop, 0.07);
   groundRing(new THREE.Vector3(p.x, 0, p.z), R, FXC[0], 0.5);
