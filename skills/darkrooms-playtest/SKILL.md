@@ -5,7 +5,7 @@ description: Playtest the local Dark Rooms three.js boss-fight project after cha
 
 # Dark Rooms Playtest
 
-Work in the user's Dark Rooms checkout. Read its `AGENTS.md` for current controls,
+Work in the user's Dark Rooms checkout. Read its `AGENTS.md` and `docs/` (especially `docs/reference/implementation-notes.md`) for current controls,
 asset conventions, and protected files; do not assume a fixed absolute project path.
 Locate it from the current workspace, or use the path the user supplies.
 
@@ -68,7 +68,7 @@ The game requires HTTP, WebGL, focus, and a user gesture for audio/pointer lock.
 Keep the PS2 rendering configuration and gameplay balance intact during tests.
 The imported skins have no finger joints; grips shape cloned hand geometry at
 runtime. Changing that helper must not mutate the cached/shared skin geometry.
-Replacing a GLB under the same name needs the cache handling described in `AGENTS.md`;
+Replacing a GLB under the same name needs the cache handling described in `docs/reference/implementation-notes.md`;
 a runtime-only grip-code change does not require replacing cached assets.
 
 ## Report evidence

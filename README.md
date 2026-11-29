@@ -70,8 +70,13 @@ tests/          Node tests (boss AI, combat rules, progression, rigs and weapon 
 assets/         models, textures, music and sound effects
 vendor/         local copies of three.js, Rapier and the fonts
 rosie/          the Rosebud starter kit's world and player helper (unchanged)
-docs/           design notes, balance notes and screenshots
+docs/           vision, game design, fighters, bosses, art, audio, architecture, history
 ```
+
+## Documentation
+
+The design and technical documents are in [`docs/`](docs/README.md): the vision and design rules, the fighters and
+bosses, art and audio direction, the architecture and the project's history.
 
 ## Run it locally
 

@@ -1,0 +1,69 @@
+# Fighters
+
+## Roster
+
+| Fighter | Role | HP / Stamina / Speed | E ability | C ability | Ultimate |
+| --- | --- | --- | --- | --- | --- |
+| Knight | Melee, balanced | 110 / 110 / 7.5 | Bulwark | Shield Throw | Oath of Judgment |
+| Samurai | Melee, fast combos | 100 / 130 / 8.0 | Iai Counter | Crescent Moon | Thousand Petal Cut |
+| Mage | Ranged, caster | 95 / 120 / 7.5 | Blink | Gravity Rune | Starfall |
+| Necromancer | Ranged, summoner | 100 / 110 / 7.3 | Corpse Burst | Soul Swap | Legion of the Grave |
+| Golem | Melee, tank | 110 / 105 / 6.6 | Tremor | Boulder Toss | Earthshatter |
+| Fairy | Ranged, support | 82 / 120 / 8.4 | Moonwell | Fae Ring | Faerie Lullaby |
+| Ghoul | Melee, assassin | 88 / 125 / 8.6 | Carrion Leap | Blood Pool | Blood Siphon |
+| Symbiote | Melee, heavy hitter | 110 / 120 / 7.8 | Tendril | Spike Burst | Unbound |
+| Shinobi | Ranged, mobile | 92 / 120 / 8.6 | Deflect | Substitution | Jade Dragon |
+| Werewolf | Melee, aggressive | 105 / 120 / 8.2 | Savage Howl | Throat Tear | Blood Moon Frenzy |
+| Plague Doctor | Ranged, build and burst | 100 / 120 / 7.7 | Purge | Miasma Flask | Black Death |
+
+Numbers live in `src/classes.js`. Move descriptions and tips shown in the game's Abilities overlay live in
+`INSIGHT` at the end of that file.
+
+## What makes each one different
+
+- **Knight:** the counter fighter. A roll that a blow passes through, or a blow blocked by Bulwark, readies an
+  Oathbound Riposte (×1.6). His damage comes from reading the boss.
+- **Samurai:** Flow. Clean hits stack swing speed (+6% each, up to five); getting hit breaks it. Iai Counter is a
+  stance that dashes through and cuts when struck. Double jump.
+- **Mage:** every third bolt splits in three. Blink repositions; Gravity Rune is a delayed eruption aimed with the
+  camera.
+- **Necromancer:** raises thralls that fight for him; Corpse Burst detonates them and Soul Swap trades places with
+  one.
+- **Golem:** slow and heavy, rolls as a boulder (hold Space). Tremor is a high-poise stomp.
+- **Fairy:** floats and keeps drifting while casting in the air. Moonwell is a healing circle, Fae Ring a trap.
+- **Ghoul:** a starved undead with claws. Backstabs deal ×1.8, blood bolts mark the foe, and the dodge bursts into
+  red mist. Blood Siphon is an aimed life-stealing beam she pours while rooted.
+- **Symbiote:** a swordswoman half-taken by a black parasite, with a huge ooze greatsword. A three-cut combo, a
+  soaring leap that lands with the downward cut, and a Tendril that reels her to the boss. Unbound turns her into the
+  fully engulfed form.
+- **Shinobi:** shuriken at range, Swift Strike dashes that nick what they pass (one per jump in the air), Deflect
+  returns projectiles. Jade Dragon summons a spirit dragon that dives through the boss.
+- **Werewolf:** aggressive claws and a staggering howl; the ultimate transforms him into the Blood Moon beast.
+- **Plague Doctor:** builds Blight on the foe with flicked vials and plague breath, then spends it all with Purge.
+  Black Death walks a plague cloud with him before everything erupts.
+
+## Design rules for fighters
+
+1. **One core mechanic nobody else has.** Before adding a fighter, name the mechanic and check the roster for
+   overlap (two dash-to-enemy moves, for example, is too close).
+2. **Abilities are active moves:** aimed, timed or positioned. No stat buffs. Generic ability types already exist
+   (nova, volley, dash, zone, parry, rune, trap, swap); reuse one before inventing a new system.
+3. **Ranged pays for safety** with lower damage per second. Evasive fighters pay with dodge recovery and fading
+   invincibility when chaining dodges.
+4. **The ultimate is a moment:** a transformation, a beam, a summoned creature. It should look and sound unlike any
+   other fighter's.
+5. **Readable in motion:** the fighter faces what they attack, swings land on the frame the blade moves fastest, and
+   no animation turns its back on the boss.
+6. **Original look:** Meshy-generated, about 10k triangles, matching the art direction. Not a copy of an existing
+   character.
+
+## Adding a fighter (checklist)
+
+1. Model and clips: a rigged Meshy model in `assets/models/`, with clips borrowed from an animation source rig or
+   made natively on its own rig (see `05-art-direction.md` and the implementation notes).
+2. An entry in `CLASSES` (`src/classes.js`): stats, attacks, abilities (`ability`, `abilityC`), ultimate, model and
+   weapon paths, and an `INSIGHT` entry for the Abilities overlay.
+3. Sounds: a `KIT` entry in `src/main.js` naming its swing, hit and ultimate sounds.
+4. Balance: run `node scripts/balance-report.mjs` and compare with the roster.
+5. Tests and a browser playtest against at least two bosses, from the side and the game camera.
+6. Update this document and the implementation notes.
