@@ -91,7 +91,7 @@ export const CLASSES = {
       story: 'Carved a thousand years ago to guard a temple long since fallen, it woke to silence and rubble. The runes on its chest still burn with a single command: destroy the one who broke the seal.',
       model: 'assets/models/Meshy_AI_ps2_dark_golem_rigged_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/golem-rig2.glb', refPose: ['Walk', 'Walking'], // borrow the original golem's animations (T-pose skin)
-      previewIdle: { src: 'assets/models/blue-knight.glb', clip: 'Idle_FoldArms_Loop' }, // a stone guardian, arms folded, on the select screen
+      previewIdle: { src: 'assets/models/golem-rig2.glb', clip: 'Crouch_Idle_Loop' }, // a hulking crouch on the select screen
       ball: 'assets/models/ps2_dark_boulder_ball.glb', // what he turns into for the rolling heavy
       // Hold Space: roll around as a boulder, faster, with light contact damage
       ballForm: { holdTime: 0.2, speedMul: 1.35, dmg: 8, poise: 3, cooldown: 0.9 },
@@ -180,10 +180,11 @@ export const CLASSES = {
       clipCuts: { Sword_Heavy_Combo: [['GS_Cut', 0, 0.72], ['GS_Rise', 0.68, 1.3], ['GS_Slam', 2.1, 2.95]] },
       extraClips: ['Sword_Heavy_Combo'],
       clipSwap: { Idle: 'Sword_Idle' }, // upright and ready
-      // Both hands on the grip at her waist, the blade trailing down behind her right side: the arms of a two-handed
-      // moment of the heavy combo, held over her idle and her run (legs and body keep their own motion), and the
-      // wrist turned so the tip drags low behind her
-      holdPose: { from: 'Sword_Heavy_Combo', at: 0.65, spine: 0.8, blade: [-0.25, -0.75, 0.6], clips: ['Idle', 'Run', 'Sprint_Loop'] },
+      // She drags the greatsword: her sword hand low at her side, the blade trailing behind her with its tip on the
+      // ground, held over her idle and her run (the right arm of the heavy combo's settled frame, steadied against
+      // her spine, the wrist turning the blade to `blade` in her own space: +X her left, +Z forward); the free arm
+      // keeps its own swing, and the tip throws sparks where it scrapes the ground (`drag`)
+      holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right'], blade: [-0.25, -0.72, -0.65], drag: true, clips: ['Idle', 'Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored

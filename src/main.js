@@ -1897,9 +1897,9 @@ for (const clip of heroGltf?.animations || []) {
 // The shoulders are counter-rotated against the clip's own spine every frame, so the grip stays where it was
 // relative to her hips' frame of reference however much the run twists her chest (`follow` keeps a little sway).
 if (cls.holdPose && heroGltf) {
-  const { from, at, clips: names, follow = 0.25, spine: spineMix = 0 } = cls.holdPose;
+  const { from, at, clips: names, follow = 0.25, spine: spineMix = 0, arms = ['Left', 'Right'] } = cls.holdPose;
   const src = heroGltf.animations.find(c => c.name === from);
-  const ARM = /(Left|Right)(Shoulder|Arm|ForeArm|Hand)$/;
+  const ARM = new RegExp(`(${arms.join('|')})(Shoulder|Arm|ForeArm|Hand)$`); // `arms`: which arms are held
   const bones = {};
   heroGltf.scene.traverse(o => { if (o.isBone) bones[o.name] = o; });
   // The chain from the hips (exclusive) up to a shoulder's parent, e.g. Spine02, Spine01, Spine
@@ -2066,7 +2066,7 @@ if (cls.holdPose?.blade && weaponBinding) {
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
 // Held poses (holdPose) bake the off hand onto the grip into the clip itself, every frame, so both hands stay on
 // the weapon however the legs and body move (the live grip only takes hold where the grip is within easy reach)
-if (twoHand && cls.holdPose) {
+if (twoHand && cls.holdPose?.twoHand) {
   const { upper, lower, hand } = twoHand.bones, model = player.visual;
   for (const clip of heroGltf.animations) {
     if (!cls.holdPose.clips.includes(clip.name)) continue;
@@ -2634,6 +2634,27 @@ const glitLife = new Float32Array(GLITTER_MAX);
 const glitSize = new Float32Array(GLITTER_MAX);
 let glitterN = 0;
 const glitterColors = {};
+// A dragged blade (holdPose.drag) throws a few sparks where its tip scrapes the ground while she moves
+let dragTip = null;
+function dragSparks(dt) {
+  if (!cls.holdPose?.drag || !swordInHand || attack || dodgeT > 0 || !/^(walk|run)$/.test(player.animation || '')) return;
+  if (!dragTip) {
+    let mesh = null; sword.traverse(o => { if (!mesh && o.isMesh) mesh = o; });
+    if (!mesh) return;
+    mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox, hand = weaponBinding.hand, h = hand.getWorldPosition(new THREE.Vector3());
+    let best = -1, far = null; // the bounding-box corner farthest from the hand is the tip end
+    for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) {
+      const c = new THREE.Vector3(x, y, z), d = c.clone().applyMatrix4(mesh.matrixWorld).distanceTo(h);
+      if (d > best) { best = d; far = c; }
+    }
+    dragTip = { mesh, local: far, world: new THREE.Vector3() };
+  }
+  const tip = dragTip.world.copy(dragTip.local).applyMatrix4(dragTip.mesh.matrixWorld);
+  if (tip.y - (player.position.y - 0.2) > 0.22 || Math.random() > dt * 22) return;
+  tip.y = Math.max(tip.y, player.position.y - 0.15);
+  emitGlitter(tip, [0xfff1c8, FXC[1], 0xffb060], 2, 1.6);
+}
 function emitGlitter(pos, colors, n, spd = 1.5) {
   for (let i = 0; i < n && glitterN < GLITTER_MAX; i++) {
     const hex = colors[(Math.random() * colors.length) | 0];
@@ -6536,6 +6557,7 @@ function frame(time) {
     if (simLag + 1e-10 >= STEP) simLag -= Math.floor((simLag + 1e-10) / STEP) * STEP;
     stepAlpha = Math.min(1, simLag / STEP);
   }
+  if (player.active && !ended) dragSparks(frameDt);
   if (player.active || ended) {
     updateEffects(frameDt);
     spells.update(frameDt);
