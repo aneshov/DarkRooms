@@ -180,11 +180,12 @@ export const CLASSES = {
       clipCuts: { Sword_Heavy_Combo: [['GS_Cut', 0, 0.72], ['GS_Rise', 0.68, 1.3], ['GS_Slam', 2.1, 2.95]] },
       extraClips: ['Sword_Heavy_Combo'],
       clipSwap: { Idle: 'Sword_Idle' }, // upright and ready
-      // She drags the greatsword: her sword hand low at her side, the blade trailing behind her with its tip on the
-      // ground, held over her idle and her run (the right arm of the heavy combo's settled frame, steadied against
-      // her spine, the wrist turning the blade to `blade` in her own space: +X her left, +Z forward); the free arm
-      // keeps its own swing, and the tip throws sparks where it scrapes the ground (`drag`)
-      holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right'], blade: [-0.25, -0.72, -0.65], drag: true, clips: ['Idle', 'Run', 'Sprint_Loop'] },
+      // She drags the greatsword, heavy, in both hands: bent forward and turned toward the blade under its weight,
+      // both hands low at her right hip, the blade trailing behind her with its tip on the ground (her idle and her
+      // run keep their own legs and breathing; `carry` places the hands and aims the blade in every frame: +X her
+      // left, +Y up, +Z forward), and the tip throws sparks where it scrapes the ground (`drag`)
+      holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right', 'Left'], bow: 24, turn: -28, lift: 14, steady: 0.9, drag: true,
+        carry: { hand: [-0.08, -0.03, 0.28], blade: [-0.3, -0.46, -0.84] }, clips: ['Idle', 'Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored

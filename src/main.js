@@ -345,6 +345,14 @@ function backToFighters(key) {
   try { sessionStorage.setItem(RESELECT, key || ''); } catch (e) { /* the menu opens instead */ }
   location.reload();
 }
+// ...or straight on to boss select with that fighter already chosen
+const RESELECT_BOSS = 'dark-rooms-reselect-boss';
+let reselectBoss = false;
+try { reselectBoss = sessionStorage.getItem(RESELECT_BOSS) === '1'; sessionStorage.removeItem(RESELECT_BOSS); } catch (e) { /* private mode */ }
+function backToBosses(key) {
+  try { sessionStorage.setItem(RESELECT_BOSS, '1'); } catch (e) { /* fighter select opens instead */ }
+  backToFighters(key);
+}
 let selBack = null; // what the Back button does on the current select stage (null once the fight begins)
 $('sel-back').onclick = () => selBack?.();
 // Esc on a select screen goes back one step, unless an overlay is open (Esc closes that first)
@@ -1371,6 +1379,7 @@ const cls = await new Promise(resolve => {
   window.addEventListener('keydown', onKey);
   $('loading').textContent = '';
   update();
+  if (reselectBoss && reselectKey) confirm(); // Change Boss: this fighter again, straight to the foes
 });
 // Remove the preview figures before choosing the boss
 previewToken++;
@@ -1911,6 +1920,39 @@ if (cls.holdPose && heroGltf) {
   const chainQ = (get, chain, time) => chain.reduce((q, n) => q.multiply(get(n, time)), new THREE.Quaternion());
   if (src) {
     const atSrc = sampler(src);
+    // `bow` / `turn` (degrees): a posture over the held clips, the torso bent forward and turned (negative turns
+    // to her right), spread over the spine; `lift` raises the head back so she still looks ahead
+    const { bow = 0, turn = 0, lift = 0, steady = 0 } = cls.holdPose;
+    // `steady`: the clip's own torso motion is damped toward its average (a heavy carry barely swings the shoulders)
+    if (steady) for (const clip of heroGltf.animations) {
+      if (!names.includes(clip.name)) continue;
+      for (const t of clip.tracks) {
+        if (!t.name.endsWith('.quaternion') || !chainOf('LeftShoulder').includes(t.name.slice(0, -11))) continue;
+        const v = t.values, mean = new THREE.Quaternion(0, 0, 0, 0), q = new THREE.Quaternion(), ref = new THREE.Quaternion().fromArray(v, 0);
+        for (let k = 0; k < v.length; k += 4) { q.fromArray(v, k); if (q.dot(ref) < 0) q.set(-q.x, -q.y, -q.z, -q.w); mean.x += q.x; mean.y += q.y; mean.z += q.z; mean.w += q.w; }
+        mean.normalize();
+        for (let k = 0; k < v.length; k += 4) q.fromArray(v, k).slerp(mean, steady).normalize().toArray(v, k);
+      }
+    }
+    if (bow || turn || lift) {
+      heroGltf.scene.updateMatrixWorld(true);
+      const rootQ = heroGltf.scene.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const spineBones = chainOf('LeftShoulder');
+      const neck = bones.LeftShoulder?.parent?.children.find(b => b.isBone && /neck/i.test(b.name));
+      const plan = [...spineBones.map(n => [n, bow / spineBones.length, turn / spineBones.length]), ...(neck ? [[neck.name, -lift, 0]] : [])];
+      for (const clip of heroGltf.animations) {
+        if (!names.includes(clip.name)) continue;
+        for (const [name, pitch, yaw] of plan) {
+          const t = clip.tracks.find(x => x.name === `${name}.quaternion`);
+          if (!t) continue;
+          // a turn in her own space (+X her left, +Y up), brought into the bone's parent frame at rest
+          const P = bones[name].parent.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQ);
+          const R = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(pitch), THREE.MathUtils.degToRad(yaw), 0, 'YXZ'));
+          const D = P.clone().invert().multiply(R).multiply(P), q = new THREE.Quaternion();
+          for (let k = 0; k < t.values.length; k += 4) q.fromArray(t.values, k).premultiply(D).normalize().toArray(t.values, k);
+        }
+      }
+    }
     // `spine`: the torso turns toward the held weapon as it did in that frame (which also brings the off hand
     // within reach of a two-handed grip), blended over the clip's own spine so it still breathes and strides
     const torso = chainOf('LeftShoulder');
@@ -2066,6 +2108,48 @@ if (cls.holdPose?.blade && weaponBinding) {
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
 // Held poses (holdPose) bake the off hand onto the grip into the clip itself, every frame, so both hands stay on
 // the weapon however the legs and body move (the live grip only takes hold where the grip is within easy reach)
+// holdPose.carry: both hands on the weapon in every frame of the held clips: the sword hand placed relative to
+// the hips (`hand`, metres in her own space: +X her left, +Y up, +Z forward), the wrist turned so the blade
+// points along `blade`, then the off hand closed on the grip. Solved and baked once at load.
+if (twoHand && cls.holdPose?.carry && weaponBinding) {
+  const C = cls.holdPose.carry, model = player.visual;
+  const rH = weaponBinding.hand, rL = rH.parent, rU = rL.parent, { upper: lU, lower: lL } = twoHand.bones;
+  let hips = null; model.traverse(o => { if (!hips && o.isBone && /hips$/i.test(o.name)) hips = o; });
+  const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local), dir = new THREE.Vector3(...C.blade).normalize();
+  const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), w = new THREE.Quaternion(), turnQ = new THREE.Quaternion(), cur = new THREE.Vector3(), tgt = new THREE.Vector3();
+  for (const clip of heroGltf.animations) {
+    if (!cls.holdPose.clips.includes(clip.name) || !hips) continue;
+    const tracks = [rU, rL, rH, lU, lL].map(b => clip.tracks.find(t => t.name === `${b.name}.quaternion`));
+    if (tracks.some(t => !t) || tracks.some(t => t.times.length !== tracks[0].times.length)) continue;
+    const baked = tracks.map(t => new Float32Array(t.values));
+    const mixer = new THREE.AnimationMixer(model), action = mixer.clipAction(clip);
+    action.play();
+    for (let i = 0; i < tracks[0].times.length; i++) {
+      mixer.setTime(i === tracks[0].times.length - 1 ? 0 : tracks[0].times[i]);
+      model.updateMatrixWorld(true);
+      model.getWorldQuaternion(modelQ);
+      hips.getWorldPosition(tgt).add(new THREE.Vector3(...C.hand).applyQuaternion(modelQ));
+      solveTwoBone(rU, rL, rH, tgt, 1);
+      model.updateMatrixWorld(true);
+      rH.parent.getWorldQuaternion(fore).premultiply(modelQ.clone().invert());
+      w.copy(fore).multiply(rH.quaternion);
+      cur.copy(axis).applyQuaternion(w).normalize();
+      w.premultiply(turnQ.setFromUnitVectors(cur, dir));
+      rH.quaternion.copy(fore).invert().multiply(w).normalize();
+      model.updateMatrixWorld(true);
+      solveTwoBone(lU, lL, twoHand.bones.hand, twoHand.target(), 1);
+      [rU, rL, rH, lU, lL].forEach((b, k) => {
+        const q = b.quaternion, v = baked[k], j = i * 4;
+        if (i && q.x * v[j - 4] + q.y * v[j - 3] + q.z * v[j - 2] + q.w * v[j - 1] < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+        q.toArray(v, j);
+      });
+    }
+    tracks.forEach((t, k) => t.values.set(baked[k]));
+    mixer.stopAllAction();
+    mixer.uncacheRoot(model);
+  }
+  model.updateMatrixWorld(true);
+}
 if (twoHand && cls.holdPose?.twoHand) {
   const { upper, lower, hand } = twoHand.bones, model = player.visual;
   for (const clip of heroGltf.animations) {
@@ -4746,6 +4830,10 @@ renderer.domElement.addEventListener('mousedown', e => {
 });
 
 $('loading').textContent = 'Preparing the arena...';
+// Change Boss: back to boss select with the same fighter (the page reloads, the fighter is picked for you)
+document.querySelectorAll('.change-boss').forEach(btn => {
+  btn.onclick = () => { music.pause(); backToBosses(keyOfClass(cls)); };
+});
 document.querySelectorAll('.change-class').forEach(btn => {
   btn.onclick = () => {
     music.pause(); // back to the title: it restarts with the title music
