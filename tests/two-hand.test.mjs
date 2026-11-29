@@ -11,7 +11,7 @@ const context = vm.createContext({ console });
 const three = new vm.SyntheticModule(Object.keys(THREE), function () {
   for (const key of Object.keys(THREE)) this.setExport(key, THREE[key]);
 }, { context });
-const mod = new vm.SourceTextModule(await readFile(root + '/two-hand.js', 'utf8'), { context, identifier: root + '/two-hand.js' });
+const mod = new vm.SourceTextModule(await readFile(root + '/src/two-hand.js', 'utf8'), { context, identifier: root + '/src/two-hand.js' });
 await mod.link(async s => { if (s === 'three') return three; throw Error(s); });
 await mod.evaluate();
 const { solveTwoBone, createTwoHandGrip } = mod.namespace;

@@ -1,6 +1,6 @@
 // Optional developer checks: node tests/combat-rules.test.mjs (no packages required).
 import assert from 'node:assert/strict';
-import { ActionBuffer, recoveryReady, meleeInArc } from '../combat-rules.js';
+import { ActionBuffer, recoveryReady, meleeInArc } from '../src/combat-rules.js';
 
 let checks = 0;
 function check(name, run) { run(); checks++; console.log(`PASS ${name}`); }

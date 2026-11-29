@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/build/three.module.js';
-import { CLASSES } from '../classes.js';
-const source = await readFile(new URL('../main.js', import.meta.url), 'utf8');
+import { CLASSES } from '../src/classes.js';
+const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
 function setup(names, extra = {}) {
   const c = vm.createContext({ THREE, darkT: 0, relightNear: () => false, hitHordeAt: () => null, horde: null, bossAway: false, lockFoe: null, foeLive: () => false, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, lockedOn: false, hs: 1,
     camera: new THREE.PerspectiveCamera(), player: { position: new THREE.Vector3() },

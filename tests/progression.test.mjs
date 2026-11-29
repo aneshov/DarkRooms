@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import * as P from '../progression.js';
-import { CLASSES } from '../classes.js';
+import * as P from '../src/progression.js';
+import { CLASSES } from '../src/classes.js';
 import { readFileSync } from 'node:fs';
 // boss.js imports three.js (resolved by the browser's importmap), so read its boss keys from the source
-const BOSS_FILE_KEYS = [...readFileSync(new URL('../boss.js', import.meta.url), 'utf8').matchAll(/^  key: '(\w+)',$/gm)].map(m => m[1]);
+const BOSS_FILE_KEYS = [...readFileSync(new URL('../src/boss.js', import.meta.url), 'utf8').matchAll(/^  key: '(\w+)',$/gm)].map(m => m[1]);
 
 let checks = 0;
 function check(name, run) { run(); checks++; console.log(`PASS ${name}`); }

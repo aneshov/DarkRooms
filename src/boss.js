@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fitModel } from './rosie/roseblox.js';
+import { fitModel } from '../rosie/roseblox.js';
 import { attachWeapon, holdWeaponStance } from './weapon-grip.js';
 import { STRIKE, strikeClipTime, isGestureClip } from './retarget.js';
 import { chooseAttack } from './boss-ai.js';

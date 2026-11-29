@@ -1,34 +1,96 @@
+<div align="center">
+
 # Dark Rooms
 
-A local, PS2-style browser boss fight built with three.js. All runtime assets and
-libraries are included; there is no build step or package installation.
+**A PS2-style Soulslike boss rush that runs in your browser.**
 
-```bash
-python3 serve.py
+Read the wind-up, dodge through it, punish the opening.
+
+[![Play in browser](https://img.shields.io/badge/▶_Play_in_browser-aneshov.github.io%2FDarkRooms-7b5cff?style=for-the-badge)](https://aneshov.github.io/DarkRooms/)
+
+![three.js](https://img.shields.io/badge/three.js-0.184-black?logo=three.js)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES_modules-f7df1e?logo=javascript&logoColor=black)
+![Rapier](https://img.shields.io/badge/physics-Rapier-3b82f6)
+![No build step](https://img.shields.io/badge/build_step-none-22c55e)
+
+![Dark Rooms title screen](docs/media/title.jpg)
+
+</div>
+
+## About
+
+Dark Rooms started as an entry to the **Munich Game Jam**, sponsored by **ElevenLabs**, **Meshy** and **Rosebud.ai**, and was developed much further afterwards with AI coding agents (Claude Code and Codex).
+
+Pick a fighter, pick a boss, and learn him. Every boss has his own moveset, arena, music and voice, and turns faster and meaner at half health.
+
+- **11 fighters**, each with a light and heavy attack, two active abilities and an ultimate: Knight, Samurai, Mage, Necromancer, Golem, Fairy, Ghoul, Symbiote, Shinobi, Werewolf and Plague Doctor.
+- **8 bosses**, each with a mechanic no other boss has: fire on the ground, homing curses, freezing ice spikes, a parrying duelist with a shadow clone, a skeleton horde, lights that go out, rewinding time, and black holes that pull you in.
+- **Game modes:** single fights, the Gauntlet (all eight in a row), the Endless Descent (random foes with run-long boons), the Long Night (twenty waves of hordes and bosses) and a Daily Trial with modifiers seeded by the date.
+- **Progression:** mastery per fighter, unlockable difficulty depths, vows and cosmetic vestments, saved in the browser.
+- **Keyboard and mouse or a gamepad.**
+
+<table>
+  <tr>
+    <td><img src="docs/media/ymir.jpg" alt="Samurai fighting Ymir, the Frost Giant"></td>
+    <td><img src="docs/media/ymir-spikes.jpg" alt="Ymir's ice spikes erupting in the Frozen Maw"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/fighter-select.jpg" alt="Fighter select"></td>
+    <td><img src="docs/media/noctael.jpg" alt="The Symbiote facing Noctael, the Starless"></td>
+  </tr>
+</table>
+
+## Controls
+
+| Action | Keyboard and mouse | Gamepad |
+| --- | --- | --- |
+| Move / look | WASD / mouse | Left stick / right stick |
+| Light / heavy attack | Left click / right click | RB / RT |
+| Dodge (hold to sprint) | Shift | B |
+| Jump | Space | A |
+| Abilities | E and C | LB and LT |
+| Ultimate | F | Y |
+| Drink a flask | R | X |
+| Lock on | Q (in horde waves the mouse wheel switches target) | R3 |
+| Pause | Esc | Start |
+
+## How it's built
+
+- **Plain ES modules and three.js, no build step.** `index.html` loads `src/main.js` and everything is served as static files, so the game is hosted for free on GitHub Pages.
+- **Boss AI** (`src/boss-ai.js`): weighted attack strings per distance band, cooldowns on big moves, no immediate repeats and randomised combo extensions, covered by seeded, deterministic tests.
+- **Animation:** clips are retargeted from source rigs onto each character at load (`src/retarget.js`), with weapon grip correction and two-handed IK for the off hand.
+- **Streaming:** bosses load one at a time, and the next one in a run loads in the background during the current fight.
+- **The PS2 look:** the scene renders at a third of the screen resolution without antialiasing, and every model keeps to about 10k triangles and 1024 px textures.
+- **Assets:** characters, bosses and textures were generated and rigged with Meshy. Sound effects, boss voices and the boss themes were generated with ElevenLabs, then processed offline.
+
+```
+index.html      entry page (HUD and all CSS)
+src/            game code: main loop, bosses, arenas, classes, combat rules, audio, effects
+tests/          Node tests (boss AI, combat rules, progression, rigs and weapon grips)
+assets/         models, textures, music and sound effects
+vendor/         local copies of three.js, Rapier and the fonts
+rosie/          the Rosebud starter kit's world and player helper (unchanged)
+docs/           design notes, balance notes and screenshots
 ```
 
-Open http://localhost:8080. To use another port, run `python3 serve.py 8081`.
-See [AGENTS.md](AGENTS.md) for controls, project structure, and editing constraints.
+## Run it locally
 
-## Version control
-
-The repository includes the runnable game, assets, vendored libraries, and the
-unchanged Rosebud baseline. `_archive/` and local playtest reports are ignored.
-
-Use `git status` and `git diff` to review changes, and `git log --oneline` to see
-saved checkpoints. This is a local repository; no remote hosting is configured.
-
-## Playtesting
-
-The reusable skill's source is in [skills/darkrooms-playtest](skills/darkrooms-playtest/SKILL.md).
-Invoke it in Codex with `$darkrooms-playtest` and describe what changed.
-
-The file preflight also runs directly, using only Python's standard library:
+The game must be served over HTTP; opening `index.html` from disk does not work. Python 3 is enough:
 
 ```bash
-python3 skills/darkrooms-playtest/scripts/check_project.py --project .
-python3 skills/darkrooms-playtest/scripts/check_project.py --project . --url http://localhost:8080
+python3 serve.py          # then open http://localhost:8080
 ```
 
-This checks local references, GLB containers, baseline checksums, and optional
-HTTP serving. Rendering, controls, sound, and combat need the browser pass in the skill.
+Run the tests with Node:
+
+```bash
+for t in tests/*.test.mjs; do node --experimental-vm-modules $t; done
+```
+
+## Credits
+
+- Started at the **Munich Game Jam**, sponsored by ElevenLabs, Meshy and Rosebud.ai.
+- Starter kit: [Rosebud.ai](https://rosebud.ai). Engine: [three.js](https://threejs.org) and [Rapier](https://rapier.rs).
+- 3D models and textures: [Meshy](https://www.meshy.ai). Sound, voices and music: [ElevenLabs](https://elevenlabs.io).
+- Fonts: Press Start 2P, VT323, Pirata One and EB Garamond (Google Fonts).
+- Developed with AI coding agents: Claude Code and Codex.

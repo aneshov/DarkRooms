@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/build/three.module.js';
-import { chooseAttack, bandOf } from '../boss-ai.js';
+import { chooseAttack, bandOf } from '../src/boss-ai.js';
 
 // Load boss.js for its WARDEN / WITCH tables (it imports three and the physics helper)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,7 +28,7 @@ async function link(specifier, parent) {
   await module.link(link);
   return module;
 }
-const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
+const bossModule = await link('./src/boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
 const { WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS } = bossModule.namespace;
 

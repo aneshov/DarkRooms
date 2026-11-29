@@ -15,12 +15,12 @@ import urllib.request
 
 
 RUNTIME = (
-    'index.html', 'main.js', 'classes.js', 'boss.js', 'arena.js', 'retarget.js',
-    'weapon-grip.js', 'serve.py', 'rosie/roseblox.js',
+    'index.html', 'src/main.js', 'src/classes.js', 'src/boss.js', 'src/arena.js', 'src/retarget.js',
+    'src/weapon-grip.js', 'serve.py', 'rosie/roseblox.js',
     'rosebud/game-defaults.js', 'rosebud/game-defaults.css',
 )
 ASSET = re.compile(r'''["']((?:\./)?(?:assets|vendor|rosebud|rosie)/[^"'\n]+)["']''')
-IMPORT = re.compile(r'''(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']([^"']+)["']''')
+IMPORT = re.compile(r'''(?:\bfrom\s*|(?<![-'"])\bimport\s*(?:\(\s*)?)["']([^"']+)["']''')
 HTML_REF = re.compile(r'''(?:src|href)=["']([^"']+)["']''')
 CSS_REF = re.compile(r'''url\(\s*["']?([^\s'"\)]+)''')
 

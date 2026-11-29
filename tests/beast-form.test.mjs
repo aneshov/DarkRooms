@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/build/three.module.js';
 import { model, context as assetContext } from './glb-fixture.mjs';
-const main = await readFile(new URL('../main.js', import.meta.url), 'utf8');
-const retargetSource = await readFile(new URL('../retarget.js', import.meta.url), 'utf8');
+const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+const retargetSource = await readFile(new URL('../src/retarget.js', import.meta.url), 'utf8');
 const [wolf, beast] = await Promise.all([
   model('ps2_werewolf_v2_rigged.glb'),
   model('ps2_blood_moon_werewolf_rigged.glb'),

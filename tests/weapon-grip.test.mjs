@@ -30,10 +30,10 @@ async function link(specifier, parent) {
 }
 const loaderModule = await link('./vendor/three/examples/jsm/loaders/GLTFLoader.js', { identifier: root + '/test.js' });
 await loaderModule.evaluate();
-const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
+const bossModule = await link('./src/boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
 const { Boss, WARDEN, WITCH } = bossModule.namespace;
-const retarget = modules.get(root + '/retarget.js').namespace.retargetClips;
+const retarget = modules.get(root + '/src/retarget.js').namespace.retargetClips;
 
 async function model(file) {
   const bytes = await readFile(resolve(root, 'assets/models', file));
@@ -176,7 +176,7 @@ check('retry reuses the ember projectile pool without returning purple effects',
 // The game measures how the animation rig held its own sword (main.js) and seats the greatsword the
 // same way. That boss is built from fresh copies, so the checks above keep testing the aim fallback.
 // Reference: the animation rig's own sword, skinned exactly as the GPU would draw it.
-const { sourceWeaponFrame } = modules.get(root + '/weapon-grip.js').namespace;
+const { sourceWeaponFrame } = modules.get(root + '/src/weapon-grip.js').namespace;
 const [skin2, source2, sword2, reference] = await Promise.all([
   model('ps2_boss_knight_rigged.glb'), model('violet-warden-boss.glb'), model('ps2_boss_greatsword.glb'), model('violet-warden-boss.glb'),
 ]);

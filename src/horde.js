@@ -3,7 +3,7 @@
 // a heavy telegraphed slam, from wave 3). Each act tints and toughens them. Pooled: bodies are built once
 // and reused. The player's blows reach them through hitArc / hitAt (main.js, beside the boss's minions).
 import * as THREE from 'three';
-import { fitModel } from './rosie/roseblox.js';
+import { fitModel } from '../rosie/roseblox.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 export const KINDS = {

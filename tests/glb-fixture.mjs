@@ -30,10 +30,10 @@ async function link(specifier, parent) {
 }
 const loaderModule = await link('./vendor/three/examples/jsm/loaders/GLTFLoader.js', { identifier: root + '/test.js' });
 await loaderModule.evaluate();
-const bossModule = await link('./boss.js', { identifier: root + '/test.js' });
+const bossModule = await link('./src/boss.js', { identifier: root + '/test.js' });
 await bossModule.evaluate();
 const { Boss, WARDEN, WITCH } = bossModule.namespace;
-const retarget = modules.get(root + '/retarget.js').namespace.retargetClips;
+const retarget = modules.get(root + '/src/retarget.js').namespace.retargetClips;
 
 async function model(file) {
   const bytes = await readFile(resolve(root, 'assets/models', file));

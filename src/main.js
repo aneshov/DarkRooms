@@ -3,13 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createWorld, fitModel } from './rosie/roseblox.js';
+import { createWorld, fitModel } from '../rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
 import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
-import { buildRunClip, aimWeaponInClip, RUN_STYLES } from './run-cycle.js';
 import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
 import { StaminaPool, UltimateGauge, STAMINA, ULTIMATE } from './combat-resources.js';
@@ -1837,10 +1836,6 @@ const RUN_ARM = { shoulder: 0.6, arm: 0.45, forearm: 0.4, hand: 0.4 };
 for (const clip of heroGltf?.animations || []) {
   if (/^(Run|Sprint_Loop)$/.test(clip.name)) dampArmSwing(clip, RUN_ARM);
 }
-// A fighter with an authored run: built on his own rig for his own speed, replacing the borrowed one
-const runStyle = RUN_STYLES[cls.runCycle];
-const authoredRun = runStyle && heroGltf ? buildRunClip(heroGltf.scene, runStyle, cls.speed, cls.height) : null;
-if (authoredRun) heroGltf.animations = [...heroGltf.animations.filter(c => c.name !== 'Run'), authoredRun];
 
 const SPAWN = [0, 0.2, 14];
 let combatCameraDistance = 5.5 * Math.max(0.8, cls.height / 1.8);
@@ -1925,18 +1920,10 @@ const REST_X = 0.5;
 swordPivot.rotation.x = REST_X;
 
 // Seat the handle in the visible palm and keep it rigidly attached through every clip.
-const carryRun = runStyle?.blade && authoredRun;
 const weaponBinding = swordGltf
-  ? attachWeapon(player.visual, swordPivot, {
-    grip: cls.grip, aim: cls.gripAim,
-    // The carry has its own wrist pose. The ready-stance grip still applies to the rest of his kit.
-    clips: carryRun ? heroGltf.animations.filter(c => c !== carryRun) : heroGltf?.animations,
-  }) : null;
+  ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim })
+  : null;
 const swordInHand = !!weaponBinding;
-if (carryRun && weaponBinding) {
-  const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local);
-  aimWeaponInClip(carryRun, player.visual, weaponBinding.hand, axis, runStyle.blade);
-}
 // A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
 let twoHandLast = 0;
@@ -4763,8 +4750,6 @@ function updatePlayer(dt) {
     RUN = SPEED * SPRINT;
     if (hurtT <= 0 && dodgeT <= 0 && !attack && healT <= 0 && !ballForm) player.setMoveSpeed(SPEED, RUN);
   }
-  // Sprinting turns the authored stride over faster, so the planted foot still matches the ground
-  if (cls.runCycle && player.mixer) player.mixer.timeScale = player.animation === 'run' ? SPRINT : 1;
   if (chill > 0 && Math.random() < dt * 3 * chill) {
     const p = player.position;
     emitGlitter(new THREE.Vector3(p.x, p.y + 0.4 + Math.random() * 1.2, p.z), [0xbfefff, 0xffffff], 1, 0.5);

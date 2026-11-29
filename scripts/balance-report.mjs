@@ -1,8 +1,8 @@
 // Optional development tool: node scripts/balance-report.mjs (standard library only).
 // Theoretical comparison, not a claim about real fight duration or win rate.
 import { readFile } from 'node:fs/promises';
-import { CLASSES } from '../classes.js';
-import { STAMINA } from '../combat-resources.js';
+import { CLASSES } from '../src/classes.js';
+import { STAMINA } from '../src/combat-resources.js';
 
 async function durations(file) {
   const bytes = await readFile(new URL('../' + file, import.meta.url));

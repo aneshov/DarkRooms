@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from '../vendor/three/build/three.module.js';
-import { ActionBuffer, recoveryReady } from '../combat-rules.js';
-import { StaminaPool, STAMINA, UltimateGauge } from '../combat-resources.js';
+import { ActionBuffer, recoveryReady } from '../src/combat-rules.js';
+import { StaminaPool, STAMINA, UltimateGauge } from '../src/combat-resources.js';
 
-const source = await readFile(new URL('../main.js', import.meta.url), 'utf8');
-const sourceBoss = await readFile(new URL('../boss.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+const sourceBoss = await readFile(new URL('../src/boss.js', import.meta.url), 'utf8');
 function context(names, globals) {
   // Sound is a side effect these checks ignore
   const ctx = vm.createContext({ THREE, setTimeout: () => 0, titleCard() {}, introT: 0, ABILITIES: [], introCamera() {}, updateAbilityHud() {}, startIntro() {}, deflectT: 0, deflectCd: 0, formK: 0, dodgeStruck: false, gameTime: 0, dodgeLimit: { readyAt: 0, last: -9, chain: 0, air: 0, strikeAt: 0 }, DODGE_FATIGUE: [1, 0.7, 0.45], vfx: { update() {}, attach() {}, detach() {} }, spells: { make: () => new THREE.Group(), release() {}, step() {}, trail: () => null, lookOf: () => 'arcane', hit() {}, update() {}, clear() {} }, sfx() {}, attackSound() {}, KIT: {}, audio: { say() {}, stopAll() {}, play() {}, update() {} }, fight: { t0: 0, hits: 0, hitsP2: 0, flasks: 0, ult: false }, gauntlet: false, gStage: 0, gauntletOrder: [], MUT: new Set(), momentum: 0, trialRun: false, endless: false, boon: () => 0, choosingBoon: false, hitHordeAt: () => null, horde: null, bossAway: false, wavesMode: false, updateLash() {}, updateBackTendrils() {}, empowerT: 0, kitDamageMul: () => 1, kitShield: d => d, resetKit() {}, updateKit() {}, abilityCdC: 0, kitBuff: { t: 0 }, kitParry: { t: 0, ab: null }, lockTarget: () => null, ...globals });

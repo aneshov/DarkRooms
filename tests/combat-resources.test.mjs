@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { StaminaPool, UltimateGauge, STAMINA } from '../combat-resources.js';
-import { CLASSES } from '../classes.js';
+import { StaminaPool, UltimateGauge, STAMINA } from '../src/combat-resources.js';
+import { CLASSES } from '../src/classes.js';
 
 let checks = 0;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} != ${b}`);
