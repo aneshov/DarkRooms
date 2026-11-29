@@ -2109,16 +2109,37 @@ const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, 
 // Held poses (holdPose) bake the off hand onto the grip into the clip itself, every frame, so both hands stay on
 // the weapon however the legs and body move (the live grip only takes hold where the grip is within easy reach)
 // holdPose.carry: both hands on the weapon in every frame of the held clips: the sword hand placed relative to
-// the hips (`hand`, metres in her own space: +X her left, +Y up, +Z forward), the wrist turned so the blade
-// points along `blade`, then the off hand closed on the grip. Solved and baked once at load.
-if (twoHand && cls.holdPose?.carry && weaponBinding) {
-  const C = cls.holdPose.carry, model = player.visual;
-  const rH = weaponBinding.hand, rL = rH.parent, rU = rL.parent, { upper: lU, lower: lL } = twoHand.bones;
+// the hips (`hand`, metres in her own space: +X her left, +Y up, +Z forward), the blade turned to trail along
+// `blade` with its pitch solved every frame so the tip stays pressed into the floor (`sink` metres) however the
+// body bobs, then the off hand closed on the grip. Solved and baked once at load, for her and for her Unbound form.
+function bakeCarry(model, clips, binding, grip, weapon, C) {
+  const rH = binding.hand, rL = rH.parent, rU = rL.parent, { upper: lU, lower: lL, hand: lH } = grip.bones;
   let hips = null; model.traverse(o => { if (!hips && o.isBone && /hips$/i.test(o.name)) hips = o; });
-  const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local), dir = new THREE.Vector3(...C.blade).normalize();
-  const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), w = new THREE.Quaternion(), turnQ = new THREE.Quaternion(), cur = new THREE.Vector3(), tgt = new THREE.Vector3();
-  for (const clip of heroGltf.animations) {
-    if (!cls.holdPose.clips.includes(clip.name) || !hips) continue;
+  let mesh = null; weapon.traverse(o => { if (!mesh && o.isMesh) mesh = o; });
+  if (!hips || !mesh) return;
+  const axis = new THREE.Vector3(0, 1, 0).transformDirection(binding.local);
+  const heading = new THREE.Vector3(C.blade[0], 0, C.blade[2]).normalize(), sink = C.sink ?? 0.03;
+  const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), w = new THREE.Quaternion(), turnQ = new THREE.Quaternion();
+  const cur = new THREE.Vector3(), tgt = new THREE.Vector3(), hand = new THREE.Vector3(), tip = new THREE.Vector3(), dir = new THREE.Vector3();
+  // the tip: the corner of the blade's bounds farthest from the hand
+  model.updateMatrixWorld(true);
+  mesh.geometry.computeBoundingBox();
+  const bb = mesh.geometry.boundingBox; let tipLocal = null, best = -1;
+  rH.getWorldPosition(hand);
+  for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) {
+    const c = new THREE.Vector3(x, y, z), d = c.clone().applyMatrix4(mesh.matrixWorld).distanceTo(hand);
+    if (d > best) { best = d; tipLocal = c; }
+  }
+  const aim = d => { // turn the wrist so the blade's axis points along d (in the model's space)
+    rH.parent.getWorldQuaternion(fore).premultiply(modelQ.clone().invert());
+    w.copy(fore).multiply(rH.quaternion);
+    cur.copy(axis).applyQuaternion(w).normalize();
+    w.premultiply(turnQ.setFromUnitVectors(cur, d));
+    rH.quaternion.copy(fore).invert().multiply(w).normalize();
+    model.updateMatrixWorld(true);
+  };
+  for (const clip of clips) {
+    if (!cls.holdPose.clips.includes(clip.name)) continue;
     const tracks = [rU, rL, rH, lU, lL].map(b => clip.tracks.find(t => t.name === `${b.name}.quaternion`));
     if (tracks.some(t => !t) || tracks.some(t => t.times.length !== tracks[0].times.length)) continue;
     const baked = tracks.map(t => new Float32Array(t.values));
@@ -2128,16 +2149,21 @@ if (twoHand && cls.holdPose?.carry && weaponBinding) {
       mixer.setTime(i === tracks[0].times.length - 1 ? 0 : tracks[0].times[i]);
       model.updateMatrixWorld(true);
       model.getWorldQuaternion(modelQ);
+      const floor = model.localToWorld(new THREE.Vector3(0, 0, 0)).y - sink;
       hips.getWorldPosition(tgt).add(new THREE.Vector3(...C.hand).applyQuaternion(modelQ));
       solveTwoBone(rU, rL, rH, tgt, 1);
       model.updateMatrixWorld(true);
-      rH.parent.getWorldQuaternion(fore).premultiply(modelQ.clone().invert());
-      w.copy(fore).multiply(rH.quaternion);
-      cur.copy(axis).applyQuaternion(w).normalize();
-      w.premultiply(turnQ.setFromUnitVectors(cur, dir));
-      rH.quaternion.copy(fore).invert().multiply(w).normalize();
-      model.updateMatrixWorld(true);
-      solveTwoBone(lU, lL, twoHand.bones.hand, twoHand.target(), 1);
+      // pitch the blade down until its tip meets the floor (two passes against the real tip position)
+      let dy = C.blade[1];
+      for (let pass = 0; pass < 3; pass++) {
+        dy = THREE.MathUtils.clamp(dy, -0.97, -0.05);
+        dir.copy(heading).multiplyScalar(Math.sqrt(1 - dy * dy)).setY(dy);
+        aim(dir);
+        tip.copy(tipLocal).applyMatrix4(mesh.matrixWorld);
+        rH.getWorldPosition(hand);
+        dy -= (tip.y - floor) / Math.max(0.3, hand.distanceTo(tip));
+      }
+      solveTwoBone(lU, lL, lH, grip.target(), 1);
       [rU, rL, rH, lU, lL].forEach((b, k) => {
         const q = b.quaternion, v = baked[k], j = i * 4;
         if (i && q.x * v[j - 4] + q.y * v[j - 3] + q.z * v[j - 2] + q.w * v[j - 1] < 0) q.set(-q.x, -q.y, -q.z, -q.w);
@@ -2150,6 +2176,7 @@ if (twoHand && cls.holdPose?.carry && weaponBinding) {
   }
   model.updateMatrixWorld(true);
 }
+if (twoHand && cls.holdPose?.carry && weaponBinding) bakeCarry(player.visual, heroGltf.animations, weaponBinding, twoHand, sword, cls.holdPose.carry);
 if (twoHand && cls.holdPose?.twoHand) {
   const { upper, lower, hand } = twoHand.bones, model = player.visual;
   for (const clip of heroGltf.animations) {
@@ -3742,8 +3769,12 @@ const beastForm = await (async () => {
       const pv = new THREE.Group();
       pv.add(blade);
       root.position.copy(heroBasePos);
-      if (attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim })) {
+      const fb = attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim });
+      if (fb) {
         if (cls.twoHanded) formTwoHand = createTwoHandGrip(root, blade, { at: form.offHand ?? cls.twoHanded.at });
+        // the form drags its own, longer blade the same way, solved for its own body
+        const fc = form.carry || cls.holdPose?.carry;
+        if (formTwoHand && fc) bakeCarry(root, clips, fb, formTwoHand, blade, fc);
       } else root.remove(pv);
     }
   }

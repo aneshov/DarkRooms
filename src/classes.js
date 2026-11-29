@@ -219,6 +219,7 @@ export const CLASSES = {
       ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'GS_Slam',
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
           weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22, // the blade grows with her
+          carry: { hand: [-0.1, -0.04, 0.34], blade: [-0.3, -0.46, -0.84] }, // her drag, sized for the form's bigger body
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
             // her greatsword combo, stance and run are carried over from her; the leap and grab are the form's own
