@@ -91,6 +91,7 @@ export const CLASSES = {
       story: 'Carved a thousand years ago to guard a temple long since fallen, it woke to silence and rubble. The runes on its chest still burn with a single command: destroy the one who broke the seal.',
       model: 'assets/models/Meshy_AI_ps2_dark_golem_rigged_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/golem-rig2.glb', refPose: ['Walk', 'Walking'], // borrow the original golem's animations (T-pose skin)
+      previewIdle: { src: 'assets/models/blue-knight.glb', clip: 'Idle_FoldArms_Loop' }, // a stone guardian, arms folded, on the select screen
       ball: 'assets/models/ps2_dark_boulder_ball.glb', // what he turns into for the rolling heavy
       // Hold Space: roll around as a boulder, faster, with light contact damage
       ballForm: { holdTime: 0.2, speedMul: 1.35, dmg: 8, poise: 3, cooldown: 0.9 },
@@ -178,12 +179,15 @@ export const CLASSES = {
       // a rising cut, and the blade lifted overhead and slammed down). Times in seconds of the source clip.
       clipCuts: { Sword_Heavy_Combo: [['GS_Cut', 0, 0.72], ['GS_Rise', 0.68, 1.3], ['GS_Slam', 2.1, 2.95]] },
       extraClips: ['Sword_Heavy_Combo'],
-      clipSwap: { Idle: 'Sword_Idle' }, // upright and ready, the greatsword held low and trailing behind her
+      clipSwap: { Idle: 'Sword_Idle' }, // upright and ready
+      // Both hands on the grip at her waist, the blade trailing down behind her right side: the arms of a two-handed
+      // moment of the heavy combo, held over her idle and her run (legs and body keep their own motion), and the
+      // wrist turned so the tip drags low behind her
+      holdPose: { from: 'Sword_Heavy_Combo', at: 0.65, spine: 0.8, blade: [-0.25, -0.75, 0.6], clips: ['Idle', 'Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
         map: {
-          'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc
@@ -215,8 +219,7 @@ export const CLASSES = {
           weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22, // the blade grows with her
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
-            // her greatsword combo and ready stance are carried over from her; the run, leap and grab are the form's own
-            'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
+            // her greatsword combo, stance and run are carried over from her; the leap and grab are the form's own
             Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4] } } },
         desc: 'Let it in: the parasite swallows her whole for 8s and her greatsword grows into a monstrous living blade. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
         lifesteal: 0.08,
@@ -294,6 +297,7 @@ export const CLASSES = {
       story: 'He walked into the quarantine wards with a mask and a cane and never came out the same. The sickness did not kill him; it taught him. Now he carries the cure and the cause in the same glass vials.',
       model: 'assets/models/ps2_plague_doctor_rigged.glb',
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
+      previewIdle: { src: 'assets/models/blue-knight.glb', clip: 'Idle_FoldArms_Loop' }, // upright, arms folded, on the select screen
       extraAnims: { src: 'assets/models/ps2_plague_moves.glb', native: true, pinHips: true, capHips: ['Plague_Smash'], // the smash leaps in its clip: he stays on the ground but still drops into the crouch
         clipRate: { Run: 2.1 }, // the stalk is a slow walk: quickened to his running pace
         map: { Plague_Stance: 'Idle', Plague_Stalk: 'Run', Plague_Death: 'Death01', Plague_Smash: ['Plague_Smash', 0, 1.6],

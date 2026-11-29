@@ -17,7 +17,7 @@ import { createSpells } from './spells.js';
 import { createVestmentFx, vestmentPerks, applyVestmentLook } from './vestment-fx.js';
 import * as Prog from './progression.js';
 import { createGamepad, PAD } from './gamepad.js';
-import { createTwoHandGrip } from './two-hand.js';
+import { createTwoHandGrip, solveTwoBone } from './two-hand.js';
 
 const $ = id => document.getElementById(id);
 
@@ -1075,6 +1075,8 @@ function makePreviewObject(c, gltf, idle) {
   return { obj, mixer };
 }
 
+// Test hook for the select screens (the main __dbg handle only exists once a fight has loaded)
+if (new URLSearchParams(location.search).has('debug')) window.__sel = { THREE, scene, camera, renderer, builtPreviews, CLASSES, cachedLoad, retargetClips, refPoseFor: (...a) => refPoseFor(...a), SkeletonUtils };
 // Idle clip for a fighter's preview: borrowed from its animation rig when it has one,
 // otherwise its own idle. Computed once per fighter (download + retarget), then reused.
 function prepareIdle(c) {
@@ -1083,6 +1085,15 @@ function prepareIdle(c) {
   return (idleCache[url] = (async () => {
     const gltf = await cachedLoad(url);
     if (!gltf) return null;
+    // previewIdle: another clip from the shared set for the select screen ({ src, clip }), e.g. arms folded
+    if (c.previewIdle) {
+      try {
+        const src = await cachedLoad(c.previewIdle.src);
+        const raw = src?.animations.find(a => a.name === c.previewIdle.clip);
+        const r = raw && retargetClips(SkeletonUtils.clone(src.scene), [raw], SkeletonUtils.clone(gltf.scene), 30, refPoseFor(c, src, gltf))?.[0];
+        if (r) return r;
+      } catch (e) { /* fall through to the usual idle */ }
+    }
     // A class with its own idle (extraAnims) previews in that stance
     // ...or in a pose of its own for the select screen (`previewPose`: the weapon is not held there)
     const ownIdle = c.previewPose || (c.extraAnims && Object.entries(c.extraAnims.map).find(([, role]) => [].concat(role)[0] === 'Idle')?.[0]);
@@ -1881,6 +1892,56 @@ const RUN_ARM = { shoulder: 0.6, arm: 0.45, forearm: 0.4, hand: 0.4 };
 for (const clip of heroGltf?.animations || []) {
   if (/^(Run|Sprint_Loop)$/.test(clip.name)) dampArmSwing(clip, RUN_ARM);
 }
+// holdPose: the arms held still in one frame of another clip across some clips, while the legs and body keep
+// their own motion (the Symbiote stands and runs with both hands on the grip, her greatsword dragging behind)
+// The shoulders are counter-rotated against the clip's own spine every frame, so the grip stays where it was
+// relative to her hips' frame of reference however much the run twists her chest (`follow` keeps a little sway).
+if (cls.holdPose && heroGltf) {
+  const { from, at, clips: names, follow = 0.25, spine: spineMix = 0 } = cls.holdPose;
+  const src = heroGltf.animations.find(c => c.name === from);
+  const ARM = /(Left|Right)(Shoulder|Arm|ForeArm|Hand)$/;
+  const bones = {};
+  heroGltf.scene.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  // The chain from the hips (exclusive) up to a shoulder's parent, e.g. Spine02, Spine01, Spine
+  const chainOf = name => { const out = []; let b = bones[name]?.parent; while (b?.isBone && !/hips$/i.test(b.name)) { out.unshift(b.name); b = b.parent; } return out; };
+  const sampler = clip => { const m = {}; for (const t of clip.tracks) m[t.name] = t.createInterpolant(); return (bone, time) => {
+    const it = m[bone + '.quaternion'];
+    return it ? new THREE.Quaternion().fromArray(it.evaluate(time)) : bones[bone].quaternion.clone();
+  }; };
+  const chainQ = (get, chain, time) => chain.reduce((q, n) => q.multiply(get(n, time)), new THREE.Quaternion());
+  if (src) {
+    const atSrc = sampler(src);
+    // `spine`: the torso turns toward the held weapon as it did in that frame (which also brings the off hand
+    // within reach of a two-handed grip), blended over the clip's own spine so it still breathes and strides
+    const torso = chainOf('LeftShoulder');
+    for (const clip of heroGltf.animations) {
+      if (!names.includes(clip.name) || !spineMix) continue;
+      for (const t of clip.tracks) {
+        const bone = t.name.slice(0, -11);
+        if (!t.name.endsWith('.quaternion') || !torso.includes(bone)) continue;
+        const target = atSrc(bone, at), q = new THREE.Quaternion();
+        for (let k = 0; k < t.values.length; k += 4) q.fromArray(t.values, k).slerp(target, spineMix).normalize().toArray(t.values, k);
+      }
+    }
+    for (const clip of heroGltf.animations) {
+      if (!names.includes(clip.name)) continue;
+      const atRun = sampler(clip);
+      for (const t of clip.tracks) {
+        const bone = t.name.slice(0, -11);
+        if (!t.name.endsWith('.quaternion') || !ARM.test(bone)) continue;
+        const held = atSrc(bone, at);
+        if (!/Shoulder$/.test(bone)) { for (let k = 0; k < t.values.length; k += 4) held.toArray(t.values, k); continue; }
+        const chain = chainOf(bone), still = chainQ(atSrc, chain, at).multiply(held), q = new THREE.Quaternion(), loose = new THREE.Quaternion();
+        for (let k = 0, i = 0; k < t.values.length; k += 4, i++) {
+          const spine = chainQ(atRun, chain, t.times[i]);
+          q.copy(spine).invert().multiply(still);      // undoes the spine's motion: the grip stays still
+          loose.copy(held);                            // rides with the spine: the grip sways with her
+          q.slerp(loose, follow).normalize().toArray(t.values, k);
+        }
+      }
+    }
+  }
+}
 
 const SPAWN = [0, 0.2, 14];
 let combatCameraDistance = 5.5 * Math.max(0.8, cls.height / 1.8);
@@ -1969,8 +2030,64 @@ const weaponBinding = swordGltf
   ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim })
   : null;
 const swordInHand = !!weaponBinding;
+// holdPose.blade: in the held clips the wrist turns the blade to point this way in the fighter's own space
+// (+Z forward, +X her left), e.g. the Symbiote's greatsword trailing down behind her right side
+if (cls.holdPose?.blade && weaponBinding) {
+  const axis = new THREE.Vector3(0, 1, 0).transformDirection(weaponBinding.local), hand = weaponBinding.hand, model = player.visual;
+  const target = new THREE.Vector3(...cls.holdPose.blade).normalize();
+  for (const clip of heroGltf.animations) {
+    if (!cls.holdPose.clips.includes(clip.name)) continue;
+    const track = clip.tracks.find(t => t.name === `${hand.name}.quaternion`);
+    if (!track) continue;
+    const mixer = new THREE.AnimationMixer(model), action = mixer.clipAction(clip);
+    action.play();
+    const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), l = new THREE.Quaternion(), w = new THREE.Quaternion(), turn = new THREE.Quaternion(), cur = new THREE.Vector3();
+    const baked = new Float32Array(track.values);
+    for (let i = 0; i < track.times.length; i++) {
+      mixer.setTime(i === track.times.length - 1 ? 0 : track.times[i]);
+      model.updateMatrixWorld(true);
+      model.getWorldQuaternion(modelQ);
+      hand.parent.getWorldQuaternion(fore).premultiply(modelQ.clone().invert());
+      l.fromArray(track.values, i * 4);
+      w.copy(fore).multiply(l);
+      cur.copy(axis).applyQuaternion(w).normalize();
+      w.premultiply(turn.setFromUnitVectors(cur, target));
+      l.copy(fore).invert().multiply(w).normalize();
+      if (i && l.x * baked[i * 4 - 4] + l.y * baked[i * 4 - 3] + l.z * baked[i * 4 - 2] + l.w * baked[i * 4 - 1] < 0) l.set(-l.x, -l.y, -l.z, -l.w);
+      l.toArray(baked, i * 4);
+    }
+    track.values.set(baked);
+    mixer.stopAllAction();
+    mixer.uncacheRoot(model);
+  }
+  model.updateMatrixWorld(true);
+}
 // A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
 const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
+// Held poses (holdPose) bake the off hand onto the grip into the clip itself, every frame, so both hands stay on
+// the weapon however the legs and body move (the live grip only takes hold where the grip is within easy reach)
+if (twoHand && cls.holdPose) {
+  const { upper, lower, hand } = twoHand.bones, model = player.visual;
+  for (const clip of heroGltf.animations) {
+    if (!cls.holdPose.clips.includes(clip.name)) continue;
+    const tu = clip.tracks.find(t => t.name === `${upper.name}.quaternion`), tl = clip.tracks.find(t => t.name === `${lower.name}.quaternion`);
+    if (!tu || !tl || tu.times.length !== tl.times.length) continue;
+    const mixer = new THREE.AnimationMixer(model), action = mixer.clipAction(clip);
+    action.play();
+    const bu = new Float32Array(tu.values), bl = new Float32Array(tl.values);
+    for (let i = 0; i < tu.times.length; i++) {
+      mixer.setTime(i === tu.times.length - 1 ? 0 : tu.times[i]);
+      model.updateMatrixWorld(true);
+      solveTwoBone(upper, lower, hand, twoHand.target(), 1);
+      upper.quaternion.toArray(bu, i * 4);
+      lower.quaternion.toArray(bl, i * 4);
+    }
+    tu.values.set(bu); tl.values.set(bl);
+    mixer.stopAllAction();
+    mixer.uncacheRoot(model);
+  }
+  model.updateMatrixWorld(true);
+}
 let twoHandLast = 0;
 
 // Clip durations so attack timing matches the animation

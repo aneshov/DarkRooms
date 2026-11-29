@@ -34,7 +34,7 @@ Numbers live in `src/classes.js`. Move descriptions and tips shown in the game's
 - **Ghoul:** a starved undead with claws. Backstabs deal ×1.8, blood bolts mark the foe, and the dodge bursts into
   red mist. Blood Siphon is an aimed life-stealing beam she pours while rooted.
 - **Symbiote:** a swordswoman half-taken by a black parasite, with a huge ooze greatsword. Long, heavy greatsword
-  swings (a wide cut, a rising cut, an overhead slam), a soaring leap that lands with the downward cut, and a Tendril
+  swings (a wide cut, a rising cut, an overhead slam), a two-handed stance with the blade trailing low behind her, a soaring leap that lands with the downward cut, and a Tendril
   that reels her to the boss. Unbound turns her into the fully engulfed form.
 - **Shinobi:** shuriken at range, Swift Strike dashes that nick what they pass (one per jump in the air), Deflect
   returns projectiles. Jade Dragon summons a spirit dragon that dives through the boss.
