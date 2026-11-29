@@ -174,16 +174,20 @@ export const CLASSES = {
       model: 'assets/models/ps2_symbiote_anime_rigged.glb',
       previewPose: 'Sym_Pose', // the select screen: a poised stance of her own (no sword is held there)
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
+      // Her light combo: the shared set's heavy two-handed combo, cut into three long greatsword swings (a wide cut,
+      // a rising cut, and the blade lifted overhead and slammed down). Times in seconds of the source clip.
+      clipCuts: { Sword_Heavy_Combo: [['GS_Cut', 0, 0.72], ['GS_Rise', 0.68, 1.3], ['GS_Slam', 2.1, 2.95]] },
+      extraClips: ['Sword_Heavy_Combo'],
+      clipSwap: { Idle: 'Sword_Idle' }, // upright and ready, the greatsword held low and trailing behind her
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
         map: {
-          Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
-          Sym_Combo: [['Oath_Rise', 0, 0.6], ['Oath_Sweep', 0.55, 1.6], ['Oath_Cleave', 1.3, 3.2]], // one chained combo; each cut starts where the last one is cancelled, so the links blend without a jump
+          'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
-        flatHips: ['Oath_Verdict', 'Oath_Cleave'], // the leap's height comes from the game's arc; the chop stays on the ground
-        unwindYaw: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave', 'Oath_Verdict'], // her swings pivot her round: start and end facing forward
+        flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc
+        unwindYaw: ['GS_Cut', 'GS_Rise', 'GS_Slam', 'Oath_Verdict'], // her swings pivot her round: start and end facing forward
         yawKeep: 0.45, // and twist her hips less than authored, so a swing never turns her back on the target
         pinHips: true,              // her clips step far: the physics body owns where she stands
       },
@@ -196,10 +200,9 @@ export const CLASSES = {
       height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
       // Rising cut, wide sweep, then an overhead cleave
-      light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['Oath_Rise', 'Oath_Sweep', 'Oath_Cleave'],
-        hitFracs: { Oath_Rise: 0.72, Oath_Sweep: 0.36, Oath_Cleave: 0.6 },
-        clipSpeed: { Oath_Cleave: 1.35 } },
-      slashRoll: { Oath_Rise: 0.85, Oath_Sweep: 0.12, Oath_Cleave: 1.45 }, // trails follow each cut: rising diagonal, flat sweep, near-vertical chop // the chop's lift runs on from the sweep's follow-through: faster, so the finisher keeps the pace
+      light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['GS_Cut', 'GS_Rise', 'GS_Slam'],
+        hitFracs: { GS_Cut: 0.62, GS_Rise: 0.77, GS_Slam: 0.54 } },
+      slashRoll: { GS_Cut: 0.15, GS_Rise: 0.85, GS_Slam: 1.45 }, // trails follow each cut: wide flat cut, rising diagonal, overhead slam
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
         leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4, strikeFrac: 0.71 } },
@@ -207,13 +210,13 @@ export const CLASSES = {
       // lands harder), or drags the nearest small foe to her; a miss recoils in 2 s
       ability: { type: 'tendril', name: 'Tendril', cooldown: 7, range: 17, dmg: 22, poise: 18, empower: 1.5, clip: 'Oath_Grab' },
       // Ultimate (F): Unbound. She gives in: the parasite swallows her whole (her symbiote form) for 8 s
-      ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'Oath_Cleave',
+      ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'GS_Slam',
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
           weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22, // the blade grows with her
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
-          clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict', 'Oath_Cleave'], map: {
-            Sym_Stance: 'Idle', 'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
-            Sym_Combo: [['Oath_Rise', 0, 0.6], ['Oath_Sweep', 0.55, 1.6], ['Oath_Cleave', 1.3, 3.2]], // one chained combo; each cut starts where the last one is cancelled, so the links blend without a jump
+          clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
+            // her greatsword combo and ready stance are carried over from her; the run, leap and grab are the form's own
+            'Armature|Lean_Forward_Sprint_inplace|baselayer': 'Run',
             Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4] } } },
         desc: 'Let it in: the parasite swallows her whole for 8s and her greatsword grows into a monstrous living blade. Swings lash out with tendrils of crimson, the heavy leaps farther and lands harder, Tendril recharges twice as fast, and she takes 25% less damage and feeds on what she cuts.',
         lifesteal: 0.08,
@@ -398,7 +401,7 @@ const INSIGHT = {
     dodge: 'She bursts into red mist for a brief instant. Time it: there is a beat of recovery after, and dodging again at once protects less.',
     tips: ['A blow on a marked foe, or from behind, is a backstab: +80% damage.', 'Her ultimate is a beam aimed with the camera: you are rooted while it pours, and it heals you.'] },
   riftblade: { role: 'Melee · heavy hitter',
-    light: 'A three-cut greatsword combo: rising diagonal, wide sweep, then an overhead chop.',
+    light: 'Three long greatsword swings: a wide cut, a rising cut, then the blade lifted overhead and slammed down.',
     heavy: 'A soaring leap (up to 15 m) that cuts down from the air and hits everything near the landing. Blows pass under her mid-flight.',
     dodge: 'A roll. While Unbound she dissolves into ooze instead.',
     tips: ['Tendril (E) reels her onto the boss with invincibility, and her next swing hits 50% harder.', 'Use the leap to cross the arena or jump over ground attacks.'] },

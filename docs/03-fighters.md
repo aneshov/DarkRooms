@@ -33,9 +33,9 @@ Numbers live in `src/classes.js`. Move descriptions and tips shown in the game's
 - **Fairy:** floats and keeps drifting while casting in the air. Moonwell is a healing circle, Fae Ring a trap.
 - **Ghoul:** a starved undead with claws. Backstabs deal ×1.8, blood bolts mark the foe, and the dodge bursts into
   red mist. Blood Siphon is an aimed life-stealing beam she pours while rooted.
-- **Symbiote:** a swordswoman half-taken by a black parasite, with a huge ooze greatsword. A three-cut combo, a
-  soaring leap that lands with the downward cut, and a Tendril that reels her to the boss. Unbound turns her into the
-  fully engulfed form.
+- **Symbiote:** a swordswoman half-taken by a black parasite, with a huge ooze greatsword. Long, heavy greatsword
+  swings (a wide cut, a rising cut, an overhead slam), a soaring leap that lands with the downward cut, and a Tendril
+  that reels her to the boss. Unbound turns her into the fully engulfed form.
 - **Shinobi:** shuriken at range, Swift Strike dashes that nick what they pass (one per jump in the air), Deflect
   returns projectiles. Jade Dragon summons a spirit dragon that dives through the boss.
 - **Werewolf:** aggressive claws and a staggering howl; the ultimate transforms him into the Blood Moon beast.

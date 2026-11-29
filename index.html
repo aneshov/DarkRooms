@@ -212,6 +212,7 @@
       #ins-body ul { margin: 0; padding-left: 16px; color: #b8c0e8; }
       #ins-body li { margin: 3px 0; }
       #settings-open { position: absolute; right: 22px; bottom: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; }
+      #sel-back { position: absolute; left: 22px; top: 20px; font-size: 9px !important; padding: 9px 12px !important; margin: 0 !important; z-index: 3; }
       #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -40px); opacity: 0; transition: transform .25s, opacity .25s; pointer-events: none;
         font-family: 'Press Start 2P', monospace; font-size: 9px; color: #ffe08a; background: rgba(10,10,36,.92); padding: 10px 14px; box-shadow: 0 0 0 3px #0a0a24, 0 0 0 5px #8a6a2a; z-index: 9; }
       /* Ossian's flare: a white blindness that fades */
@@ -398,13 +399,14 @@
           <button id="sel-go">SELECT</button>
           <p id="loading">LOADING...</p>
           <button id="play-btn" class="hidden">ENTER ARENA</button>
-          <div class="sel-hint"><span class="kb">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select</span><span class="gp">D-pad to browse &nbsp;·&nbsp; A select &nbsp;·&nbsp; LB abilities &nbsp;·&nbsp; X progress &nbsp;·&nbsp; Y settings</span></div>
+          <div class="sel-hint"><span class="kb">&#9664; &#9654; or A / D to browse &nbsp;·&nbsp; Enter to select &nbsp;·&nbsp; Esc back</span><span class="gp">D-pad to browse &nbsp;·&nbsp; A select &nbsp;·&nbsp; B back &nbsp;·&nbsp; LB abilities &nbsp;·&nbsp; X progress &nbsp;·&nbsp; Y settings</span></div>
         </div>
         <div id="mode-stage" class="hidden"></div>
         <div class="credit">Dark Rooms · v1.0</div>
         <button id="insight-open" class="hidden">Abilities</button>
         <button id="progress-open" class="hidden">Progress</button>
         <button id="settings-open">Settings</button>
+        <button id="sel-back" class="hidden" title="Back (Esc)">&#9664; Back</button>
       </div>
       <div id="pause" class="screen hidden"><h1>Paused</h1><button id="resume-btn">Resume</button><button id="pause-insight">Abilities</button><button id="pause-settings">Settings</button><button class="change-class">Quit to Title</button></div>
       <div id="died" class="screen hidden"><h1>YOU DIED</h1><div class="result"></div><div><button class="retry">Try Again</button> <button class="change-class">Change Fighter</button></div></div>

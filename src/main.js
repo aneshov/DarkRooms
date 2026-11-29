@@ -327,6 +327,34 @@ function closeMenu() {
   $('title').classList.remove('hidden');
 }
 $('m-start').onclick = closeMenu;
+// Back to the main menu from fighter select (the select screen keeps its place underneath)
+function openMenu() {
+  if (menuOpen) return;
+  ['progress', 'insight'].forEach(id => $(id).classList.add('hidden'));
+  menuOpen = true;
+  menuFocus(0);
+  $('title').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+}
+// Back from boss select or the arena door to fighter select: the fighter decides what the fight loads, so this
+// reloads the page, skipping the menu and landing on the fighter that was chosen
+const RESELECT = 'dark-rooms-reselect';
+let reselectKey = null;
+try { reselectKey = sessionStorage.getItem(RESELECT); sessionStorage.removeItem(RESELECT); } catch (e) { /* private mode */ }
+function backToFighters(key) {
+  try { sessionStorage.setItem(RESELECT, key || ''); } catch (e) { /* the menu opens instead */ }
+  location.reload();
+}
+let selBack = null; // what the Back button does on the current select stage (null once the fight begins)
+$('sel-back').onclick = () => selBack?.();
+// Esc on a select screen goes back one step, unless an overlay is open (Esc closes that first)
+window.addEventListener('keydown', e => {
+  if (e.code !== 'Escape' || menuOpen || !selBack || !shown('sel-back')) return;
+  if (settingsOpen() || shown('credits') || shown('howto') || shown('boons')) return;
+  e.preventDefault();
+  selBack();
+});
+if (reselectKey !== null) closeMenu(); // came back from boss select: straight to the fighters
 $('m-options').onclick = () => openSettings();
 $('m-credits').onclick = () => {
   $('credits-body').innerHTML = CREDITS.map(([h, t]) => `<h3>${h}</h3><div>${t}</div>`).join('');
@@ -414,6 +442,7 @@ function padUi(dt) {
     if (ok) padKey('Enter');
     return;
   }
+  if (pad.pressed(PAD.B) && selBack && shown('sel-back')) { selBack(); return; }
   if (shown('play-btn')) { if (ok) $('play-btn').click(); return; }
   if (pad.nav) padKey(NAV_KEYS[pad.nav]);
   if (ok) padKey('Enter');
@@ -1236,8 +1265,10 @@ function renderStats(c) {
 
 const cls = await new Promise(resolve => {
   const list = Object.values(CLASSES);
-  let idx = 0;
+  let idx = Math.max(0, list.findIndex(c => keyOfClass(c) === reselectKey));
   let done = false;
+  selBack = openMenu;
+  $('sel-back').classList.remove('hidden');
   // Mastery and vestments for the browsed fighter: a small button on screen, details in the Progress overlay
   insightOf = () => list[idx];
   const fighterMeta = () => {
@@ -1528,6 +1559,7 @@ await new Promise(resolve => {
     toast(`Depth ${Prog.ROMAN[depth]} · ${Prog.DEPTHS[depth].name}`, 1400);
   };
   $('sel-panel').classList.add('hidden');
+  selBack = () => backToFighters(keyOfClass(cls));
   document.querySelector('.sel-label').textContent = 'Choose Your Foe';
   ['sel-go', 'sel-prev', 'sel-next', 'sel-count', 'sel-story'].forEach(id => $(id).classList.remove('hidden'));
   document.querySelector('.sel-hint').classList.remove('hidden');
@@ -1585,6 +1617,7 @@ await new Promise(resolve => {
     if (trialRun) depth = todayTrial.depth;
     hideModeStage();
     $('sel-name').textContent = `${cls.name} vs ${ENTRIES[idx].short}`;
+    document.querySelector('.sel-label').textContent = 'The Arena Awaits';
     $('loading').textContent = `Summoning the ${cls.name}...`;
     $('progress-open').classList.add('hidden');
     $('progress').classList.add('hidden');
@@ -1703,6 +1736,18 @@ if (cls.animSource && heroGltf) {
       const replaced = clips.findIndex(c => c.name === role);
       if (replaced >= 0) clips.splice(replaced, 1);
       clip.name = role;
+    }
+    // clipCuts: one borrowed clip (a whole combo) cut into several roles. Its hips are pinned once, before the cut,
+    // so each swing starts where the last one left her, and the cuts are unwound like her own swings
+    for (const [name, cuts] of Object.entries(cls.clipCuts || {})) {
+      const whole = clips?.find(c => c.name === name);
+      if (!whole) continue;
+      if (cls.extraAnims?.pinHips === true) pinHipsXZ(whole);
+      for (const [role, from, to] of cuts) {
+        const c = THREE.AnimationUtils.subclip(whole, role, Math.round(from * 30), Math.round(to * 30), 30);
+        if (cls.extraAnims?.unwindYaw?.includes(role)) unwindYawClip(c, cls.extraAnims.yawKeep ?? 1);
+        clips.push(c);
+      }
     }
     // extraAnims: a class's own clips (made on its own rig), renamed into roles, alongside the borrowed set
     if (clips && cls.extraAnims) {
@@ -1992,6 +2037,7 @@ const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
 const maxFlasks = () => wavesMode ? 3 : (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
 let running = false;
+let preFight = false; // at the arena door: the fighter is in the arena but the fight has not begun
 let ended = false;
 let hp = MAX_HP;
 const staminaPool = new StaminaPool(MAX_ST);
@@ -4651,6 +4697,9 @@ function applyIntroCamera() {
   camera.lookAt(normalLook.lerp(introLook, e));
 }
 function beginFight() {
+  preFight = false;
+  selBack = null;
+  $('sel-back').classList.add('hidden');
   $('title').classList.add('hidden');
   $('hp-bar').style.width = Math.min(100, 55 + (MAX_HP / 170) * 45) + '%';
   ['hud-top', 'boss-hud', 'controls'].forEach(id => $(id).classList.remove('hidden'));
@@ -6338,6 +6387,12 @@ function frame(time) {
   timer.update(time);
   const rawDt = Math.max(0, timer.getDelta());
   const frameDt = Math.min(0.05, rawDt);
+  // Waiting at the arena door the controller is not running yet: breathe in the idle rather than stand in the bind pose
+  if (preFight && player.mixer) {
+    const idle = heroClips.Idle || heroClips.idle;
+    if (idle) { const a = player.mixer.clipAction(idle); if (!a.isRunning()) a.reset().play(); }
+    player.mixer.update(frameDt);
+  }
   let dt = pace(frameDt);
   const paused = !player.active;
   if (paused !== wasPaused) {
@@ -6453,6 +6508,7 @@ async function warmUp() {
   if (beastForm) beastForm.root.visible = false;
 }
 await warmUp();
+preFight = true;
 $('loading').textContent = `${cls.name} is ready.`;
 $('play-btn').classList.remove('hidden');
 renderer.setAnimationLoop(frame);

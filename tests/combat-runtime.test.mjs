@@ -125,7 +125,7 @@ check('entry-point flask cannot be consumed while paused or stunned', () => {
 check('contact stop holds world physics, then resumes without pausing the controller', () => {
   let advanced, beastDt;
   const no = () => {};
-  const c = context(['frame'], { timer: { update() {}, getDelta: () => 1 / 60 }, pace: v => v,
+  const c = context(['frame'], { preFight: false, timer: { update() {}, getDelta: () => 1 / 60 }, pace: v => v,
     player: { active: true }, wasPaused: false, hitstop: 0.033, STEP: 1 / 60,
     advanceOptions: {}, world: { advance: (dt, options) => { advanced = [dt, options.paused]; } },
     simSteps: 0, simLag: 0.01, stepAlpha: 0, ended: false, lockedOn: false,
