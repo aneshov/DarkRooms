@@ -288,7 +288,8 @@ function palmFrame(model, hand) {
 // gripRadius (hand units, optional): close the fingers snugly around a handle of that radius. The curl
 // is sized so the inside of the fingers meets the handle's surface, and finger length beyond about one
 // wrap stays straight across the palm, as in a real fist. Without it the curl follows finger length.
-function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0) {
+// palm (hand units, optional): a tight fist whose fingers fold that far from the wrist; long claws run on round it.
+function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0, palm = 0) {
   const tip = Math.max(...vertices.map(v => v.point.dot(fingers)));
   let knuckles = tip * 0.46;
   let radius = (tip - knuckles) / 2.65;
@@ -301,6 +302,7 @@ function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0) {
     radius = Math.max(gripRadius * 1.05, gripRadius + surface);
     wrap = 2.9;
     knuckles = Math.max(knuckles, tip - wrap * radius);
+    if (palm) { knuckles = Math.min(palm, tip * 0.5); radius = gripRadius + Math.min(Math.max(0, surface), gripRadius * 0.08); }
   }
   const geometries = new Map();
   for (const { mesh, index, point, toHand } of vertices) {
@@ -312,9 +314,11 @@ function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0) {
     }
     const theta = Math.min(wrap, distance / radius);
     const fingerDepth = point.dot(normal) - depth;
+    const over = palm ? Math.max(0, distance - wrap * radius) : 0; // a talon's extra length, spiralling on inward
     const bent = point.clone()
       .addScaledVector(fingers, radius * Math.sin(theta) - distance - fingerDepth * Math.sin(theta))
-      .addScaledVector(normal, radius * (1 - Math.cos(theta)) + fingerDepth * (Math.cos(theta) - 1));
+      .addScaledVector(normal, radius * (1 - Math.cos(theta)) + fingerDepth * (Math.cos(theta) - 1))
+      .addScaledVector(fingers, over * 0.35 * Math.cos(theta)).addScaledVector(normal, over * 0.35 * Math.sin(theta));
     const inverse = toHand.clone().invert();
     bent.applyMatrix4(inverse);
     mesh.geometry.attributes.position.setXYZ(index, bent.x, bent.y, bent.z);
@@ -341,6 +345,46 @@ function closeFingers({ centre, fingers, normal, vertices }, gripRadius = 0) {
   return { knuckles, radius, depth, curled: [...geometries.keys()].length > 0 };
 }
 
+const PALM = 0.075; // metres from the wrist to where a fist's fingers fold
+// Turn a hand axis to the side that faced (x, y, z) in the bind pose
+function bindSide(frame, axis, x, y, z) {
+  if (axis.dot(new THREE.Vector3(x, y, z).transformDirection(frame.vertices[0].toHand)) < 0) axis.negate();
+}
+
+// A hand's turn from its forearm in the bind pose
+function restTurn({ skeleton }, hand) {
+  const inv = b => skeleton.boneInverses[skeleton.bones.indexOf(b)];
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(
+    new THREE.Matrix4().multiplyMatrices(inv(hand.parent), inv(hand).clone().invert())));
+}
+// A T-posed hand's axes straight from the bind pose (fingers on along the forearm, palm down): claws, tendrils and
+// thumbs skew a fit to the vertices
+function bindAxes(f, hand, rest) {
+  f.fingers.copy(hand.position).applyQuaternion(rest.clone().invert()).normalize();
+  f.normal.set(0, -1, 0).transformDirection(f.vertices[0].toHand);
+  f.normal.addScaledVector(f.fingers, -f.normal.dot(f.fingers)).normalize();
+  f.shaft.crossVectors(f.fingers, f.normal).normalize();
+}
+
+/**
+ * Close a T-posed hand into a fist for a handle. Returns, in the hand bone's own space: where the handle passes
+ * (`centre`), the way it leaves on the thumb side (`shaft`), and the wrist's neutral turn from the forearm (`rest`).
+ * `frame` reuses a hand attachWeapon has already closed.
+ */
+export function gripHand(model, hand, radius, frame = null) {
+  const f = frame || palmFrame(model, hand);
+  if (!f) return null;
+  const rest = restTurn(f.skin, hand);
+  if (!frame) {
+    bindAxes(f, hand, rest);
+    const unit = hand.getWorldScale(new THREE.Vector3()).x || 1;
+    closeFingers(f, radius / unit, PALM / unit);
+  }
+  const shaft = f.shaft.clone();
+  bindSide(f, shaft, 0, 0, 1);
+  return { centre: f.centre.clone(), shaft, rest };
+}
+
 // The gauntlet's weighted vertices include the cuff, so their centroid sits on the
 // forearm and a long hilt runs back inside the arm. Keep the outer half of the
 // hand, past the wrist, and seat the handle there.
@@ -356,7 +400,7 @@ function fistCentre(vertices, outward) {
 // `frame` (from sourceWeaponFrame) seats the prop the way the animation rig held its own sword; the
 // wrist is then left exactly as animated. Without it, `aim` picks a ready-stance direction and the
 // wrist is bent toward it.
-export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance = 'Idle', aim = [0, -0.35, 1], fist = false, frame: held = null } = {}) {
+export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance = 'Idle', aim = [0, -0.35, 1], fist = false, snug = 0, frame: held = null } = {}) {
   const weapon = pivot.children[0];
   if (!weapon) return null;
   const seat = seatHandle(weapon, grip, gripFit);
@@ -369,6 +413,7 @@ export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance =
   if (!hand) return null;
   const frame = palmFrame(model, hand);
   if (!frame) return null;
+  if (snug) bindAxes(frame, hand, restTurn(frame.skin, hand));
   const { skin, centre, shaft, normal } = frame;
   const chain = new THREE.Matrix4();
   const handChain = () => chain.copy(skin.matrixWorld).multiply(skin.bindMatrixInverse).multiply(hand.matrixWorld);
@@ -418,8 +463,10 @@ export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance =
   // otherwise reverse this test and curl the gauntlet away from the handle.
   const closedRotation = rotation.clone().multiply(wrist);
   if (normal.clone().applyQuaternion(closedRotation).dot(right) < 0) normal.negate();
+  // `snug` (metres): a T-posed hand's palm faces down, so the side is known; close the fingers round that radius
+  if (snug) { bindAxes(frame, hand, restTurn(frame.skin, hand)); bindSide(frame, shaft, 0, 0, 1); }
   // A source-matched grip closes the hand around the actual handle; others keep the generic curl
-  const curl = closeFingers(frame, held ? seat.radius / (scale.x || 1) : 0);
+  const curl = closeFingers(frame, held ? seat.radius / (scale.x || 1) : snug / (scale.x || 1), held ? 0 : snug && PALM / (scale.x || 1));
   const curlCentre = centre.clone(); // where the curled fingers wrap: the seat without the fist adjustment
   if (fist && hand.parent && !held) {
     const wrist = new THREE.Vector3();

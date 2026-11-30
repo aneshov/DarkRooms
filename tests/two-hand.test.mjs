@@ -14,7 +14,7 @@ const three = new vm.SyntheticModule(Object.keys(THREE), function () {
 const mod = new vm.SourceTextModule(await readFile(root + '/src/two-hand.js', 'utf8'), { context, identifier: root + '/src/two-hand.js' });
 await mod.link(async s => { if (s === 'three') return three; throw Error(s); });
 await mod.evaluate();
-const { solveTwoBone, createTwoHandGrip } = mod.namespace;
+const { solveTwoBone, solveGrip, createTwoHandGrip } = mod.namespace;
 let failed = 0;
 const check = (name, fn) => { try { fn(); console.log('PASS', name); } catch (e) { failed++; console.log('FAIL', name, e.message); } };
 
@@ -55,5 +55,27 @@ check('the grip finds the off arm by name and reaches a point on the weapon', ()
   assert.ok(g);
   for (let i = 0; i < 60; i++) g.apply(1, 1 / 60);
   assert.ok(wp(a.hand).distanceTo(weapon.localToWorld(new THREE.Vector3(0, 0.1, 0))) < 0.01);
+});
+// A hand whose palm is 8 cm past the wrist and 2 cm to its side, gripping along its own Z
+const palm = () => ({ centre: new THREE.Vector3(0, -0.08, 0.02), shaft: new THREE.Vector3(0, 0, 1), rest: new THREE.Quaternion() });
+const held = (a, g) => g.centre.clone().applyQuaternion(a.hand.getWorldQuaternion(new THREE.Quaternion())).add(wp(a.hand));
+check('a grip puts the palm, not the wrist, on the handle and lines the hand up with it', () => {
+  for (const rot of [0, 0.9, -1.3]) for (const d of [[0, 0, 1], [0.4, -0.3, 0.8], [-0.7, -0.2, 0.5]]) {
+    const a = arm(rot), g = palm(), dir = new THREE.Vector3(...d).normalize(), point = new THREE.Vector3(0.15, -0.35, 0.2);
+    const r = solveGrip(a.upper, a.lower, a.hand, g, point, dir, 1, new THREE.Vector3(0.6, -0.6, -0.5).normalize());
+    assert.ok(held(a, g).distanceTo(point) < 0.005, `palm ${(held(a, g).distanceTo(point) * 100).toFixed(1)} cm off`);
+    assert.ok(g.shaft.clone().applyQuaternion(a.hand.getWorldQuaternion(new THREE.Quaternion())).dot(dir) > 0.999, 'handle not along the hand');
+    assert.ok(r.miss < 0.005);
+  }
+});
+check('a pole lets the elbow swivel to an easier wrist', () => {
+  const run = pole => { const a = arm(), dir = new THREE.Vector3(-0.8, 0.1, 0.5).normalize(); return solveGrip(a.upper, a.lower, a.hand, palm(), new THREE.Vector3(0.15, -0.3, 0.25), dir, 1, pole); };
+  const stiff = run(null), free = run(new THREE.Vector3(0.6, -0.6, -0.5).normalize());
+  assert.ok(free.bend <= stiff.bend + 1, `${free.bend.toFixed(0)} against ${stiff.bend.toFixed(0)}`);
+});
+check('a grip at weight 0 leaves the animated pose alone', () => {
+  const a = arm(), before = wp(a.hand), q = a.hand.getWorldQuaternion(new THREE.Quaternion());
+  solveGrip(a.upper, a.lower, a.hand, palm(), new THREE.Vector3(0.2, -0.2, 0.2), new THREE.Vector3(1, 0, 0), 0);
+  assert.ok(wp(a.hand).distanceTo(before) < 1e-9 && a.hand.getWorldQuaternion(new THREE.Quaternion()).angleTo(q) < 1e-6);
 });
 if (failed) process.exit(1);

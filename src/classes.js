@@ -184,8 +184,8 @@ export const CLASSES = {
       // both hands low at her right hip, the blade trailing behind her with its tip on the ground (her idle and her
       // run keep their own legs and breathing; `carry` places the hands and aims the blade in every frame: +X her
       // left, +Y up, +Z forward), and the tip throws sparks where it scrapes the ground (`drag`)
-      holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right', 'Left'], bow: 24, turn: -28, lift: 14, steady: 0.9, drag: true,
-        carry: { hand: [-0.08, -0.03, 0.28], blade: [-0.3, -0.46, -0.84] }, clips: ['Idle', 'Run', 'Sprint_Loop'] },
+      holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right', 'Left'], bow: 24, turn: -38, lift: 14, steady: 0.9, drag: true,
+        carry: { hand: [-0.22, -0.1, 0.12], blade: [-0.2, -0.45, -0.87] }, clips: ['Idle', 'Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
@@ -199,7 +199,7 @@ export const CLASSES = {
       },
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
-      twoHanded: { at: 0.16 }, // the off hand closes on the long grip below the main hand (two-hand.js)
+      twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036 }, // the off hand closes on the long grip below the main hand (two-hand.js)
       baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
       fxColors: [0x9a9ab0, 0xd8dde8, 0x50505c, 0x050508], // the black parasite: pale steel, silver, slate, the dark
       fxForm: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // Unbound: crimson, silver, pale rose, the dark
@@ -218,8 +218,8 @@ export const CLASSES = {
       // Ultimate (F): Unbound. She gives in: the parasite swallows her whole (her symbiote form) for 8 s
       ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'GS_Slam',
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
-          weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.22, // the blade grows with her
-          carry: { hand: [-0.1, -0.04, 0.34], blade: [-0.3, -0.46, -0.84] }, // her drag, sized for the form's bigger body
+          weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.36, gripRadius: 0.036, // the blade grows with her
+          carry: { hand: [-0.22, -0.15, 0.25], blade: [-0.15, -0.45, -0.88] }, // her drag, sized for the form's bigger body
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
             // her greatsword combo, stance and run are carried over from her; the leap and grab are the form's own

@@ -7,7 +7,7 @@ import { createWorld, fitModel } from '../rosie/roseblox.js';
 import { buildArena, ARENA_NAMES } from './arena.js';
 import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
-import { attachWeapon, sourceWeaponFrame } from './weapon-grip.js';
+import { attachWeapon, sourceWeaponFrame, gripHand } from './weapon-grip.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
@@ -17,7 +17,7 @@ import { createSpells } from './spells.js';
 import { createVestmentFx, vestmentPerks, applyVestmentLook } from './vestment-fx.js';
 import * as Prog from './progression.js';
 import { createGamepad, PAD } from './gamepad.js';
-import { createTwoHandGrip, solveTwoBone } from './two-hand.js';
+import { createTwoHandGrip, solveTwoBone, solveGrip } from './two-hand.js';
 
 const $ = id => document.getElementById(id);
 
@@ -2069,7 +2069,7 @@ swordPivot.rotation.x = REST_X;
 
 // Seat the handle in the visible palm and keep it rigidly attached through every clip.
 const weaponBinding = swordGltf
-  ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim })
+  ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim, snug: cls.twoHanded?.mainRadius ?? cls.twoHanded?.radius })
   : null;
 const swordInHand = !!weaponBinding;
 // holdPose.blade: in the held clips the wrist turns the blade to point this way in the fighter's own space
@@ -2105,66 +2105,64 @@ if (cls.holdPose?.blade && weaponBinding) {
   model.updateMatrixWorld(true);
 }
 // A two-handed weapon: the off hand reaches onto the grip after every animated pose (two-hand.js)
-const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at }) : null;
+const twoHand = cls.twoHanded && swordInHand ? createTwoHandGrip(player.visual, sword, { at: cls.twoHanded.at, grip: offHandGrip(player.visual, cls.twoHanded.radius) }) : null;
 // Held poses (holdPose) bake the off hand onto the grip into the clip itself, every frame, so both hands stay on
 // the weapon however the legs and body move (the live grip only takes hold where the grip is within easy reach)
 // holdPose.carry: both hands on the weapon in every frame of the held clips: the sword hand placed relative to
 // the hips (`hand`, metres in her own space: +X her left, +Y up, +Z forward), the blade turned to trail along
 // `blade` with its pitch solved every frame so the tip stays pressed into the floor (`sink` metres) however the
 // body bobs, then the off hand closed on the grip. Solved and baked once at load, for her and for her Unbound form.
+// The off hand closed into a fist round a handle of that radius (metres), with where its palm holds it
+function offHandGrip(model, radius) {
+  let hand = null; model.traverse(o => { if (!hand && o.isBone && /LeftHand$/.test(o.name)) hand = o; });
+  return radius && hand ? gripHand(model, hand, radius) : null;
+}
 function bakeCarry(model, clips, binding, grip, weapon, C) {
   const rH = binding.hand, rL = rH.parent, rU = rL.parent, { upper: lU, lower: lL, hand: lH } = grip.bones;
   let hips = null; model.traverse(o => { if (!hips && o.isBone && /hips$/i.test(o.name)) hips = o; });
   let mesh = null; weapon.traverse(o => { if (!mesh && o.isMesh) mesh = o; });
   if (!hips || !mesh) return;
-  const axis = new THREE.Vector3(0, 1, 0).transformDirection(binding.local);
+  const main = gripHand(model, rH, 0, binding), bones = [rU, rL, rH, lU, lL, lH];
   const heading = new THREE.Vector3(C.blade[0], 0, C.blade[2]).normalize(), sink = C.sink ?? 0.03;
-  const modelQ = new THREE.Quaternion(), fore = new THREE.Quaternion(), w = new THREE.Quaternion(), turnQ = new THREE.Quaternion();
-  const cur = new THREE.Vector3(), tgt = new THREE.Vector3(), hand = new THREE.Vector3(), tip = new THREE.Vector3(), dir = new THREE.Vector3();
-  // the tip: the corner of the blade's bounds farthest from the hand
+  const modelQ = new THREE.Quaternion(), tgt = new THREE.Vector3(), tip = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3();
+  // the tip: the far end of the blade's bounds
   model.updateMatrixWorld(true);
   mesh.geometry.computeBoundingBox();
-  const bb = mesh.geometry.boundingBox; let tipLocal = null, best = -1;
-  rH.getWorldPosition(hand);
+  const bb = mesh.geometry.boundingBox, hand = rH.getWorldPosition(new THREE.Vector3()); let tipLocal = null, best = -1;
   for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) {
     const c = new THREE.Vector3(x, y, z), d = c.clone().applyMatrix4(mesh.matrixWorld).distanceTo(hand);
     if (d > best) { best = d; tipLocal = c; }
   }
-  const aim = d => { // turn the wrist so the blade's axis points along d (in the model's space)
-    rH.parent.getWorldQuaternion(fore).premultiply(modelQ.clone().invert());
-    w.copy(fore).multiply(rH.quaternion);
-    cur.copy(axis).applyQuaternion(w).normalize();
-    w.premultiply(turnQ.setFromUnitVectors(cur, d));
-    rH.quaternion.copy(fore).invert().multiply(w).normalize();
-    model.updateMatrixWorld(true);
-  };
   for (const clip of clips) {
     if (!cls.holdPose.clips.includes(clip.name)) continue;
-    const tracks = [rU, rL, rH, lU, lL].map(b => clip.tracks.find(t => t.name === `${b.name}.quaternion`));
-    if (tracks.some(t => !t) || tracks.some(t => t.times.length !== tracks[0].times.length)) continue;
+    const tracks = bones.map(b => clip.tracks.find(t => t.name === `${b.name}.quaternion`));
+    if (tracks.some(t => !t) || tracks.some(t => t.times.length !== tracks[0].times.length)) { console.warn('carry: skipped', clip.name, tracks.map(t => t?.times.length)); continue; }
     const baked = tracks.map(t => new Float32Array(t.values));
-    const mixer = new THREE.AnimationMixer(model), action = mixer.clipAction(clip);
-    action.play();
-    for (let i = 0; i < tracks[0].times.length; i++) {
-      mixer.setTime(i === tracks[0].times.length - 1 ? 0 : tracks[0].times[i]);
+    const mixer = new THREE.AnimationMixer(model);
+    mixer.clipAction(clip).play();
+    const n = tracks[0].times.length;
+    for (let i = 0; i < n; i++) {
+      mixer.setTime(i === n - 1 ? 0 : tracks[0].times[i]);
+      // a mixer skips writing a value that has not changed, so put the arms back before solving them again
+      bones.forEach((b, k) => b.quaternion.fromArray(tracks[k].values, (i === n - 1 ? 0 : i) * 4));
       model.updateMatrixWorld(true);
       model.getWorldQuaternion(modelQ);
-      const floor = model.localToWorld(new THREE.Vector3(0, 0, 0)).y - sink;
-      hips.getWorldPosition(tgt).add(new THREE.Vector3(...C.hand).applyQuaternion(modelQ));
-      solveTwoBone(rU, rL, rH, tgt, 1);
-      model.updateMatrixWorld(true);
-      // pitch the blade down until its tip meets the floor (two passes against the real tip position)
+      // elbows out, down and a little back
+      const poleR = new THREE.Vector3(-0.6, -0.6, -0.5).normalize().applyQuaternion(modelQ), poleL = new THREE.Vector3(0.7, -0.65, 0.3).normalize().applyQuaternion(modelQ);
+      const floor = model.localToWorld(up.set(0, 0, 0)).y - sink;
+      hips.getWorldPosition(tgt).add(up.set(...C.hand).applyQuaternion(modelQ));
+      // the sword hand closed on the handle at `hand`, the blade pitched until its tip meets the floor
       let dy = C.blade[1];
-      for (let pass = 0; pass < 3; pass++) {
+      for (let pass = 0; pass < 4; pass++) {
         dy = THREE.MathUtils.clamp(dy, -0.97, -0.05);
-        dir.copy(heading).multiplyScalar(Math.sqrt(1 - dy * dy)).setY(dy);
-        aim(dir);
+        dir.copy(heading).multiplyScalar(Math.sqrt(1 - dy * dy)).setY(dy).applyQuaternion(modelQ);
+        solveGrip(rU, rL, rH, main, tgt, dir, 1, poleR);
+        model.updateMatrixWorld(true);
         tip.copy(tipLocal).applyMatrix4(mesh.matrixWorld);
-        rH.getWorldPosition(hand);
-        dy -= (tip.y - floor) / Math.max(0.3, hand.distanceTo(tip));
+        dy -= (tip.y - floor) / Math.max(0.3, tgt.distanceTo(tip));
       }
-      solveTwoBone(lU, lL, lH, grip.target(), 1);
-      [rU, rL, rH, lU, lL].forEach((b, k) => {
+      solveGrip(lU, lL, lH, grip.grip, grip.target(), dir.set(0, 1, 0).transformDirection(weapon.matrixWorld), 1, poleL);
+      bones.forEach((b, k) => {
         const q = b.quaternion, v = baked[k], j = i * 4;
         if (i && q.x * v[j - 4] + q.y * v[j - 3] + q.z * v[j - 2] + q.w * v[j - 1] < 0) q.set(-q.x, -q.y, -q.z, -q.w);
         q.toArray(v, j);
@@ -3769,9 +3767,9 @@ const beastForm = await (async () => {
       const pv = new THREE.Group();
       pv.add(blade);
       root.position.copy(heroBasePos);
-      const fb = attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim });
+      const fb = attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim, snug: form.gripRadius });
       if (fb) {
-        if (cls.twoHanded) formTwoHand = createTwoHandGrip(root, blade, { at: form.offHand ?? cls.twoHanded.at });
+        if (cls.twoHanded) formTwoHand = createTwoHandGrip(root, blade, { at: form.offHand ?? cls.twoHanded.at, grip: offHandGrip(root, form.gripRadius) });
         // the form drags its own, longer blade the same way, solved for its own body
         const fc = form.carry || cls.holdPose?.carry;
         if (formTwoHand && fc) bakeCarry(root, clips, fb, formTwoHand, blade, fc);
@@ -4929,8 +4927,10 @@ function introCamera(dt) {
       twoHandLast = now;
       // Let go for rolls, a flask, a blow taken, death and the take-off of a leap
       const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
-      twoHand.apply(free ? 0 : 1, dt);
-      if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free ? 0 : 1, dt);
+      // the held stances have the off hand baked in: the live grip is for the swings
+      const baked = !attack && !!cls.holdPose?.carry && /^(idle|walk|run)$/.test(player.animation || 'idle');
+      twoHand.apply(free || baked ? 0 : 1, dt);
+      if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free || baked ? 0 : 1, dt);
     }
     draw(s, cam);
   };
@@ -6786,7 +6786,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
-  handGap() { let r, l; player.visual.traverse(o => { if (o.isBone && o.name === 'RightHand') r = o; if (o.isBone && o.name === 'LeftHand') l = o; }); return r && l ? r.getWorldPosition(new THREE.Vector3()).distanceTo(l.getWorldPosition(new THREE.Vector3())) : -1; }, get twoHand() { return twoHand; }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
+  handGap() { let r, l; player.visual.traverse(o => { if (o.isBone && o.name === 'RightHand') r = o; if (o.isBone && o.name === 'LeftHand') l = o; }); return r && l ? r.getWorldPosition(new THREE.Vector3()).distanceTo(l.getWorldPosition(new THREE.Vector3())) : -1; }, get twoHand() { return twoHand; }, get weaponGrip() { return weaponBinding && gripHand(player.visual, weaponBinding.hand, 0, weaponBinding); }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
   vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };
