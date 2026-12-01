@@ -298,7 +298,8 @@ export function strikeClipTime(name, duration, t, hitAt, total, { lead, maxStret
 // A creature transformation needs its own neutral stance: copying the already-retargeted
 // skin's pose compounds bent knees and a twisted sword idle. Bake the form from the
 // original animation source instead, then follow the controller's existing actions.
-export function createAnimationFollower(sourceMixer, sourceClips, targetRoot, targetClips) {
+// `pace`: { clip: rate } lets a looping clip run slower than its driver (a bigger body takes fewer, longer strides)
+export function createAnimationFollower(sourceMixer, sourceClips, targetRoot, targetClips, pace = {}) {
   if (!sourceMixer || !targetClips?.length) return null;
   const mixer = new THREE.AnimationMixer(targetRoot);
   const pairs = [];
@@ -310,13 +311,19 @@ export function createAnimationFollower(sourceMixer, sourceClips, targetRoot, ta
     action.play();
     action.paused = true;
     action.setEffectiveWeight(0);
-    pairs.push({ driver, action, ratio: clip.duration / Math.max(1e-6, source.duration) });
+    pairs.push({ driver, action, ratio: clip.duration / Math.max(1e-6, source.duration), pace: pace[clip.name], length: source.duration, seen: 0, at: 0 });
   }
   if (!pairs.length) { mixer.uncacheRoot(targetRoot); return null; }
   return function syncPose() {
-    for (const { driver, action, ratio } of pairs) {
+    for (const p of pairs) {
+      const { driver, action, ratio } = p;
       action.setEffectiveWeight(driver.enabled && driver.isScheduled() ? driver.getEffectiveWeight() : 0);
-      action.time = driver.time * ratio;
+      if (p.pace) {
+        const d = driver.time - p.seen; // how far the driver moved, across the end of its loop
+        p.at = (p.at + (d < 0 ? d + p.length : d) * p.pace) % p.length;
+        p.seen = driver.time;
+        action.time = p.at * ratio;
+      } else action.time = driver.time * ratio;
     }
     // No independent clock: hitstop, attack retiming, crossfades and pause stay identical.
     mixer.update(0);

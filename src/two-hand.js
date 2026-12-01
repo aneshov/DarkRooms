@@ -170,7 +170,7 @@ export function createTwoHandGrip(root, weapon, { at = 0.2, side = 'Left', grip 
     grip,
     /** want: 0..1, how much the off hand should be on the grip now; dt for easing */
     apply(want, dt) {
-      weight = THREE.MathUtils.damp(weight, want, 14, dt);
+      weight = THREE.MathUtils.damp(weight, want, grip?.tidy && want ? 90 : 14, dt); // a clip that already holds it: at once
       if (weight < 0.01) return;
       root.updateMatrixWorld(true);
       weapon.updateMatrixWorld(true);

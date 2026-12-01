@@ -142,6 +142,10 @@ def sample(keys, t):
         m0, m1, h = tan(i) * (t1 - t0), tan(i + 1) * (t1 - t0), u
         out[c] = (2*h**3 - 3*h**2 + 1) * a + (h**3 - 2*h**2 + h) * m0 + (-2*h**3 + 3*h**2) * b + (h**3 - h**2) * m1
     return out
+def led(keys, t, length):
+    k = sample(keys, t); w = min(1, t / .1)
+    for c, q in LEAD.items(): k[c] = sample(keys, min(length, t + q * w))[c]
+    return k
 def keyed(rows):
     cur, out = {}, []
     for t, ch in rows: cur = {**cur, **ch}; out.append((t, cur))
@@ -150,48 +154,74 @@ def keyed(rows):
 # ---- the set ------------------------------------------------------------------------------------------------------
 L0, R0 = (.2, .2, 14, 0, 0), (-.2, -.24, -34, 0, 4)
 GUARD = dict(hip=(.0, -.125, -.01), hipr=(-18, 8, 0), spine=(-42, 29, 0), look=(0, 4), grip=(-.21, .8, .1), dir=(-.2, -.42, -.87), lf=L0, rf=R0, floor=1)
-LF_A, RF_A = (.18, -.24, 24, 0, 24), (-.17, .42, -6, 0, 0)        # the right foot has stepped through
-TOP_A = dict(hip=(.03, -.15, .11), hipr=(18, 8, 0), spine=(48, 12, 6), look=(2, 2), grip=(.17, 1.22, .12), dir=(.6, .42, -.68), lf=LF_A, rf=RF_A, floor=0)
-LF_B, RF_B = (.21, .42, 8, 0, 0), (-.19, -.26, -32, 0, 24)
-END_B = dict(hip=(-.03, -.16, .1), hipr=(-22, 9, 0), spine=(-56, 16, -5), look=(0, 3), grip=(-.24, 1.06, .04), dir=(-.62, .2, -.76), lf=LF_B, rf=RF_B, floor=0)
+# the chain's shared poses: where each cut ends, and so where the next begins
+LF_F, RF_K = (.21, .46, 10, 0, 0), (-.2, -.36, -38, 0, 28)        # lunging on the left foot
+RF_F, LF_K = (-.21, .46, -10, 0, 0), (.2, -.36, 38, 0, 28)        # lunging on the right
+END_A = dict(hip=(.07, -.27, .17), hipr=(32, 15, -4), spine=(66, 33, -13), look=(6, 4), grip=(.31, .8, .1), dir=(.82, -.4, -.4), lf=LF_F, rf=RF_K, floor=0)
+END_B = dict(hip=(-.07, -.27, .17), hipr=(-32, 15, 4), spine=(-68, 32, 13), look=(-6, 4), grip=(-.31, .8, .08), dir=(-.82, -.4, -.4), lf=LF_K, rf=RF_F, floor=0)
+END_C = dict(hip=(.08, -.25, .15), hipr=(36, 11, -4), spine=(74, 18, -10), look=(8, 3), grip=(.27, 1.02, .02), dir=(.72, .16, -.68), lf=LF_F, rf=RF_K, floor=0)
+# The body leads and the blade follows: feet and hips move this many seconds ahead of the keys, then the shoulders
+LEAD = dict(hip=.045, hipr=.055, spine=.028, look=.07, lf=.03, rf=.03)
 CLIPS = {
- # a rising cut out of the drag: the blade is hauled off the floor and torn up across, right hip to left shoulder
- 'GS_Cut': (1.3, [(0, GUARD),
-   (.13, dict(hip=(-.05, -.19, -.08), hipr=(-30, 12, 0), spine=(-62, 36, 3), grip=(-.25, .82, -.02), dir=(-.28, -.4, -.87), rf=(-.18, -.18, -34, 0, 4))),
-   (.22, dict(hip=(-.02, -.195, .02), hipr=(-18, 9, 0), spine=(-42, 28, 2), grip=(-.24, .84, .16), floor=.7, dir=(-.82, -.38, -.42), rf=(-.18, -.02, -24, .06, 10))),
-   (.27, dict(hip=(.0, -.19, .09), hipr=(-6, 10, 0), spine=(-22, 22, 0), floor=0, grip=(-.14, .9, .34), dir=(-.82, -.28, .5), rf=(-.16, .18, -14, .07, 4))),
-   (.31, dict(hip=(.01, -.18, .13), hipr=(4, 9, 0), spine=(2, 17, 0), grip=(.0, 1.02, .42), dir=(-.18, .06, .98), rf=RF_A, lf=(.16, .02, 18, 0, 6))),
-   (.35, dict(hipr=(11, 6, 0), spine=(22, 12, 2), grip=(.1, 1.14, .38), dir=(.55, .4, .73))),
-   (.4, dict(hipr=(15, 5, 0), spine=(36, 8, 4), grip=(.17, 1.24, .26), dir=(.88, .5, .05))),
-   (.5, TOP_A), (.62, dict(hip=(.03, -.14, .1), spine=(51, 11, 7), grip=(.18, 1.25, .1), dir=(.5, .45, -.74))),
-   # the weight comes down again: over and back to the drag
-   (.8, dict(hip=(.0, -.125, .06), hipr=(6, 6, 0), spine=(12, 14, 1), grip=(.05, 1.12, .36), dir=(.55, .3, .78))),
-   (.94, dict(hip=(-.02, -.15, .02), hipr=(-6, 8, 0), spine=(-14, 22, 0), grip=(-.14, .92, .36), dir=(-.72, -.25, .65), rf=(-.16, .12, -18, .03, 4))),
-   (1.1, dict(hip=(-.01, -.15, -.02), hipr=(-18, 8, 0), spine=(-42, 28, 0), grip=(-.23, .8, .14), floor=1, dir=(-.62, -.44, -.65), rf=(-.17, -.12, -30, .01, 2), lf=L0)), (1.3, GUARD)]),
- # the blade wheels back over the left shoulder and round in one flat sweep, left to right
- 'GS_Rise': (1.15, [(0, TOP_A),
-   (.12, dict(hip=(.06, -.16, .06), hipr=(26, 8, 0), spine=(62, 13, 6), grip=(.2, 1.14, .04), dir=(.42, .16, -.9), lf=(.18, -.02, 20, .05, 12))),
-   (.21, dict(hip=(.03, -.18, .08), hipr=(16, 8, 0), spine=(42, 13, 2), grip=(.22, 1.04, .2), dir=(.95, .0, -.3), lf=(.2, .16, 14, .05, 2))),
-   (.26, dict(hip=(.01, -.195, .12), hipr=(6, 9, 0), spine=(22, 16, 0), grip=(.15, 1.0, .36), dir=(.8, -.06, .6), lf=LF_B)),
-   (.3, dict(hip=(.0, -.2, .14), hipr=(-2, 9, 0), spine=(0, 17, 0), grip=(.02, .98, .44), dir=(.05, -.08, 1))),
-   (.34, dict(hipr=(-9, 8, 0), spine=(-20, 16, -1), grip=(-.12, .99, .38), dir=(-.7, -.05, .7), rf=RF_B)),
-   (.4, dict(hipr=(-16, 7, 0), spine=(-38, 14, -2), grip=(-.22, 1.02, .22), dir=(-.98, .06, .0))),
-   (.5, END_B), (.62, dict(spine=(-59, 16, -6), hip=(-.035, -.15, .09), grip=(-.25, 1.07, .01), dir=(-.52, .2, -.83))),
-   (.85, dict(hip=(-.02, -.15, .03), hipr=(-20, 7, 0), spine=(-46, 24, 0), grip=(-.24, .86, .08), floor=.6, dir=(-.3, -.28, -.91), lf=(.19, .2, 12, 0, 0), rf=(-.17, -.15, -32, 0, 4))), (1.15, GUARD)]),
- # hoisted overhead, a beat of hang, then the whole body brings it down into the floor; she wrenches it free
- 'GS_Slam': (1.95, [(0, END_B),
-   (.15, dict(hip=(-.03, -.12, .0), hipr=(-18, 8, 0), spine=(-40, 14, -3), look=(0, 0), grip=(-.24, 1.12, .12), dir=(-.75, .3, -.58), rf=(-.16, -.02, -24, .05, 14))),
-   (.3, dict(hip=(-.01, -.05, .0), hipr=(-8, 2, 0), spine=(-16, 2, 0), look=(0, -6), grip=(-.12, 1.46, .16), dir=(-.35, .8, -.48), rf=(-.16, .1, -14, .06, 8))),
-   (.42, dict(hip=(.0, -.01, -.02), hipr=(0, -5, 0), spine=(0, -13, 0), look=(0, -8), grip=(0, 1.66, .06), dir=(0, .45, -.89), rf=(-.17, .16, -10, .05, 4))),
-   (.5, dict(hip=(.0, .0, -.03), hipr=(0, -6, 0), spine=(0, -16, 0), grip=(0, 1.68, .03), dir=(0, .32, -.95), rf=(-.17, .22, -8, .05, 2))),
-   (.57, dict(hip=(.0, -.04, .04), hipr=(0, 2, 0), spine=(0, 2, 0), look=(0, 2), grip=(0, 1.62, .28), dir=(0, .98, .18), rf=RF_A, lf=(.18, .0, 14, 0, 8))),
-   (.61, dict(hip=(.0, -.205, .13), hipr=(0, 14, 0), spine=(0, 24, 0), look=(0, 8), grip=(0, 1.3, .5), dir=(0, .42, .91), lf=(.18, -.08, 16, 0, 16))),
-   (.65, dict(hip=(.0, -.3, .15), hipr=(0, 24, 0), spine=(0, 48, 0), look=(0, 12), floor=1, grip=(0, .84, .56), dir=(0, -.5, .87), lf=(.18, -.14, 18, 0, 26))),
-   (.7, dict(hip=(.0, -.33, .15), spine=(0, 53, 0), grip=(0, .77, .55), dir=(0, -.5, .87))),
-   (.8, dict(hip=(.0, -.315, .14), spine=(0, 50, 0), grip=(0, .79, .55))), (1.02, dict(hip=(.0, -.31, .13), spine=(0, 49, 0), look=(0, 6), grip=(0, .79, .54))),
-   (1.22, dict(hip=(-.02, -.27, .06), hipr=(-8, 20, 0), spine=(-16, 40, 0), look=(0, 4), grip=(-.06, .8, .46), dir=(-.3, -.45, .84), lf=(.18, -.06, 16, 0, 14))),
-   (1.45, dict(hip=(-.03, -.21, .0), hipr=(-16, 12, 0), spine=(-36, 33, 0), grip=(-.2, .8, .3), dir=(-.92, -.42, .05), rf=(-.17, .1, -16, .03, 2), lf=(.18, .06, 14, 0, 4))),
-   (1.7, dict(hip=(-.01, -.155, -.02), hipr=(-18, 8, 0), spine=(-41, 28, 0), grip=(-.22, .8, .14), dir=(-.5, -.43, -.75), rf=(-.17, -.12, -30, .01, 0), lf=L0)), (1.95, GUARD)]),
+ # hauled off the floor over the right shoulder, weight back on the right leg; then she drops into a lunge and the blade
+ # comes down across, top right to bottom left, and drags her round after it
+ 'GS_Cut': (1.35, [(0, GUARD),
+   (.11, dict(hip=(-.07, -.2, -.14), hipr=(-34, 2, 6), spine=(-68, 14, 13), look=(0, 0), grip=(-.27, 1.12, .0), dir=(-.62, .2, -.76), floor=0, lf=(.18, .16, 10, .03, 8))),
+   (.2, dict(hip=(-.08, -.17, -.15), hipr=(-38, -4, 8), spine=(-74, -7, 16), look=(0, -2), grip=(-.2, 1.42, .02), dir=(-.5, .72, -.48), lf=(.19, .2, 8, .12, 14))),
+   (.25, dict(hip=(-.05, -.15, -.06), hipr=(-30, 0, 4), spine=(-58, -1, 10), grip=(-.19, 1.46, .1), dir=(-.52, .83, -.22), lf=(.2, .36, 8, .08, -8))),
+   (.285, dict(hip=(-.02, -.17, .02), hipr=(-20, 5, 2), spine=(-42, 7, 7), grip=(-.17, 1.44, .24), dir=(-.5, .84, .26))),
+   (.325, dict(hip=(.01, -.21, .1), hipr=(-8, 11, 0), spine=(-22, 17, 3), grip=(-.11, 1.33, .38), dir=(-.38, .48, .79), lf=LF_F, rf=(-.2, -.3, -34, 0, 10))),
+   (.36, dict(hip=(.04, -.27, .16), hipr=(10, 17, -2), spine=(8, 32, -4), look=(0, 5), grip=(.04, 1.06, .55), dir=(-.02, -.06, 1), rf=RF_K)),
+   (.4, dict(hip=(.06, -.3, .18), hipr=(22, 18, -4), spine=(36, 39, -10), grip=(.2, .88, .38), dir=(.6, -.46, .65))),
+   (.45, dict(hip=(.07, -.3, .18), hipr=(29, 17, -5), spine=(57, 37, -13), grip=(.29, .81, .22), dir=(.88, -.46, .05))),
+   (.52, END_A), (.64, dict(hip=(.08, -.25, .15), hipr=(34, 14, -4), spine=(70, 30, -13), grip=(.31, .82, .06), dir=(.72, -.38, -.58))),
+   (.9, dict(hip=(.0, -.17, .08), hipr=(10, 10, 0), spine=(18, 26, 0), look=(0, 4), grip=(.1, .92, .38), dir=(.55, -.2, .8), rf=(-.2, -.3, -34, 0, 12))),
+   (1.06, dict(hip=(-.02, -.17, .02), hipr=(-8, 10, 0), spine=(-18, 27, 0), grip=(-.14, .86, .34), dir=(-.75, -.4, .5), lf=(.2, .3, 12, .04, 4), rf=(-.2, -.26, -34, 0, 6))),
+   (1.2, dict(hip=(-.01, -.15, -.01), hipr=(-18, 8, 0), spine=(-41, 28, 0), grip=(-.23, .8, .14), floor=1, dir=(-.62, -.44, -.65), lf=L0, rf=R0)), (1.35, GUARD)]),
+ # the follow-through carries the blade up behind her left shoulder; the right foot steps through and it comes down the
+ # other way, top left to bottom right
+ 'GS_Back': (1.25, [(0, END_A),
+   (.1, dict(hip=(.08, -.21, .08), hipr=(38, 5, -6), spine=(76, 16, -14), look=(4, 0), grip=(.28, 1.08, .0), dir=(.6, .12, -.79), rf=(-.18, -.14, -20, .07, 22))),
+   (.19, dict(hip=(.07, -.15, .05), hipr=(38, -3, -8), spine=(76, -5, -15), look=(2, -2), grip=(.2, 1.4, .02), dir=(.48, .75, -.46), rf=(-.17, .14, -8, .13, 10))),
+   (.24, dict(hip=(.04, -.14, .08), hipr=(30, 0, -4), spine=(58, 0, -9), grip=(.18, 1.44, .11), dir=(.5, .84, -.22), rf=(-.2, .36, -8, .08, -8), lf=(.2, .34, 18, 0, 8))),
+   (.275, dict(hip=(.02, -.16, .11), hipr=(20, 5, -2), spine=(42, 7, -7), grip=(.16, 1.42, .24), dir=(.48, .85, .26), rf=(-.2, .42, -8, .04, -6), lf=(.2, .22, 22, 0, 14))),
+   (.315, dict(hip=(-.01, -.21, .13), hipr=(8, 12, 0), spine=(22, 17, -3), grip=(.11, 1.32, .38), dir=(.38, .48, .79), rf=RF_F, lf=(.2, .06, 30, .02, 20))),
+   (.35, dict(hip=(-.04, -.27, .16), hipr=(-10, 17, 2), spine=(-8, 32, 4), look=(0, 5), grip=(-.04, 1.06, .55), dir=(.02, -.06, 1), lf=(.2, -.2, 36, 0, 24))),
+   (.39, dict(hip=(-.06, -.3, .18), hipr=(-22, 18, 4), spine=(-36, 38, 10), grip=(-.2, .88, .38), dir=(-.6, -.46, .65), lf=LF_K)),
+   (.44, dict(hip=(-.07, -.3, .18), hipr=(-29, 17, 5), spine=(-58, 36, 13), grip=(-.29, .81, .2), dir=(-.88, -.46, .03))),
+   (.51, END_B), (.63, dict(hip=(-.08, -.25, .15), hipr=(-34, 14, 4), spine=(-72, 29, 13), grip=(-.31, .82, .04), dir=(-.72, -.38, -.58))),
+   (.95, dict(hip=(-.03, -.17, .04), hipr=(-24, 9, 0), spine=(-50, 28, 2), look=(0, 4), grip=(-.24, .8, .1), floor=1, dir=(-.35, -.42, -.84), rf=(-.2, .1, -24, .05, 6), lf=(.2, -.1, 26, 0, 8))),
+   (1.1, dict(rf=R0, lf=(.2, .08, 18, .03, 4))), (1.25, GUARD)]),
+ # coiled right down on her haunches, then the left foot drives through and the hips whip the blade round in a wide flat
+ # reap, right to left
+ 'GS_Reap': (1.4, [(0, END_B),
+   (.12, dict(hip=(-.1, -.31, .1), hipr=(-44, 10, 6), spine=(-82, 24, 12), look=(-8, 2), grip=(-.3, .9, -.04), dir=(-.5, -.12, -.86), lf=(.2, -.3, 30, .0, 30))),
+   (.22, dict(hip=(-.11, -.33, .06), hipr=(-48, 8, 7), spine=(-88, 18, 13), look=(-8, 0), grip=(-.3, .96, -.04), dir=(-.52, .02, -.85), lf=(.18, -.1, 16, .1, 20))),
+   (.3, dict(hip=(-.05, -.29, .1), hipr=(-34, 9, 4), spine=(-66, 18, 8), grip=(-.31, 1.0, .12), dir=(-.96, .06, -.28), lf=(.2, .3, 6, .09, -4))),
+   (.36, dict(hip=(.0, -.28, .17), hipr=(-16, 11, 0), spine=(-38, 20, 3), look=(0, 3), grip=(-.2, 1.0, .34), dir=(-.82, .03, .57), lf=(.21, .5, 10, 0, 0), rf=(-.2, .2, -24, 0, 14))),
+   (.4, dict(hip=(.04, -.29, .2), hipr=(4, 13, -2), spine=(-4, 22, -2), grip=(.02, .99, .54), dir=(.0, -.02, 1), rf=(-.2, -.04, -34, .0, 24))),
+   (.44, dict(hip=(.07, -.3, .2), hipr=(20, 13, -4), spine=(34, 22, -7), grip=(.2, 1.0, .35), dir=(.78, .0, .62), rf=(-.2, -.28, -38, 0, 28))),
+   (.49, dict(hip=(.08, -.29, .18), hipr=(30, 12, -5), spine=(60, 20, -10), grip=(.28, 1.01, .16), dir=(.98, .07, -.16), rf=RF_K, lf=(.21, .48, 10, 0, 0))),
+   (.58, END_C), (.72, dict(hip=(.09, -.22, .12), hipr=(38, 10, -4), spine=(80, 16, -11), grip=(.26, 1.04, -.02), dir=(.52, .18, -.84))),
+   (.95, dict(hip=(.0, -.16, .08), hipr=(12, 8, 0), spine=(20, 18, 0), look=(0, 3), grip=(.12, 1.0, .38), dir=(.72, .02, .68), rf=(-.2, -.3, -34, 0, 10))),
+   (1.1, dict(hip=(-.02, -.17, .02), hipr=(-8, 10, 0), spine=(-18, 26, 0), grip=(-.14, .88, .34), dir=(-.72, -.36, .58), lf=(.2, .3, 12, .04, 4), rf=(-.2, -.26, -34, 0, 6))),
+   (1.25, dict(hip=(-.01, -.15, -.01), hipr=(-18, 8, 0), spine=(-41, 28, 0), grip=(-.23, .8, .14), floor=1, dir=(-.62, -.44, -.65), lf=L0, rf=R0)), (1.4, GUARD)]),
+ # she gathers, springs off the floor arched like a bow with the blade behind her head, hangs, and the whole body folds
+ # round it into the ground; she wrenches it free
+ 'GS_Slam': (2.0, [(0, END_C),
+   (.14, dict(hip=(.03, -.3, .08), hipr=(18, 14, -2), spine=(40, 26, -5), look=(0, 0), grip=(.26, 1.06, .2), dir=(.82, .3, -.48), rf=(-.18, -.1, -16, .03, 16), lf=(.2, .3, 8, 0, 0))),
+   (.24, dict(hip=(.01, -.18, .08), hipr=(6, 2, 0), spine=(14, 2, -2), look=(0, -8), grip=(.12, 1.44, .18), dir=(.38, .82, -.43), rf=(-.17, .1, -8, .06, 14), lf=(.19, .16, 8, .0, 12))),
+   (.35, dict(hip=(.0, .13, .04), hipr=(0, -10, 0), spine=(0, -20, 0), look=(0, -4), grip=(0, 1.8, .06), dir=(0, .42, -.91), rf=(-.16, .12, -8, .3, 18), lf=(.17, -.2, 10, .22, 44))),
+   (.43, dict(hip=(.0, .23, .05), hipr=(0, -12, 0), spine=(0, -24, 0), look=(0, 4), grip=(0, 1.88, .05), dir=(0, .34, -.94), rf=(-.16, .16, -8, .42, 12), lf=(.17, -.3, 10, .3, 56))),
+   (.485, dict(hip=(.0, .21, .07), hipr=(0, -6, 0), spine=(0, -12, 0), look=(0, 8), grip=(0, 1.86, .18), dir=(0, .95, -.3), rf=(-.17, .24, -8, .36, 6), lf=(.17, -.28, 11, .26, 50))),
+   (.54, dict(hip=(.0, .14, .1), hipr=(0, 6, 0), spine=(0, 6, 0), look=(0, 10), grip=(.0, 1.62, .46), dir=(0, .62, .78), rf=(-.18, .32, -8, .24, 0), lf=(.18, -.24, 12, .18, 44))),
+   (.585, dict(hip=(.0, -.12, .16), hipr=(0, 20, 0), spine=(0, 32, 0), grip=(0, 1.14, .62), dir=(0, .05, 1), rf=(-.2, .44, -8, .06, -6), lf=(.19, -.2, 16, .05, 34))),
+   (.62, dict(hip=(.0, -.36, .18), hipr=(0, 30, 0), spine=(0, 56, 0), look=(0, 14), floor=1, grip=(0, .82, .6), dir=(0, -.5, .87), rf=RF_F, lf=(.2, -.24, 20, 0, 34))),
+   (.68, dict(hip=(.0, -.41, .18), spine=(0, 63, 0), grip=(0, .73, .58), dir=(0, -.5, .87))),
+   (.8, dict(hip=(.0, -.38, .17), spine=(0, 59, 0), grip=(0, .76, .58))), (1.02, dict(hip=(.0, -.36, .16), spine=(0, 57, 0), look=(0, 8), grip=(0, .77, .57))),
+   (1.22, dict(hip=(-.02, -.3, .08), hipr=(-8, 22, 0), spine=(-16, 44, 0), look=(0, 4), grip=(-.06, .8, .48), dir=(-.3, -.45, .84), lf=(.2, -.2, 18, 0, 24))),
+   (1.48, dict(hip=(-.03, -.22, .0), hipr=(-16, 12, 0), spine=(-36, 33, 0), grip=(-.2, .8, .3), dir=(-.92, -.42, .05), rf=(-.18, .16, -16, .04, 2), lf=(.18, .04, 14, .02, 6))),
+   (1.74, dict(hip=(-.01, -.155, -.02), hipr=(-18, 8, 0), spine=(-41, 28, 0), grip=(-.22, .8, .14), dir=(-.5, -.43, -.75), rf=(-.18, -.14, -30, .01, 0), lf=L0)), (2.0, GUARD)]),
  # breathing under the weight, with a slow shift of the shoulders
  'GS_Idle': (4.0, None),
 }
@@ -208,11 +238,12 @@ def comfortable(k):
     """Nudge a key's hand position (and the blade a little) to where both wrists and elbows are easiest."""
     def cost(gp, d):
         D, J, g_, d_ = pose({**k, 'grip': gp, 'dir': d}, 0); a = min(o[0] for o in arm_options('R', D, J, g_, d_, SWIVELS[::2])); b = min(o[0] for o in arm_options('L', D, J, g_ - d_ * SPACING, d_, SWIVELS[::2]))
-        off = np.linalg.norm(gp - g0); turn = np.degrees(np.arccos(np.clip(N(d) @ d0, -1, 1))); body = J['Spine01'] + D['Spine01'] @ v(0, .0, .0)
+        off = np.linalg.norm(gp - g0) / (1.7 if loose else 1); turn = np.degrees(np.arccos(np.clip(N(d) @ d0, -1, 1))); body = J['Spine01'] + D['Spine01'] @ v(0, .0, .0)
         clear = max(0, .2 - np.linalg.norm((gp - body)[[0, 2]])) if gp[1] < body[1] + .35 else 0
         return a + b + (off / .07) ** 2 + (turn / 11) ** 2 + (clear / .04) ** 2
+    loose = k['dir'][1] > .4
     g0, d0 = np.array(k['grip'], float), N(np.array(k['dir'], float)); g, d = g0.copy(), d0.copy(); best = cost(g, d); r = 1.0
-    for i in range(110):
+    for i in range(220 if loose else 110):
         g2 = g + np.array([rng.gauss(0, .045 * r) for _ in 'xyz']); d2 = N(d + np.array([rng.gauss(0, .1 * r) for _ in 'xyz'])); c = cost(g2, d2)
         if c < best: best, g, d = c, g2, d2
         r = max(.2, r * .975)
@@ -228,7 +259,7 @@ def write(name, length, keys):
     act = bpy.data.actions.new(name); arm.animation_data_create(); arm.animation_data.action = act; n = round(length * FPS); rng.seed(7)
     stats, prev = [], {}
     if keys: keys = [(t, comfortable(k)) for t, k in keys]
-    raw = [pose(sample(keys, min(f / FPS, length)) if keys else idle(f / FPS % length), f / FPS) for f in range(n + 1)]
+    raw = [pose(led(keys, min(f / FPS, length), length) if keys else idle(f / FPS % length), f / FPS) for f in range(n + 1)]
     for D, J, gp, d in raw:                                                  # draw the hands in wherever one cannot reach
         for _ in range(30):
             o = [min(x[8] for x in arm_options(s_, D, J, g_, d, SWIVELS[::4])) for s_, g_ in (('R', gp), ('L', gp - d * SPACING))]
@@ -284,7 +315,9 @@ def write(name, length, keys):
     print('RESULT   tip speed m/s', ' '.join('%d' % x for x in sp), '| lowest tip %.2f' % tip[:, 1].min())
     arm.animation_data.action = None
     st = track.strips.new(name, 0, act); st.name = name
-for name, (length, keys) in CLIPS.items(): write(name, length, keyed(keys) if keys else None)
+ONLY = os.environ.get('ONLY')                                                # one clip on its own, to try it
+for name, (length, keys) in CLIPS.items():
+  if not ONLY or name == ONLY: write(name, length, keyed(keys) if keys else None)
 bpy.context.scene.render.fps = FPS
 if BLEND:                                                                    # a file to look at: her, the sword in hand, one swing per action
     before = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(os.path.dirname(SRC), 'ps2_oathless_symbiote_blade.glb'))

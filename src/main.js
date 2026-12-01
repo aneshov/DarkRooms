@@ -8,6 +8,7 @@ import { buildArena, ARENA_NAMES } from './arena.js';
 import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame, gripHand } from './weapon-grip.js';
+import { prowlClip } from './prowl.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
@@ -2175,6 +2176,33 @@ function bakeCarry(model, clips, binding, grip, weapon, C) {
   model.updateMatrixWorld(true);
 }
 if (twoHand && cls.holdPose?.carry && weaponBinding) bakeCarry(player.visual, heroGltf.animations, weaponBinding, twoHand, sword, cls.holdPose.carry);
+// twoHanded.butt: the handle below the off hand drawn in to this share of its length (a long butt would come out
+// through her back when both arms bring the blade straight ahead). Nothing above it moves, so every grip holds
+// (done last: the grip points are measured from the handle's end).
+function trimButt(sword, at, height, share) {
+  sword.updateWorldMatrix(true, true);
+  const inv = sword.matrixWorld.clone().invert(), parts = [];
+  let lo = Infinity, hi = -Infinity;
+  sword.traverse(o => {
+    if (!o.isMesh) return;
+    const m = inv.clone().multiply(o.matrixWorld), v = new THREE.Vector3(), p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = v.fromBufferAttribute(p, i).applyMatrix4(m).y; lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    parts.push([o, m]);
+  });
+  const below = lo + (hi - lo) * (at - 0.06) / height;
+  for (const [o, m] of parts) {
+    const back = m.clone().invert(), v = new THREE.Vector3(), p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m);
+      if (v.y >= below) continue;
+      v.y = below + (v.y - below) * share;
+      v.applyMatrix4(back); p.setXYZ(i, v.x, v.y, v.z);
+    }
+    p.needsUpdate = true;
+    o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+  }
+}
+if (swordInHand && cls.twoHanded?.butt) trimButt(sword, cls.twoHanded.at, cls.weaponH, cls.twoHanded.butt);
 if (twoHand && cls.holdPose?.twoHand) {
   const { upper, lower, hand } = twoHand.bones, model = player.visual;
   for (const clip of heroGltf.animations) {
@@ -2377,8 +2405,8 @@ function tryAttack(kind) {
   const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
   // The Symbiote: the swing after a Tendril pull lands harder
   if (melee && empowerT > 0) { attack.dmg *= cls.ability?.empower || 1.5; attack.poise *= 1.3; attack.empowered = true; empowerT = 0; }
-  // Every third light swing of a chain is a finisher: harder, more poise, a heavier contact
-  if (melee && kind === 'light' && cls.light.clips.length > 1 && lightChain % 3 === 0) {
+  // Every third light swing of a chain (or `light.chain`) is a finisher: harder, more poise, a heavier contact
+  if (melee && kind === 'light' && cls.light.clips.length > 1 && lightChain % (cls.light.chain || 3) === 0) {
     attack.finisher = true;
     attack.dmg *= 1.3;
     attack.poise *= 1.4;
@@ -3753,10 +3781,12 @@ const beastForm = await (async () => {
   } catch (e) {
     if (e !== 'own') { console.warn('Blood Moon form: retarget failed', e); return null; }
   }
-  const syncPose = createAnimationFollower(player.mixer, Object.values(heroClips), body, clips);
+  const syncPose = createAnimationFollower(player.mixer, Object.values(heroClips), body, clips, form.prowl?.pace && Object.fromEntries((form.prowl.clips || []).map(n => [n, form.prowl.pace])));
   if (!syncPose) return null;
   const root = fitModel(body, { height: form.height });
   root.name = 'BloodMoonForm';
+  // the form's own gait: her run, turned into a low, level prowl (before the blade's drag is solved on top)
+  if (form.prowl) for (const c of clips) if (form.prowl.clips.includes(c.name) && !prowlClip(root, c, form.prowl)) console.warn('prowl: skipped', c.name);
   // A form of her own keeps her weapon, transformed: its own (bigger, overgrown) blade in the form's hand
   let formTwoHand = null;
   if (form.own && form.weapon) {
@@ -3773,6 +3803,7 @@ const beastForm = await (async () => {
         // the form drags its own, longer blade the same way, solved for its own body
         const fc = form.carry || cls.holdPose?.carry;
         if (formTwoHand && fc) bakeCarry(root, clips, fb, formTwoHand, blade, fc);
+        if (cls.twoHanded?.butt) trimButt(blade, form.offHand ?? cls.twoHanded.at, form.weaponH, cls.twoHanded.butt);
       } else root.remove(pv);
     }
   }

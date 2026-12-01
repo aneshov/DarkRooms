@@ -189,27 +189,27 @@ export const CLASSES = {
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
         // Her greatsword set, animated in Blender on this rig (scripts/blender/symbiote_swings.py): the drag stance and
-        // three chained cuts, both palms solved onto the handle in every frame
-        also: [{ src: 'assets/models/ps2_symbiote_greatsword_moves_v2.glb', native: true, map: { GS_Cut: 'GS_Cut', GS_Rise: 'GS_Rise', GS_Slam: 'GS_Slam', GS_Idle: 'Idle' } }],
+        // four chained cuts, both palms solved onto the handle in every frame
+        also: [{ src: 'assets/models/ps2_symbiote_greatsword_moves_v3.glb', native: true, map: { GS_Cut: 'GS_Cut', GS_Back: 'GS_Back', GS_Reap: 'GS_Reap', GS_Slam: 'GS_Slam', GS_Idle: 'Idle' } }],
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc
         unwindYaw: ['Oath_Verdict'], // her swings pivot her round: start and end facing forward
         yawKeep: 0.45, // and twist her hips less than authored, so a swing never turns her back on the target
         pinHips: ['Oath_Verdict', 'Oath_Grab'], // these step far: the physics body owns where she stands
       },
-      bakedGrip: ['Idle', 'GS_Cut', 'GS_Rise', 'GS_Slam'], // clips whose hands are already exactly on the handle
+      bakedGrip: ['Idle', 'GS_Cut', 'GS_Back', 'GS_Reap', 'GS_Slam'], // clips whose hands are already exactly on the handle
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
-      twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036 }, // the off hand closes on the long grip below the main hand (two-hand.js)
+      twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036, butt: 0.35 }, // the off hand closes on the long grip below the main hand (two-hand.js)
       baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
       fxColors: [0x9a9ab0, 0xd8dde8, 0x50505c, 0x050508], // the black parasite: pale steel, silver, slate, the dark
       fxForm: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // Unbound: crimson, silver, pale rose, the dark
       height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
-      // Rising cut, wide sweep, then an overhead slam
-      light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['GS_Cut', 'GS_Rise', 'GS_Slam'],
-        span: { GS_Cut: 0.76, GS_Rise: 0.76, GS_Slam: 1.2 }, // seconds of each clip that are the swing; the rest is follow-through, dropped if she acts or moves
-        hitFracs: { GS_Cut: 0.41, GS_Rise: 0.4, GS_Slam: 0.54 }, impact: { GS_Slam: 1.7 } },
-      slashRoll: { GS_Cut: 0.75, GS_Rise: 0.08, GS_Slam: 1.5 }, // trails follow each cut: rising diagonal, flat sweep, overhead slam
+      // Down across from the right, down across from the left, a wide low reap, then a leaping overhead slam
+      light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['GS_Cut', 'GS_Back', 'GS_Reap', 'GS_Slam'], chain: 4, // the slam is the finisher
+        span: { GS_Cut: 0.78, GS_Back: 0.78, GS_Reap: 0.88, GS_Slam: 1.2 }, // seconds of each clip that are the swing; the rest is follow-through, dropped if she acts or moves
+        hitFracs: { GS_Cut: 0.46, GS_Back: 0.45, GS_Reap: 0.46, GS_Slam: 0.51 }, impact: { GS_Slam: 1.7 } },
+      slashRoll: { GS_Cut: 0.8, GS_Back: -0.8, GS_Reap: 0.04, GS_Slam: 1.5 }, // trails follow each cut: one diagonal, the other, flat, overhead
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
         leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4, strikeFrac: 0.71 } },
@@ -221,6 +221,7 @@ export const CLASSES = {
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
           weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.36, gripRadius: 0.036, // the blade grows with her
           carry: { hand: [-0.24, -0.15, 0.25], blade: [-0.15, -0.45, -0.88] }, // her drag, sized for the form's bigger body
+          prowl: { clips: ['Run', 'Sprint_Loop'], bob: 0.2, drop: 0.14, stride: 1.2, back: 0.14, lift: 0.6, lean: 26, roll: 7, pace: 0.8 }, // her run, low and level
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
             // her greatsword combo, stance and run are carried over from her; the leap and grab are the form's own
@@ -409,7 +410,7 @@ const INSIGHT = {
     dodge: 'She bursts into red mist for a brief instant. Time it: there is a beat of recovery after, and dodging again at once protects less.',
     tips: ['A blow on a marked foe, or from behind, is a backstab: +80% damage.', 'Her ultimate is a beam aimed with the camera: you are rooted while it pours, and it heals you.'] },
   riftblade: { role: 'Melee · heavy hitter',
-    light: 'Three long greatsword swings: a rising cut torn up out of the drag, a wide sweep back, then the blade hoisted overhead and slammed into the floor.',
+    light: 'A four-cut chain thrown with her whole body: down across from the right, stepping through, down across from the left, a wide low reap, then she springs and slams the blade into the floor (the finisher: 30% more damage).',
     heavy: 'A soaring leap (up to 15 m) that cuts down from the air and hits everything near the landing. Blows pass under her mid-flight.',
     dodge: 'A roll. While Unbound she dissolves into ooze instead.',
     tips: ['Tendril (E) reels her onto the boss with invincibility, and her next swing hits 50% harder.', 'Use the leap to cross the arena or jump over ground attacks.'] },
