@@ -68,10 +68,15 @@ check('a grip puts the palm, not the wrist, on the handle and lines the hand up 
     assert.ok(r.miss < 0.005);
   }
 });
-check('a pole lets the elbow swivel to an easier wrist', () => {
-  const run = pole => { const a = arm(), dir = new THREE.Vector3(-0.8, 0.1, 0.5).normalize(); return solveGrip(a.upper, a.lower, a.hand, palm(), new THREE.Vector3(0.15, -0.3, 0.25), dir, 1, pole); };
-  const stiff = run(null), free = run(new THREE.Vector3(0.6, -0.6, -0.5).normalize());
-  assert.ok(free.bend <= stiff.bend + 1, `${free.bend.toFixed(0)} against ${stiff.bend.toFixed(0)}`);
+check('with a pole the elbow folds on its own hinge and is not hoisted over the shoulder', () => {
+  for (const point of [[0.15, -0.3, 0.25], [-0.1, -0.35, 0.2], [0.25, -0.15, 0.3]]) {
+    const a = arm(), g = { ...palm(), hinge: { upper: new THREE.Vector3(-1, 0, 0), lower: new THREE.Vector3(-1, 0, 0) }, supine: 1 };
+    solveGrip(a.upper, a.lower, a.hand, g, new THREE.Vector3(...point), new THREE.Vector3(-0.2, 0.1, 0.95).normalize(), 1, new THREE.Vector3(0.6, -0.6, -0.5).normalize());
+    const S = wp(a.upper), E = wp(a.lower), W = wp(a.hand), real = E.clone().sub(S).cross(W.clone().sub(E)).normalize();
+    const hinge = g.hinge.upper.clone().applyQuaternion(a.upper.getWorldQuaternion(new THREE.Quaternion()));
+    assert.ok(hinge.angleTo(real) < 0.02, `elbow ${(hinge.angleTo(real) * 57.3).toFixed(0)} degrees off its hinge`);
+    assert.ok(E.y < S.y + 0.02, 'elbow hoisted over the shoulder');
+  }
 });
 check('a grip at weight 0 leaves the animated pose alone', () => {
   const a = arm(), before = wp(a.hand), q = a.hand.getWorldQuaternion(new THREE.Quaternion());

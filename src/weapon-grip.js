@@ -382,7 +382,12 @@ export function gripHand(model, hand, radius, frame = null) {
   }
   const shaft = f.shaft.clone();
   bindSide(f, shaft, 0, 0, 1);
-  return { centre: f.centre.clone(), shaft, rest };
+  // The elbow's hinge: in a T-pose it folds the forearm forward. Kept in both arm bones' own space.
+  const bind = b => new THREE.Matrix4().copy(f.skin.skeleton.boneInverses[f.skin.skeleton.bones.indexOf(b)]);
+  const at = b => new THREE.Vector3().setFromMatrixPosition(bind(b).invert()), lower = hand.parent, upper = lower.parent;
+  const fold = at(lower).sub(at(upper)).cross(new THREE.Vector3(0, 0, 1)).normalize();
+  const hinge = { upper: fold.clone().transformDirection(bind(upper)), lower: fold.clone().transformDirection(bind(lower)) };
+  return { centre: f.centre.clone(), shaft, rest, hinge, supine: fold.y > 0 ? 1 : -1 };
 }
 
 // The gauntlet's weighted vertices include the cuff, so their centroid sits on the

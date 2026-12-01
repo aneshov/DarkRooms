@@ -4929,6 +4929,8 @@ function introCamera(dt) {
       const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
       // the held stances have the off hand baked in: the live grip is for the swings
       const still = !attack && !!cls.holdPose?.carry && /^(idle|walk|run)$/.test(player.animation || 'idle');
+      if (twoHand.grip) twoHand.grip.tidy = !!cls.bakedGrip?.includes(attack?.clipName || player.animation);
+      if (beastForm?.twoHand?.grip) beastForm.twoHand.grip.tidy = twoHand.grip?.tidy;
       twoHand.apply(free || still ? 0 : 1, dt); // through the swings it only tidies what falls between two keys
       if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free || (still && player.animation !== 'idle') ? 0 : 1, dt);
     }

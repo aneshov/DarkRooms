@@ -58,6 +58,11 @@ function twistAbout(q, axis) {
   const t = new THREE.Quaternion(axis.x * d, axis.y * d, axis.z * d, q.w);
   return t.lengthSq() > 1e-9 ? t.normalize() : t.identity();
 }
+// Its signed angle, in degrees
+function twistAngle(t, axis) {
+  const a = 2 * Math.atan2(t.x * axis.x + t.y * axis.y + t.z * axis.z, t.w) * 180 / Math.PI;
+  return ((a + 540) % 360) - 180;
+}
 const FOREARM_ROLL = 0.7; // how much of a hand's roll the forearm takes, as a real one does
 
 /**
@@ -81,8 +86,25 @@ export function solveGrip(upper, lower, hand, grip, point, dir, weight = 1, pole
     return { roll, bendDeg: 2 * Math.acos(clamp1(Math.abs(bend.w))) * 180 / Math.PI, rollDeg: 2 * Math.acos(clamp1(Math.abs(roll.w))) * 180 / Math.PI };
   };
   // Where the wrist goes depends on the forearm, which depends on where the wrist goes: a few passes settle it
+  // An elbow only folds about its own hinge: roll the upper arm and the forearm so theirs lie across the bend
+  const onHinge = () => {
+    if (!grip.hinge || !pole) return 0;
+    const S = upper.getWorldPosition(new THREE.Vector3()), M = lower.getWorldPosition(new THREE.Vector3()), H = hand.getWorldPosition(new THREE.Vector3());
+    const u = M.clone().sub(S).normalize(), f = H.clone().sub(M).normalize(), real = u.clone().cross(f);
+    if (real.lengthSq() < 1e-4) return 0;
+    real.normalize();
+    const about = (bone, axis, local) => {
+      const h = local.clone().applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion())); h.addScaledVector(axis, -h.dot(axis)).normalize();
+      return Math.atan2(h.clone().cross(real).dot(axis), h.dot(real));
+    };
+    const a = about(upper, u, grip.hinge.upper), q1 = new THREE.Quaternion().setFromAxisAngle(u, a);
+    rotateWorld(upper, q1); rotateWorld(lower, q1.clone().invert()); // the forearm stays where it was
+    rotateWorld(lower, new THREE.Quaternion().setFromAxisAngle(f, about(lower, f, grip.hinge.lower)));
+    return a;
+  };
   const reach = passes => {
     for (let i = 0; i < passes; i++) {
+      onHinge();
       place();
       wrist.copy(grip.centre).multiplyScalar(-scale).applyQuaternion(q).add(point);
       solveTwoBone(upper, lower, hand, wrist, weight);
@@ -99,18 +121,22 @@ export function solveGrip(upper, lower, hand, grip, point, dir, weight = 1, pole
       upper.getWorldPosition(A); hand.getWorldPosition(W);
       rotateWorld(upper, new THREE.Quaternion().setFromAxisAngle(line.subVectors(W, A).normalize(), k * Math.PI / 18));
       reach(5);
+      onHinge();
       const p = place();
+      const sup = twistAngle(p.roll, along()) * (grip.supine || 1), limit = grip.hinge ? Math.max(0, sup - 115, -15 - sup) * 0.9 : Math.max(0, p.rollDeg - 60) * 0.7;
       upper.getWorldPosition(A); hand.getWorldPosition(W); lower.getWorldPosition(E);
       line.subVectors(W, A).normalize();
       out.subVectors(E, A); out.addScaledVector(line, -out.dot(line)).normalize();
-      const cost = Math.max(0, p.bendDeg - 25) + Math.max(0, p.rollDeg - 60) * 0.7 + miss() * 600 + (1 - out.dot(pole)) * 28;
+      const cost = Math.max(0, p.bendDeg - 25) + limit + miss() * 600 + (1 - out.dot(pole)) * 28 + Math.max(0, E.y - A.y + 0.04) * 700
+        + Math.max(0, A.distanceTo(W) / (A.distanceTo(E) + E.distanceTo(W)) - 0.95) * 900; // no elbow hoisted over the shoulder, no arm locked straight
       if (cost < bestCost) { bestCost = cost; best = [upper.quaternion.clone(), lower.quaternion.clone()]; }
     }
     upper.quaternion.copy(best[0]); lower.quaternion.copy(best[1]); upper.updateMatrixWorld(true);
     reach(8);
+    onHinge();
   }
   const p = place(), result = { bend: p.bendDeg, roll: p.rollDeg, miss: miss() };
-  rotateWorld(lower, new THREE.Quaternion().slerp(p.roll, FOREARM_ROLL * weight));
+  rotateWorld(lower, new THREE.Quaternion().slerp(p.roll, (pole ? 0.5 : FOREARM_ROLL) * weight));
   hand.parent.getWorldQuaternion(fore);
   hand.quaternion.copy(fore.invert().multiply(was.slerp(q, weight))).normalize();
   hand.updateMatrixWorld(true);
@@ -155,7 +181,14 @@ export function createTwoHandGrip(root, weapon, { at = 0.2, side = 'Left', grip 
       const len = _a.distanceTo(_b) + _b.distanceTo(_c);
       const reach = 1 - THREE.MathUtils.smoothstep(_a.distanceTo(target) / len, 1.0, 1.35);
       if (weight * reach < 0.01) return;
-      if (grip) solveGrip(upper, lower, hand, grip, target, dir.set(0, 1, 0).transformDirection(weapon.matrixWorld), weight * reach);
+      if (grip?.tidy) { // the clip already holds it: only close the last centimetres, keeping its elbow and forearm
+        const q = hand.getWorldQuaternion(new THREE.Quaternion()), wrist = grip.centre.clone().multiplyScalar(-hand.getWorldScale(new THREE.Vector3()).x);
+        q.premultiply(new THREE.Quaternion().setFromUnitVectors(grip.shaft.clone().applyQuaternion(q).normalize(), dir.set(0, 1, 0).transformDirection(weapon.matrixWorld)));
+        const was = hand.getWorldQuaternion(new THREE.Quaternion());
+        solveTwoBone(upper, lower, hand, wrist.applyQuaternion(q).add(target), weight * reach);
+        hand.quaternion.copy(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(was.slerp(q, weight * reach))).normalize();
+        hand.updateMatrixWorld(true);
+      } else if (grip) solveGrip(upper, lower, hand, grip, target, dir.set(0, 1, 0).transformDirection(weapon.matrixWorld), weight * reach);
       else solveTwoBone(upper, lower, hand, target, weight * reach);
     },
     get weight() { return weight; },

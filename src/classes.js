@@ -181,7 +181,7 @@ export const CLASSES = {
       // run keep their own legs and breathing; `carry` places the hands and aims the blade in every frame: +X her
       // left, +Y up, +Z forward), and the tip throws sparks where it scrapes the ground (`drag`)
       holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right', 'Left'], bow: 24, turn: -38, lift: 14, steady: 0.9, drag: true,
-        carry: { hand: [-0.22, -0.1, 0.12], blade: [-0.2, -0.45, -0.87] }, clips: ['Run', 'Sprint_Loop'] },
+        carry: { hand: [-0.22, -0.15, 0.23], blade: [-0.15, -0.45, -0.88] }, clips: ['Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
@@ -190,7 +190,7 @@ export const CLASSES = {
         },
         // Her greatsword set, animated in Blender on this rig (scripts/blender/symbiote_swings.py): the drag stance and
         // three chained cuts, both palms solved onto the handle in every frame
-        also: [{ src: 'assets/models/ps2_symbiote_greatsword_moves.glb', native: true, map: { GS_Cut: 'GS_Cut', GS_Rise: 'GS_Rise', GS_Slam: 'GS_Slam', GS_Idle: 'Idle' } }],
+        also: [{ src: 'assets/models/ps2_symbiote_greatsword_moves_v2.glb', native: true, map: { GS_Cut: 'GS_Cut', GS_Rise: 'GS_Rise', GS_Slam: 'GS_Slam', GS_Idle: 'Idle' } }],
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc
         unwindYaw: ['Oath_Verdict'], // her swings pivot her round: start and end facing forward
         yawKeep: 0.45, // and twist her hips less than authored, so a swing never turns her back on the target
@@ -220,7 +220,7 @@ export const CLASSES = {
       ult: { type: 'riftborn', name: 'Unbound', active: 8, dr: 0.25, glow: 0xff2a44, clip: 'GS_Slam',
         form: { model: 'assets/models/ps2_oathless_unbound_crest_rigged.glb', height: 2.15, own: true,
           weapon: 'assets/models/ps2_oathless_unbound_blade.glb', weaponH: 2.9, grip: 0.55, offHand: 0.36, gripRadius: 0.036, // the blade grows with her
-          carry: { hand: [-0.22, -0.15, 0.25], blade: [-0.15, -0.45, -0.88] }, // her drag, sized for the form's bigger body
+          carry: { hand: [-0.24, -0.15, 0.25], blade: [-0.15, -0.45, -0.88] }, // her drag, sized for the form's bigger body
           // her set, made on the form's own rig too (played as authored, not retargeted from her)
           clips: { src: 'assets/models/ps2_oathless_unbound_moves.glb', flatHips: ['Oath_Verdict'], map: {
             // her greatsword combo, stance and run are carried over from her; the leap and grab are the form's own

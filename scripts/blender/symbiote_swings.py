@@ -48,6 +48,14 @@ def ypr(y, p, r): return yaw(y) @ rot((1, 0, 0), p) @ rot((0, 0, 1), r)
 STEP = 6
 SWIVELS = np.arange(-180, 180, STEP)
 POLE = {'R': N(v(-.6, -.6, -.45)), 'L': N(v(.65, -.65, -.1))}
+def frame(u, h):
+    u = N(u); h = N(h - u * (h @ u)); return np.stack([u, h, np.cross(u, h)], 1)
+# An arm's anatomy, from the T-pose (palms down, thumbs forward): the axis the elbow folds about, and which way a roll of
+# the forearm turns the palm up. From there a forearm turns about 150 degrees that way and hardly any the other.
+HINGE = {s: N(np.cross(P[('Right' if s == 'R' else 'Left') + 'ForeArm'] - P[('Right' if s == 'R' else 'Left') + 'Arm'], v(0, 0, 1))) for s in 'RL'}
+SUPINE = {'R': 1, 'L': -1}
+def signed(R, ax):
+    q = Matrix(R.tolist()).to_quaternion(); a = np.degrees(2 * np.arctan2(Vector((q.x, q.y, q.z)).dot(Vector(ax)), q.w)); return (a + 180) % 360 - 180
 def arm_options(side, D, J, point, d, swivels=SWIVELS):
     """Every way to hold the handle there: one solution per elbow swivel, with how hard each is on the wrist."""
     pre = 'Right' if side == 'R' else 'Left'; centre, shaft = grip[side]
@@ -62,16 +70,19 @@ def arm_options(side, D, J, point, d, swivels=SWIVELS):
             x = (la*la - lb*lb + m*m) / (2*m); h = np.sqrt(max(0, la*la - x*x))
             o = POLE[side] - u * (POLE[side] @ u); o = rot(u, a) @ N(o if np.linalg.norm(o) > 1e-4 else np.cross(u, v(0, 1, 0)))
             E = S + u * x + o * h; W2 = S + u * m
-            Du = between(Dc @ (P[lo] - P[up]), E - S) @ Dc; Df = between(Du @ (P[ha] - P[lo]), W2 - E) @ Du
+            h_ = np.cross(o, u)                                              # the elbow folds on its own hinge, never against it
+            Du = frame(E - S, h_) @ frame(P[lo] - P[up], HINGE[side]).T; Df = frame(W2 - E, h_) @ frame(P[ha] - P[lo], HINGE[side]).T
             T = between(Df @ shaft, d); Dh = T @ Df; W = point - Dh @ centre
-        ax = N(W2 - E); R = twist(T, ax); bend, roll = angle(T @ R.T), angle(R); miss = np.linalg.norm(W2 + Dh @ centre - point)
+        ax = N(W2 - E); R = twist(T, ax); bend, roll = angle(T @ R.T), signed(R, ax) * SUPINE[side]; miss = np.linalg.norm(W2 + Dh @ centre - point)
         trunk = max(0, .13 - np.linalg.norm((E - (J['Spine01'] + D['Spine01'] @ v(0, .05, 0)))[[0, 2]]))   # elbows stay out of the ribs
-        cost = (max(0, bend - 30) / 12) ** 2 + (max(0, roll - 75) / 22) ** 2 + (miss / .006) ** 2 + (a / 75) ** 2 + (trunk / .03) ** 2
+        turn = abs(signed(Du @ (between(Dc @ (P[lo] - P[up]), E - S) @ Dc).T, N(E - S)))          # how far the shoulder is screwed round
+        fold = np.degrees(np.arccos(np.clip(N(E - S) @ N(W2 - E), -1, 1))); high = max(0, (E[1] - S[1]) - .06)
+        cost = (max(0, bend - 32) / 11) ** 2 + (max(0, roll - 115, -15 - roll) / 16) ** 2 + (max(0, turn - 70) / 18) ** 2 + (max(0, fold - 125) / 12) ** 2 + (high / .09) ** 2 + (miss / .006) ** 2 + (a / 75) ** 2 + (trunk / .03) ** 2
         out.append((cost, Dc, Du, Df, Dh, R, bend, roll, miss))
     return out
 def put_arm(side, D, o):
     pre = 'Right' if side == 'R' else 'Left'; D[pre + 'Shoulder'], D[pre + 'Arm'], D[pre + 'Hand'] = o[1], o[2], o[4]
-    D[pre + 'ForeArm'] = partial(o[5], .7) @ o[3]
+    D[pre + 'ForeArm'] = partial(o[5], .5) @ o[3]                            # half the roll shows at the elbow, half at the wrist
 def smooth_path(options, loop=False):
     """The cheapest run of elbow swivels through every frame, turning no faster than an arm does."""
     n = len(SWIVELS); C = np.array([[o[0] for o in f] for f in options]); C = np.minimum(C, 4000)
@@ -201,7 +212,7 @@ def comfortable(k):
         clear = max(0, .2 - np.linalg.norm((gp - body)[[0, 2]])) if gp[1] < body[1] + .35 else 0
         return a + b + (off / .07) ** 2 + (turn / 11) ** 2 + (clear / .04) ** 2
     g0, d0 = np.array(k['grip'], float), N(np.array(k['dir'], float)); g, d = g0.copy(), d0.copy(); best = cost(g, d); r = 1.0
-    for i in range(70):
+    for i in range(110):
         g2 = g + np.array([rng.gauss(0, .045 * r) for _ in 'xyz']); d2 = N(d + np.array([rng.gauss(0, .1 * r) for _ in 'xyz'])); c = cost(g2, d2)
         if c < best: best, g, d = c, g2, d2
         r = max(.2, r * .975)
@@ -265,10 +276,10 @@ def write(name, length, keys):
             if b.name in prev and q.dot(prev[b.name]) < 0: q.negate()
             prev[b.name] = q; pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=f)
             if b.name == 'Hips': pb.location = basis.to_translation(); pb.keyframe_insert('location', frame=f)
-        gp, d, R, L = info; stats.append((R[0], L[0], R[1], L[1], R[2], L[2]))
+        gp, d, R, L = info; stats.append((R[0], L[0], R[1], L[1], abs(R[2] - 50), abs(L[2] - 50)))
     print('RESULT   bend by frame R', ' '.join('%d' % x[2] for x in stats), '\nRESULT                  L', ' '.join('%d' % x[3] for x in stats)) if keys else None
     s = np.array(stats); track = arm.animation_data.nla_tracks.new(); track.name = name
-    print('RESULT %-8s %2d frames | palm miss cm R %.1f L %.1f | wrist bend R %d L %d | roll R %d L %d' % (name, n, *(s[:, :2].max(0) * 100), *s[:, 2:].max(0)))
+    print('RESULT %-8s %2d frames | palm miss cm R %.1f L %.1f | wrist bend R %d L %d | roll off mid R %d L %d' % (name, n, *(s[:, :2].max(0) * 100), *s[:, 2:].max(0)))
     tip = np.array([f[2][0] + f[2][1] * REACH_TIP for f in frames]); sp = np.linalg.norm(np.diff(tip, axis=0), axis=1) * FPS
     print('RESULT   tip speed m/s', ' '.join('%d' % x for x in sp), '| lowest tip %.2f' % tip[:, 1].min())
     arm.animation_data.action = None
