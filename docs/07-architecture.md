@@ -27,6 +27,7 @@ src/                game code
   progression.js    profile, mastery, vows, depths, vestments, modes' records (pure logic, no DOM)
   retarget.js       copying animation clips between rigs, strike marks, animation followers
   prowl.js          the Unbound form's low, level run, baked from her run at load
+  blade-edge.js     turning a two-handed sword in the hands so its edge leads each cut
   weapon-grip.js    seating weapons in hands and correcting wrists across clips
   two-hand.js       off-hand IK for two-handed weapons
   spells.js         projectile looks and pooled hit effects

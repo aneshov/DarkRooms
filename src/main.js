@@ -9,6 +9,7 @@ import { Horde, waveRoster } from './horde.js';
 import { Boss, WARDEN, WITCH, FROST, DUELIST, SHEPHERD, LAMPLIGHTER, HOURWARDEN, STARLESS, BOSSES } from './boss.js';
 import { attachWeapon, sourceWeaponFrame, gripHand } from './weapon-grip.js';
 import { prowlClip } from './prowl.js';
+import { bladeTurn, edgeCurves, edgeNow } from './blade-edge.js';
 import { retargetClips, STRIKE, strikeClipTime, createAnimationFollower } from './retarget.js';
 import { CLASSES } from './classes.js';
 import { ActionBuffer, recoveryReady, meleeInArc } from './combat-rules.js';
@@ -2203,6 +2204,13 @@ function trimButt(sword, at, height, share) {
   }
 }
 if (swordInHand && cls.twoHanded?.butt) trimButt(sword, cls.twoHanded.at, cls.weaponH, cls.twoHanded.butt);
+// twoHanded.edge: the sword turns in her hands so that it is the edge that leads each cut (blade-edge.js)
+function edgeLeads(model, pivot, weapon, clips) {
+  const L = cls.light, chain = L.clips.map(n => ({ clip: clips.find(c => c.name === n), span: L.span?.[n], cut: (L.span?.[n] || 0) * 0.66 }));
+  if (chain.some(c => !c.clip || !c.span)) return null;
+  const curves = edgeCurves(model, pivot, weapon, chain), turn = bladeTurn(pivot, weapon);
+  return () => { turn.rotation.y = edgeNow(curves, player.mixer, heroClips); };
+}
 if (twoHand && cls.holdPose?.twoHand) {
   const { upper, lower, hand } = twoHand.bones, model = player.visual;
   for (const clip of heroGltf.animations) {
@@ -3688,6 +3696,8 @@ function attackSound(a) {
     maxDur: a.roll ? a.dur : a.summon ? 1.4 : heavy ? 1.6 : 0.9 });
 }
 
+const bladeEdge = swordInHand && cls.twoHanded?.edge ? edgeLeads(player.visual, swordPivot, sword, Object.values(heroClips)) : null;
+
 // ---------- Werewolf: the Blood Moon form ----------
 // The beast plays the werewolf's own animation set: the same source clips, retargeted onto its skeleton the
 // same way (hunched idle, sprint, claw rakes, pounce, howl), under the same names. A follower then keeps
@@ -3788,7 +3798,7 @@ const beastForm = await (async () => {
   // the form's own gait: her run, turned into a low, level prowl (before the blade's drag is solved on top)
   if (form.prowl) for (const c of clips) if (form.prowl.clips.includes(c.name) && !prowlClip(root, c, form.prowl)) console.warn('prowl: skipped', c.name);
   // A form of her own keeps her weapon, transformed: its own (bigger, overgrown) blade in the form's hand
-  let formTwoHand = null;
+  let formTwoHand = null, formEdge = null;
   if (form.own && form.weapon) {
     const wg = await loadModel(form.weapon);
     if (wg) {
@@ -3804,6 +3814,7 @@ const beastForm = await (async () => {
         const fc = form.carry || cls.holdPose?.carry;
         if (formTwoHand && fc) bakeCarry(root, clips, fb, formTwoHand, blade, fc);
         if (cls.twoHanded?.butt) trimButt(blade, form.offHand ?? cls.twoHanded.at, form.weaponH, cls.twoHanded.butt);
+        if (cls.twoHanded?.edge) formEdge = edgeLeads(root, pv, blade, clips);
       } else root.remove(pv);
     }
   }
@@ -3841,7 +3852,7 @@ const beastForm = await (async () => {
       m.needsUpdate = true;
     }
   });
-  return { root, syncPose, roar, mats, own: !!form.own, twoHand: formTwoHand, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
+  return { root, syncPose, roar, mats, own: !!form.own, twoHand: formTwoHand, edge: formEdge, k: 0, active: false, roarT: -1, roarW: 0, howlClip: resolveClip(ULT.clip) };
 })();
 
 // The transformation roar, authored on the beast's own skeleton (the werewolf's howl clip is made for a
@@ -4960,6 +4971,8 @@ function introCamera(dt) {
       const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
       // the held stances have the off hand baked in: the live grip is for the swings
       const still = !attack && !!cls.holdPose?.carry && /^(idle|walk|run)$/.test(player.animation || 'idle');
+      bladeEdge?.();
+      if (beastForm?.root.visible) beastForm.edge?.();
       if (twoHand.grip) twoHand.grip.tidy = !!cls.bakedGrip?.includes(attack?.clipName || player.animation);
       if (beastForm?.twoHand?.grip) beastForm.twoHand.grip.tidy = twoHand.grip?.tidy;
       twoHand.apply(free || still ? 0 : 1, dt); // through the swings it only tidies what falls between two keys
@@ -6828,7 +6841,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
-  handGap() { let r, l; player.visual.traverse(o => { if (o.isBone && o.name === 'RightHand') r = o; if (o.isBone && o.name === 'LeftHand') l = o; }); return r && l ? r.getWorldPosition(new THREE.Vector3()).distanceTo(l.getWorldPosition(new THREE.Vector3())) : -1; }, get twoHand() { return twoHand; }, get weaponGrip() { return weaponBinding && gripHand(player.visual, weaponBinding.hand, 0, weaponBinding); }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
+  handGap() { let r, l; player.visual.traverse(o => { if (o.isBone && o.name === 'RightHand') r = o; if (o.isBone && o.name === 'LeftHand') l = o; }); return r && l ? r.getWorldPosition(new THREE.Vector3()).distanceTo(l.getWorldPosition(new THREE.Vector3())) : -1; }, get twoHand() { return twoHand; }, get bladeEdge() { return bladeEdge; }, get weaponGrip() { return weaponBinding && gripHand(player.visual, weaponBinding.hand, 0, weaponBinding); }, get swordObj() { return sword; }, tryAbility, get abilityCd() { return abilityCd; },
   vest(id) { const v = Prog.VESTMENTS.find(x => x.id === id); applyVestment(player.visual, v); if (heroModel) vfx.attach(heroModel, id, cls.height, player.visual); },
   setStamina(v) { staminaPool.value = THREE.MathUtils.clamp(v, 0, MAX_ST); }, setHp(v) { hp = v; }, setUlt(v) { ultMeter.value = v; }, buff,
 };

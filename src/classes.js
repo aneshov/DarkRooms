@@ -199,7 +199,7 @@ export const CLASSES = {
       bakedGrip: ['Idle', 'GS_Cut', 'GS_Back', 'GS_Reap', 'GS_Slam'], // clips whose hands are already exactly on the handle
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
-      twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036, butt: 0.35 }, // the off hand closes on the long grip below the main hand (two-hand.js)
+      twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036, butt: 0.35, edge: true }, // the off hand closes on the long grip below the main hand (two-hand.js)
       baseRim: [0x8c9cd8, 0.35], // a cold moonlit edge so the black ooze reads at night
       fxColors: [0x9a9ab0, 0xd8dde8, 0x50505c, 0x050508], // the black parasite: pale steel, silver, slate, the dark
       fxForm: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // Unbound: crimson, silver, pale rose, the dark
