@@ -175,28 +175,28 @@ export const CLASSES = {
       model: 'assets/models/ps2_symbiote_anime_rigged.glb',
       previewPose: 'Sym_Pose', // the select screen: a poised stance of her own (no sword is held there)
       animSource: 'assets/models/blue-knight.glb', // jumps, rolls, hits, drinking and death from the shared set
-      // Her light combo: the shared set's heavy two-handed combo, cut into three long greatsword swings (a wide cut,
-      // a rising cut, and the blade lifted overhead and slammed down). Times in seconds of the source clip.
-      clipCuts: { Sword_Heavy_Combo: [['GS_Cut', 0, 0.72], ['GS_Rise', 0.68, 1.3], ['GS_Slam', 2.1, 2.95]] },
-      extraClips: ['Sword_Heavy_Combo'],
-      clipSwap: { Idle: 'Sword_Idle' }, // upright and ready
+      extraClips: ['Sword_Heavy_Combo'], // holdPose's source
       // She drags the greatsword, heavy, in both hands: bent forward and turned toward the blade under its weight,
       // both hands low at her right hip, the blade trailing behind her with its tip on the ground (her idle and her
       // run keep their own legs and breathing; `carry` places the hands and aims the blade in every frame: +X her
       // left, +Y up, +Z forward), and the tip throws sparks where it scrapes the ground (`drag`)
       holdPose: { from: 'Sword_Heavy_Combo', at: 3.7, arms: ['Right', 'Left'], bow: 24, turn: -38, lift: 14, steady: 0.9, drag: true,
-        carry: { hand: [-0.22, -0.1, 0.12], blade: [-0.2, -0.45, -0.87] }, clips: ['Idle', 'Run', 'Sprint_Loop'] },
+        carry: { hand: [-0.22, -0.1, 0.12], blade: [-0.2, -0.45, -0.87] }, clips: ['Run', 'Sprint_Loop'] },
       // Her own set (Meshy text-to-motion on her rig), trimmed so each strike falls where the game deals damage
       extraAnims: {
         src: 'assets/models/ps2_symbiote_anime_moves.glb', native: true, // made on her own rig: played as authored
         map: {
           Sym_Leap: ['Oath_Verdict', 0.1, 2.0], Sym_Grab: ['Oath_Grab', 0.1, 1.4],
         },
+        // Her greatsword set, animated in Blender on this rig (scripts/blender/symbiote_swings.py): the drag stance and
+        // three chained cuts, both palms solved onto the handle in every frame
+        also: [{ src: 'assets/models/ps2_symbiote_greatsword_moves.glb', native: true, map: { GS_Cut: 'GS_Cut', GS_Rise: 'GS_Rise', GS_Slam: 'GS_Slam', GS_Idle: 'Idle' } }],
         flatHips: ['Oath_Verdict'], // the leap's height comes from the game's arc
-        unwindYaw: ['GS_Cut', 'GS_Rise', 'GS_Slam', 'Oath_Verdict'], // her swings pivot her round: start and end facing forward
+        unwindYaw: ['Oath_Verdict'], // her swings pivot her round: start and end facing forward
         yawKeep: 0.45, // and twist her hips less than authored, so a swing never turns her back on the target
-        pinHips: true,              // her clips step far: the physics body owns where she stands
+        pinHips: ['Oath_Verdict', 'Oath_Grab'], // these step far: the physics body owns where she stands
       },
+      bakedGrip: ['Idle', 'GS_Cut', 'GS_Rise', 'GS_Slam'], // clips whose hands are already exactly on the handle
       // The living greatsword (Meshy): a black ooze blade wrapped in tendrils, crimson veins in the fuller
       weapon: 'assets/models/ps2_oathless_symbiote_blade.glb', weaponH: 2.2, grip: 0.42,
       twoHanded: { at: 0.2, radius: 0.028, mainRadius: 0.036 }, // the off hand closes on the long grip below the main hand (two-hand.js)
@@ -205,10 +205,11 @@ export const CLASSES = {
       fxForm: [0xff2a44, 0xd8dde8, 0xffc0c8, 0x200810], // Unbound: crimson, silver, pale rose, the dark
       height: 1.78, hp: 110, stamina: 120, speed: 7.8, armor: 0.08, atkSpeed: 1.15,
       dodge: { speed: 12, time: 0.43, iframes: 0.24, cost: 16 },
-      // Rising cut, wide sweep, then an overhead cleave
+      // Rising cut, wide sweep, then an overhead slam
       light: { cost: 14, dmg: 31, poise: 12, range: 4.0, clips: ['GS_Cut', 'GS_Rise', 'GS_Slam'],
-        hitFracs: { GS_Cut: 0.62, GS_Rise: 0.77, GS_Slam: 0.54 } },
-      slashRoll: { GS_Cut: 0.15, GS_Rise: 0.85, GS_Slam: 1.45 }, // trails follow each cut: wide flat cut, rising diagonal, overhead slam
+        span: { GS_Cut: 0.76, GS_Rise: 0.76, GS_Slam: 1.2 }, // seconds of each clip that are the swing; the rest is follow-through, dropped if she acts or moves
+        hitFracs: { GS_Cut: 0.41, GS_Rise: 0.4, GS_Slam: 0.54 }, impact: { GS_Slam: 1.7 } },
+      slashRoll: { GS_Cut: 0.75, GS_Rise: 0.08, GS_Slam: 1.5 }, // trails follow each cut: rising diagonal, flat sweep, overhead slam
       // Heavy: a long soaring leap, a crouch, up and over, then the blade brought down from the air
       heavy: { cost: 30, dmg: 90, poise: 50, range: 0, clips: ['Oath_Verdict'],
         leap: { height: 4.6, dist: 9, maxDist: 15, time: 0.9, recover: 0.26, radius: 3.8, crouch: 0.23, apex: 0.4, strikeFrac: 0.71 } },
@@ -408,7 +409,7 @@ const INSIGHT = {
     dodge: 'She bursts into red mist for a brief instant. Time it: there is a beat of recovery after, and dodging again at once protects less.',
     tips: ['A blow on a marked foe, or from behind, is a backstab: +80% damage.', 'Her ultimate is a beam aimed with the camera: you are rooted while it pours, and it heals you.'] },
   riftblade: { role: 'Melee · heavy hitter',
-    light: 'Three long greatsword swings: a wide cut, a rising cut, then the blade lifted overhead and slammed down.',
+    light: 'Three long greatsword swings: a rising cut torn up out of the drag, a wide sweep back, then the blade hoisted overhead and slammed into the floor.',
     heavy: 'A soaring leap (up to 15 m) that cuts down from the air and hits everything near the landing. Blows pass under her mid-flight.',
     dodge: 'A roll. While Unbound she dissolves into ooze instead.',
     tips: ['Tendril (E) reels her onto the boss with invincibility, and her next swing hits 50% harder.', 'Use the leap to cross the arena or jump over ground attacks.'] },

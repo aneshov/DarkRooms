@@ -400,7 +400,7 @@ function fistCentre(vertices, outward) {
 // `frame` (from sourceWeaponFrame) seats the prop the way the animation rig held its own sword; the
 // wrist is then left exactly as animated. Without it, `aim` picks a ready-stance direction and the
 // wrist is bent toward it.
-export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance = 'Idle', aim = [0, -0.35, 1], fist = false, snug = 0, frame: held = null } = {}) {
+export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance = 'Idle', aim = [0, -0.35, 1], fist = false, snug = 0, asIs = [], frame: held = null } = {}) {
   const weapon = pivot.children[0];
   if (!weapon) return null;
   const seat = seatHandle(weapon, grip, gripFit);
@@ -520,6 +520,7 @@ export function attachWeapon(model, pivot, { grip, gripFit, clips = [], stance =
   }
   const q = new THREE.Quaternion();
   for (const animation of clips) {
+    if (asIs.includes(animation.name)) continue; // animated with this weapon already in hand
     for (const track of animation.tracks) {
       if (track.name !== `${hand.name}.quaternion`) continue;
       for (let i = 0; i < track.values.length; i += 4) {

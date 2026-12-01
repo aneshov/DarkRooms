@@ -2069,7 +2069,7 @@ swordPivot.rotation.x = REST_X;
 
 // Seat the handle in the visible palm and keep it rigidly attached through every clip.
 const weaponBinding = swordGltf
-  ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim, snug: cls.twoHanded?.mainRadius ?? cls.twoHanded?.radius })
+  ? attachWeapon(player.visual, swordPivot, { grip: cls.grip, clips: heroGltf?.animations, aim: cls.gripAim, snug: cls.twoHanded?.mainRadius ?? cls.twoHanded?.radius, asIs: cls.bakedGrip })
   : null;
 const swordInHand = !!weaponBinding;
 // holdPose.blade: in the held clips the wrist turns the blade to point this way in the fighter's own space
@@ -2398,7 +2398,7 @@ function tryAttack(kind) {
     clip = pickClip(cfg.clips);
   }
   if (clip && clipDur[clip]) {
-    attack.dur = THREE.MathUtils.clamp(clipDur[clip] * 0.85, 0.45, 1.4);
+    attack.dur = THREE.MathUtils.clamp((cfg.span?.[clip] ?? clipDur[clip]) * 0.85, 0.45, 1.4);
     attack.hitAt = attack.dur * (cfg.hitFracs?.[clip] ?? (cfg.projectile ? 0.4 : 0.45));
   }
   // Per-class swing speed: fast fighters recover sooner, heavy hitters commit longer
@@ -2488,7 +2488,7 @@ function tryAttack(kind) {
     if (action && cfg.leap?.strikeFrac && attack.leapT) action.timeScale = (cfg.leap.strikeFrac * clipDur[clip]) / (attack.leapT * 0.92);
     // Native clips with no strike table: play them at the swing's tempo, so the blade passes when the hit lands
     // (the hit is timed on the shortened, sped-up swing; at speed 1 the cut would trail it by a third)
-    else if (action && cls.extraAnims?.native && !STRIKE[clip] && cfg.hitFracs?.[clip] && attack.hitAt > 0) action.timeScale = (cfg.hitFracs[clip] * clipDur[clip]) / attack.hitAt;
+    else if (action && cls.extraAnims?.native && !STRIKE[clip] && cfg.hitFracs?.[clip] && attack.hitAt > 0) action.timeScale = (cfg.hitFracs[clip] * (cfg.span?.[clip] ?? clipDur[clip])) / attack.hitAt;
     // Retime the swing so the blade connects when the hit registers
     if (action && borrowedClips && STRIKE[clip] && Number.isFinite(attack.hitAt)) {
       action.timeScale = 0;
@@ -3767,7 +3767,7 @@ const beastForm = await (async () => {
       const pv = new THREE.Group();
       pv.add(blade);
       root.position.copy(heroBasePos);
-      const fb = attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim, snug: form.gripRadius });
+      const fb = attachWeapon(root, pv, { grip: form.grip, clips, aim: cls.gripAim, snug: form.gripRadius, asIs: cls.bakedGrip });
       if (fb) {
         if (cls.twoHanded) formTwoHand = createTwoHandGrip(root, blade, { at: form.offHand ?? cls.twoHanded.at, grip: offHandGrip(root, form.gripRadius) });
         // the form drags its own, longer blade the same way, solved for its own body
@@ -4928,9 +4928,9 @@ function introCamera(dt) {
       // Let go for rolls, a flask, a blow taken, death and the take-off of a leap
       const free = dodgeT > 0 || healT > 0 || hurtT > 0 || hp <= 0 || (attack?.leapFrom && attack.t < attack.leapT * 0.35);
       // the held stances have the off hand baked in: the live grip is for the swings
-      const baked = !attack && !!cls.holdPose?.carry && /^(idle|walk|run)$/.test(player.animation || 'idle');
-      twoHand.apply(free || baked ? 0 : 1, dt);
-      if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free || baked ? 0 : 1, dt);
+      const still = !attack && !!cls.holdPose?.carry && /^(idle|walk|run)$/.test(player.animation || 'idle');
+      twoHand.apply(free || still ? 0 : 1, dt); // through the swings it only tidies what falls between two keys
+      if (beastForm?.twoHand && beastForm.root.visible) beastForm.twoHand.apply(free || (still && player.animation !== 'idle') ? 0 : 1, dt);
     }
     draw(s, cam);
   };
@@ -5228,7 +5228,16 @@ function updatePlayer(dt) {
       else if (a.projectile) { a.hit = true; castProjectiles(a); }
       else if (a.nova) { a.hit = true; castNova(a); }
       else if (a.leapFrom) { a.hit = true; a.landed = true; riftLand(a); }
-      else if (a.t <= a.hitAt + 0.12) a.hit = checkPlayerHit(a);
+      else {
+        if (a.impact?.[a.clipName] && !a.struckFloor) { // the blade bites into the floor in front of her
+          a.struckFloor = true;
+          const f = player.forward, at = new THREE.Vector3(player.position.x + f.x * 1.9, player.position.y - 0.15, player.position.z + f.z * 1.9);
+          groundRing(new THREE.Vector3(at.x, 0, at.z), a.impact[a.clipName], FXC[0], 0.35);
+          emitGlitter(at, [0xfff1c8, FXC[1], 0xffb060], 14, 3.2);
+          shakeAmt = Math.max(shakeAmt, 0.45);
+        }
+        if (a.t <= a.hitAt + 0.12) a.hit = checkPlayerHit(a);
+      }
     }
     if (a.t >= a.dur) {
       attack = null;
