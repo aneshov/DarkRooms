@@ -279,6 +279,9 @@ for (const [id, key] of [['set-music', 'music'], ['set-sfx', 'sfx'], ['set-sens'
 }
 $('set-sfx').onchange = () => sfx('crit', { vol: 0.7, jitter: 0 }); // a sample at the new level
 $('set-invert').onchange = () => { settings.invertY = $('set-invert').checked; };
+// Keyboard-only menus (WASD to move, J or K to press): ahead of every other key handler, set up with the gamepad's
+let kbUi = null;
+window.addEventListener('keydown', e => kbUi?.(e), true);
 // While the overlay is open the menus underneath ignore the keyboard; Escape closes it
 window.addEventListener('keydown', e => {
   if (!settingsOpen()) return;
@@ -408,10 +411,9 @@ const PAD_LAYERS = [['boons', null], ['insight', 'insight-close'], ['settings', 
   ['goodbye', 'goodbye-back'], ['howto', null], ['pause', 'resume-btn'], ['died', null], ['won', null]];
 function setPadPrompts(on) {
   if (document.body.classList.contains('pad') !== on) document.body.classList.toggle('pad', on);
-  if (!on && padSel) { padSel.classList.remove('pad-focus'); padSel = null; }
 }
 window.addEventListener('keydown', e => { if (e.isTrusted) setPadPrompts(false); }, true);
-window.addEventListener('mousedown', () => setPadPrompts(false), true);
+window.addEventListener('mousedown', () => { setPadPrompts(false); padSel?.classList.remove('pad-focus'); padSel = null; }, true);
 window.addEventListener('gamepadconnected', () => toast('Controller connected', 2400));
 function padMark(el) {
   if (padSel === el) return;
@@ -420,14 +422,17 @@ function padMark(el) {
   el.classList.add('pad-focus');
   el.scrollIntoView?.({ block: 'nearest' });
 }
+// The buttons of an overlay, and the one a cursor starts on: its main action (go on, resume, try again)
+const layerItems = root => [...root.querySelectorAll('button, input[type=range], input[type=checkbox]')]
+  .filter(el => el.offsetParent !== null && !el.disabled && !el.classList.contains('hidden'));
+const mainItem = items => items.find(el => /-go$|^resume-btn$|^descend-btn$/.test(el.id) || el.classList.contains('retry')) || items[0];
 function padButtons(root, back, dt) {
-  const items = [...root.querySelectorAll('button, input[type=range], input[type=checkbox]')]
-    .filter(el => el.offsetParent !== null && !el.disabled && !el.classList.contains('hidden'));
+  const items = layerItems(root);
   const panel = root.querySelector('.panel');
   if (panel && pad.ry) panel.scrollTop += pad.ry * 700 * dt; // long pages (progress) scroll on the right stick
   if (!items.length) return;
   let i = items.indexOf(padSel);
-  if (i < 0) padMark(items[i = 0]);
+  if (i < 0) padMark(items[i = items.indexOf(mainItem(items))]);
   const el = items[i];
   if (el.type === 'range' && (pad.nav === 'left' || pad.nav === 'right')) {
     const step = +el.step || 0.05, v = +el.value + (pad.nav === 'right' ? step : -step);
@@ -440,6 +445,54 @@ function padButtons(root, back, dt) {
   }
   if (pad.pressed(PAD.A)) padSel?.click();
   else if ((pad.pressed(PAD.B) || pad.pressed(PAD.START)) && back) $(back)?.click();
+}
+// The keyboard drives the same cursor: W / A up, S / D down (A / D turn a slider), J, K, Enter or Space press it.
+// Screens with their own keys (the main menu, the select screens) get J and K as Enter; the fight keeps its keys.
+let kbInFight = () => false;
+const KB_PREV = { KeyW: 1, ArrowUp: 1, KeyA: 1, ArrowLeft: 1 }, KB_NEXT = { KeyS: 1, ArrowDown: 1, KeyD: 1, ArrowRight: 1 };
+const KB_OK = { KeyJ: 1, KeyK: 1, Enter: 1, Space: 1, NumpadEnter: 1 };
+kbUi = e => {
+  if (!e.isTrusted || e.altKey || e.ctrlKey || e.metaKey) return;
+  const layer = PAD_LAYERS.find(([id]) => shown(id));
+  const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (layer) {
+    if (!KB_PREV[e.code] && !KB_NEXT[e.code] && !KB_OK[e.code]) return; // Esc, digits: the layer's own keys
+    eat();
+    if (padLayer !== layer[0]) { padSel?.classList.remove('pad-focus'); padSel = null; padLayer = layer[0]; }
+    const items = layerItems($(layer[0]));
+    if (!items.length) return;
+    let i = items.indexOf(padSel);
+    if (i < 0) padMark(items[i = items.indexOf(mainItem(items))]);
+    const el = items[i];
+    if (el.type === 'range' && (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      const step = +el.step || 0.05, v = +el.value + (e.code === 'KeyD' || e.code === 'ArrowRight' ? step : -step);
+      el.value = Math.min(+el.max || 1, Math.max(+el.min || 0, v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (KB_PREV[e.code]) padMark(items[(i - 1 + items.length) % items.length]);
+    else if (KB_NEXT[e.code]) padMark(items[(i + 1) % items.length]);
+    else if (!e.repeat) el.click();
+    return;
+  }
+  if (kbInFight()) return;
+  if (e.repeat) return;
+  if (!menuOpen && shown('play-btn') && KB_OK[e.code]) { eat(); $('play-btn').click(); return; }
+  if (e.code === 'KeyJ' || e.code === 'KeyK') { eat(); padKey('Enter'); return; }
+  if (menuOpen) return;
+  // the select screens' corner buttons
+  const hot = { KeyI: 'insight-open', KeyP: 'progress-open', KeyO: 'settings-open' }[e.code];
+  if (hot && shown(hot)) { eat(); $(hot).click(); }
+};
+// When an overlay opens, put the cursor on its main button straight away (W / S then move it from there)
+let kbLayer = null;
+function kbCursor() {
+  const layer = PAD_LAYERS.find(([id]) => shown(id))?.[0] ?? null;
+  if (layer === kbLayer) return;
+  kbLayer = layer;
+  padSel?.classList.remove('pad-focus'); padSel = null; padLayer = layer;
+  if (!layer) return;
+  const items = layerItems($(layer));
+  if (items.length) padMark(mainItem(items));
 }
 function padUi(dt) {
   const layer = PAD_LAYERS.find(([id]) => shown(id));
@@ -468,6 +521,7 @@ function padLoop(t) {
   const dt = padLast ? Math.min(0.1, (t - padLast) / 1000) : 0;
   padLast = t;
   pad.poll(dt);
+  kbCursor();
   if (!pad.connected) return;
   if (pad.touched) setPadPrompts(true);
   if (padFight?.(dt)) return;
@@ -2302,6 +2356,7 @@ const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
 const maxFlasks = () => wavesMode ? 3 : (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
 let running = false;
+kbInFight = () => { try { return running && !ended && player.active; } catch (e) { return false; } };
 let preFight = false; // at the arena door: the fighter is in the arena but the fight has not begun
 let ended = false;
 let hp = MAX_HP;

@@ -53,6 +53,7 @@ Pick a fighter, pick a boss, and learn him. Every boss has his own moveset, aren
 | Drink a flask | R | X |
 | Lock on (holds the camera on the target) | Q (in horde waves the mouse wheel switches target) | R3 |
 | Pause | Esc | Start |
+| Menus | W / A / S / D to move, J or K to press, Esc back | D-pad, A, B |
 
 ## How it's built
 

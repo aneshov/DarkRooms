@@ -84,5 +84,5 @@ cannot drift out of sync.
 ## Controls
 
 Keyboard and mouse: WASD move, mouse look, left and right click for light and heavy, Shift dodge (hold to sprint),
-Space jump, E and C abilities, F ultimate, R flask, Q lock-on, Esc pause; J and K are light and heavy for keyboard-only play. A standard gamepad is fully supported,
+Space jump, E and C abilities, F ultimate, R flask, Q lock-on, Esc pause; J and K are light and heavy for keyboard-only play. Every menu works without the mouse: W / A / S / D move a highlighted cursor (A / D turn sliders), J, K, Enter or Space press it, Esc backs out; on the select screens I, P and O open abilities, progress and settings. A standard gamepad is fully supported,
 including menus. On-screen prompts follow the last device used. See the project README for the full table.
