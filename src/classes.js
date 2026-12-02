@@ -164,8 +164,10 @@ export const CLASSES = {
       // Ultimate (F): Blood Siphon. A beam of blood energy from her hands that she aims with the camera (or that
       // holds on him when locked on): it tears at what it touches and she drinks back a share of it. She plants
       // her feet while it pours and cannot attack; a dodge cuts it short.
-      ult: { type: 'siphon', name: 'Blood Siphon', active: 4.5, channel: 'Ghoul_Channel', range: 24, radius: 1.3, dps: 75, poise: 3, heal: 0.45, slow: 0, clip: 'Ghoul_Channel',
-        desc: 'Pour a beam of blood energy from your hands for 4.5s and steer it with the camera. It tears at everything it touches and you drink back 45% of the damage as health. You plant your feet while it pours (aim with the camera); dodging ends it early.' },
+      // The pose is drawn in code over her walk (siphonPush in main.js): hands cupped at her hip to gather it, then both
+      // palms thrust out along the beam, braced against its recoil. She can walk while it pours.
+      ult: { type: 'siphon', name: 'Blood Siphon', active: 4.5, range: 24, radius: 1.3, dps: 75, poise: 3, heal: 0.45, slow: 0.6, push: { charge: 0.6 },
+        desc: 'Gather blood energy at your hip, then thrust both palms out and pour it as a beam for 4.5s, steered with the camera. It tears at everything it touches and you drink back 45% of the damage as health. You can walk while it pours; dodging ends it early.' },
       ability: { type: 'strings', name: 'Carrion Leap', cooldown: 8, range: 16, mark: 5 }, // E: bursts into blood and drops on him from behind; he is marked
       bars: { vigor: 1, might: 2, agility: 5 },
     },

@@ -4458,7 +4458,7 @@ function tryUlt() {
       break;
     }
     case 'siphon': { // the Ghoul: a beam of blood that drinks from whatever it touches
-      buff.siphon = ULT.active;
+      buff.siphon = ULT.active + (ULT.push?.charge || 0); // (gathering it first does not shorten the pour)
       siphonTick = 0;
       siphonStart = gameTime;
       actionBuffer.clear(); // a dodge pressed just before the cast must not cut it short
@@ -4597,6 +4597,8 @@ function updateDragon(dt) {
 // A beam from her hands along the aim (camera yaw and pitch, or his torso when locked on). Every tick it hurts
 // what it touches and she drinks a share of it. She crawls while it pours; a dodge cuts it short.
 let siphonTick = 0, siphonSnd = 0, siphonBeam = null, siphonStart = 0, siphonPose = null;
+const siphonDir = new THREE.Vector3(0, 0, 1);
+const siphonHands = { ok: false, mid: new THREE.Vector3() };
 const _up = new THREE.Vector3(0, 1, 0);
 const _so = new THREE.Vector3(), _sd = new THREE.Vector3(), _se = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = new THREE.Quaternion();
 function buildSiphonBeam() {
@@ -4663,6 +4665,22 @@ function updateSiphon(dt) {
   _sd.subVectors(_sp, _so).normalize();
   _so.addScaledVector(_sd, 0.5);
   faceAttack(new THREE.Vector3(_sd.x, 0, _sd.z));
+  siphonDir.copy(_sd);
+  // Pushed from her palms: the beam leaves the point between her hands (posed last frame by siphonPush)
+  const charging = ULT.push && gameTime - siphonStart < ULT.push.charge;
+  if (ULT.push && siphonHands.ok) {
+    _so.copy(siphonHands.mid);
+    if (!charging) { _sd.subVectors(_sp.set(0, 0, 0).add(_so).addScaledVector(siphonDir, 10), _so).normalize(); _so.addScaledVector(_sd, 0.12); }
+  }
+  if (charging) { // gathering it: a growing ball of blood between her cupped hands, no beam yet
+    const k = (gameTime - siphonStart) / ULT.push.charge;
+    for (const o of [Bm.outer, Bm.inner, Bm.motes]) o.visible = false;
+    Bm.glow.position.copy(_so);
+    Bm.glow.scale.setScalar((0.08 + 0.22 * k) * (1 + 0.15 * Math.sin(gameTime * 40)));
+    Bm.glow.material.opacity = 0.75;
+    if (Math.random() < dt * 30) emitGlitter(_so, [FXC[0], FXC[2]], 1, 0.4);
+    return;
+  }
   let len = ULT.range, onBoss = false;
   // Where it meets him: the nearest point of his body axis to the beam, if within his girth
   if (boss.alive && !bossAway) {
@@ -5097,6 +5115,97 @@ const introCam = new THREE.Vector3(), introLook = new THREE.Vector3();
 function introCamera(dt) {
   if (introT > 0) introT = Math.max(0, introT - dt);
 }
+// Blood Siphon's push (ULT.push): drawn over whatever her legs are doing, after the animation has posed her.
+// Gather: the torso coils toward her right and both hands cup together at her right hip. Push: she unwinds, leans in
+// and drives both palms out along the beam, arms nearly straight, fingers up, braced against a pulsing recoil.
+// Her upper body faces the beam even while she walks another way.
+const siphonRig = (() => {
+  if (!ULT?.push || !heroModel) return null;
+  const B = {};
+  heroModel.traverse(o => { if (o.isBone && !B[o.name]) B[o.name] = o; });
+  const need = ['Hips', 'Spine', 'Spine01', 'Spine02', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'];
+  if (!need.every(n => B[n])) return null;
+  const bones = need.map(n => B[n]);
+  return { B, bones, saved: bones.map(() => new THREE.Quaternion()), last: new THREE.Quaternion(), w: 0, reach: 0 };
+})();
+const _pF = new THREE.Vector3(), _pR = new THREE.Vector3(), _pU = new THREE.Vector3(0, 1, 0), _pC = new THREE.Vector3(), _pH = new THREE.Vector3();
+const _pL = new THREE.Vector3(), _pRt = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pd = new THREE.Vector3(), _pd2 = new THREE.Vector3();
+function poseTurn(bone, axis, angle) { // turn a bone about a world axis, in place
+  bone.parent.getWorldQuaternion(_pq);
+  const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+  const pw = _pq.clone();
+  bone.quaternion.premultiply(pw).premultiply(q).premultiply(pw.invert());
+  bone.updateMatrixWorld(true);
+}
+function aimHand(hand, want) { // turn the hand so its length (fingers) points along `want`
+  _pd.set(0, 1, 0).applyQuaternion(hand.getWorldQuaternion(_pq)).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(_pd, _pd2.copy(want).normalize());
+  hand.parent.getWorldQuaternion(_pq);
+  const hw = hand.getWorldQuaternion(new THREE.Quaternion());
+  hand.quaternion.copy(_pq.invert().multiply(q.multiply(hw)));
+  hand.updateMatrixWorld(true);
+}
+function siphonPush(dt) {
+  const R = siphonRig;
+  if (!R) return;
+  const on = buff.siphon > 0 && running && !ended && hp > 0 && heroModel.visible;
+  R.w = THREE.MathUtils.damp(R.w, on ? 1 : 0, on ? 14 : 10, dt);
+  if (!on) siphonHands.ok = false;
+  if (R.w < 0.01) { if (heroModel.rotation.y) heroModel.rotation.y = 0; return; }
+  if (R.B.Spine.quaternion.equals(R.last)) return; // the animation has not posed her again since our last pass
+  const t = gameTime - siphonStart, C = ULT.push.charge;
+  // Thrust: from 80% of the gathering to just after it; then the hold, its recoil and tremble
+  const k = THREE.MathUtils.smoothstep(t, C * 0.8, C + 0.08);
+  R.bones.forEach((b, i) => R.saved[i].copy(b.quaternion));
+  // The upper body faces the beam, whatever way the legs are going
+  _pF.set(siphonDir.x, 0, siphonDir.z);
+  if (_pF.lengthSq() < 1e-6) _pF.set(0, 0, 1);
+  _pF.normalize();
+  const vq = player.visual.getWorldQuaternion(_pq);
+  _pd.set(0, 0, 1).applyQuaternion(vq);
+  let yaw = Math.atan2(_pF.x, _pF.z) - Math.atan2(_pd.x, _pd.z);
+  yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  heroModel.rotation.y = yaw * R.w;
+  heroModel.updateMatrixWorld(true);
+  _pR.crossVectors(_pF, _pU).normalize(); // her right
+  const shake = k * (0.5 + 0.5 * Math.sin(t * 7.3)); // the recoil, pulsing
+  // Torso: coiled right and leaning back to gather, then unwound and leaning into the push
+  const twist = THREE.MathUtils.lerp(-0.75, 0.04 * Math.sin(t * 31), k);
+  const lean = THREE.MathUtils.lerp(0.12, -0.2 - 0.06 * shake, k);
+  for (const b of [R.B.Spine, R.B.Spine01]) { poseTurn(b, _pU, twist * 0.5); poseTurn(b, _pR, lean * 0.5); }
+  // Hands
+  R.B.Spine02.getWorldPosition(_pC);
+  R.B.Hips.getWorldPosition(_pH);
+  if (!R.reach) {
+    const a = R.B.RightArm.getWorldPosition(new THREE.Vector3()), b = R.B.RightForeArm.getWorldPosition(new THREE.Vector3()), c = R.B.RightHand.getWorldPosition(new THREE.Vector3());
+    R.reach = a.distanceTo(b) + b.distanceTo(c);
+  }
+  const reach = R.reach;
+  // gather: cupped at her right hip, the left hand over the right
+  const g = _pd.copy(_pH).addScaledVector(_pR, reach * 0.45).addScaledVector(_pU, reach * 0.12).addScaledVector(_pF, reach * 0.05);
+  const gL = g.clone().addScaledVector(_pU, reach * 0.09).addScaledVector(_pF, reach * 0.04);
+  const gR = g.clone().addScaledVector(_pU, -reach * 0.06);
+  // push: out along the beam at shoulder height, palms side by side, pulled back a little by the recoil
+  const push = _pC.clone().addScaledVector(_pU, reach * 0.12).addScaledVector(siphonDir, reach * (0.92 - 0.1 * shake));
+  const jit = 0.012 * k;
+  push.x += (Math.random() - 0.5) * jit; push.y += (Math.random() - 0.5) * jit; push.z += (Math.random() - 0.5) * jit;
+  const pL = push.clone().addScaledVector(_pR, -reach * 0.1), pR = push.clone().addScaledVector(_pR, reach * 0.1);
+  _pL.copy(gL).lerp(pL, k); _pRt.copy(gR).lerp(pR, k);
+  solveTwoBone(R.B.LeftArm, R.B.LeftForeArm, R.B.LeftHand, _pL, 1);
+  solveTwoBone(R.B.RightArm, R.B.RightForeArm, R.B.RightHand, _pRt, 1);
+  // Fingers: forward and toward each other while gathering, straight up (palms out) in the push
+  const fg = (side) => _pd.copy(_pF).multiplyScalar(0.7).addScaledVector(_pR, -side * 0.6).addScaledVector(_pU, 0.2);
+  const fp = (side) => _pd.copy(_pU).multiplyScalar(0.9).addScaledVector(siphonDir, -0.15).addScaledVector(_pR, side * 0.25);
+  for (const [hand, side] of [[R.B.LeftHand, -1], [R.B.RightHand, 1]]) aimHand(hand, fg(side).clone().lerp(fp(side), k));
+  // Blend with the animation's own pose as it comes and goes
+  if (R.w < 0.999) R.bones.forEach((b, i) => b.quaternion.slerpQuaternions(R.saved[i], b.quaternion.clone(), R.w));
+  heroModel.updateMatrixWorld(true);
+  R.B.LeftHand.getWorldPosition(_pL); R.B.RightHand.getWorldPosition(_pRt);
+  siphonHands.mid.addVectors(_pL, _pRt).multiplyScalar(0.5).addScaledVector(siphonDir, 0.08);
+  siphonHands.ok = on;
+  R.last.copy(R.B.Spine.quaternion);
+}
+let siphonPushLast = 0;
 // squareUp: a borrowed animation set can leave a fighter's torso turned on its new rig (the Golem's chest sat
 // some 30 degrees to his right, so a strafe read as running the other way and his jabs went off to the side).
 // Turn the named bones about the body's up axis after the animation has posed them, once per animated pose.
@@ -5132,6 +5241,7 @@ function squareUp() {
   renderer.render = (s, cam) => {
     if (introT > 0 && cam === camera) applyIntroCamera();
     squareUp();
+    if (siphonRig && performance.now() - siphonPushLast > 1) { const now = performance.now(); siphonPush(siphonPushLast ? Math.min(0.1, (now - siphonPushLast) / 1000) : 0); siphonPushLast = now; }
     if (twoHand && performance.now() - twoHandLast > 1) { // once per drawn frame, whichever camera draws it
       const now = performance.now(), dt = twoHandLast ? Math.min(0.1, (now - twoHandLast) / 1000) : 0;
       twoHandLast = now;
@@ -7007,7 +7117,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, get minions() { return minions; }, ach, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, get minions() { return minions; }, ach, siphonDir, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },

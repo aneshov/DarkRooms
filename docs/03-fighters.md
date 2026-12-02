@@ -37,7 +37,8 @@ Numbers live in `src/classes.js`. Move descriptions and tips shown in the game's
   rolls on through blows instead of being knocked out of the ball.
 - **Fairy:** floats and keeps drifting while casting in the air. Moonwell is a healing circle, Fae Ring a trap.
 - **Ghoul:** a starved undead with claws. Backstabs deal ×1.8, blood bolts mark the foe, and the dodge bursts into
-  red mist. Blood Siphon is an aimed life-stealing beam she pours while rooted.
+  red mist. Blood Siphon is an aimed life-stealing beam: she gathers it in her cupped hands at her hip, then thrusts
+  both palms out and pours it, and she can walk (at 60% speed) while it pours.
 - **Symbiote:** a swordswoman half-taken by a black parasite, with a huge ooze greatsword. A four-cut
   greatsword chain thrown with her whole body (down across from the right, down across from the left, a wide low reap, a
   leaping slam that finishes it), the greatsword dragged in both hands behind her, bent under its weight, a soaring leap that lands with the downward cut, and a Tendril
