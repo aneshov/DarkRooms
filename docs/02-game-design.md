@@ -78,6 +78,10 @@ All progress is local (browser storage, with a backup copy and export or import 
 - **Vows:** nine optional challenges per boss (for example, win without drinking).
 - **Vestments:** earned cosmetic looks (recolours, body patterns, auras). Never stat changes.
 - **Records:** best times, deepest runs, Gauntlet and Long Night completions, daily streaks.
+- **Achievements:** nineteen, on a page of the title menu (Achievements). Four are hidden (shown as ??? until
+  earned). Earning one drops a gold card from the top of the screen with a bell. "All four bosses" means the four
+  bosses of one Long Night; "a run" is a Long Night or a Gauntlet. Counters (kills, perfect dodges, wins per boss)
+  are kept in the profile and shown on the page.
 
 Nothing in progression changes combat power. Unlocks are derived from records, never stored separately, so they
 cannot drift out of sync.

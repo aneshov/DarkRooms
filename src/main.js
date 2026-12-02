@@ -18,6 +18,7 @@ import { createAudio } from './audio.js';
 import { createSpells } from './spells.js';
 import { createVestmentFx, vestmentPerks, applyVestmentLook } from './vestment-fx.js';
 import * as Prog from './progression.js';
+import { createTracker, ACHIEVEMENTS, achProgress } from './achievements.js';
 import { createGamepad, PAD } from './gamepad.js';
 import { createTwoHandGrip, solveTwoBone, solveGrip } from './two-hand.js';
 
@@ -66,6 +67,8 @@ const store = Prog.browserStorage();
 const loaded = Prog.loadProfile(store);
 let profile = loaded.profile;
 const settings = profile.settings;
+// Achievements (achievements.js): the tracker hears the fight's events; an award saves and drops the pop-up
+const ach = createTracker(profile, Prog.BOSS_KEYS, { onEarn: def => { achPopup(def); saveNow(); } });
 function saveNow() {
   const err = Prog.saveProfile(store, profile);
   if (err) toast(err);
@@ -323,7 +326,7 @@ const CREDITS = [
 let menuOpen = true;
 let menuIdx = 0;
 let menuT = 0; // seconds the menu has been up (the camera's slow circle)
-const menuButtons = ['m-start', 'm-options', 'm-exit']; // (Credits is hidden for now)
+const menuButtons = ['m-start', 'm-options', 'm-ach', 'm-exit']; // (Credits is hidden for now)
 function menuFocus(i) {
   menuIdx = (i + menuButtons.length) % menuButtons.length;
   menuButtons.forEach((id, k) => $(id).classList.toggle('on', k === menuIdx));
@@ -366,7 +369,7 @@ $('sel-back').onclick = () => selBack?.();
 // Esc on a select screen goes back one step, unless an overlay is open (Esc closes that first)
 window.addEventListener('keydown', e => {
   if (e.code !== 'Escape' || menuOpen || !selBack || !shown('sel-back')) return;
-  if (settingsOpen() || shown('credits') || shown('howto') || shown('boons')) return;
+  if (settingsOpen() || shown('credits') || shown('achievements') || shown('howto') || shown('boons')) return;
   e.preventDefault();
   selBack();
 });
@@ -377,6 +380,61 @@ $('m-credits').onclick = () => {
   $('credits').classList.remove('hidden');
 };
 $('credits-close').onclick = () => $('credits').classList.add('hidden');
+$('m-ach').onclick = () => { renderAchievements(); $('achievements').classList.remove('hidden'); };
+$('ach-close').onclick = () => $('achievements').classList.add('hidden');
+function renderAchievements() {
+  const got = profile.ach.got;
+  $('ach-sum').textContent = `${Object.keys(got).length} / ${ACHIEVEMENTS.length} earned`;
+  $('ach-body').innerHTML = ACHIEVEMENTS.map(a => {
+    const have = !!got[a.id], secret = a.hidden && !have;
+    const pr = !have && achProgress(profile, a.id, Prog.BOSS_KEYS);
+    return `<div class="ach-row${have ? ' got' : ''}"><div class="ach-ico">${secret ? '?' : '<i></i>'}</div>`
+      + `<div class="ach-txt"><div class="ach-n">${secret ? '???' : a.name}</div><div class="ach-d">${secret ? 'A hidden achievement.' : a.desc}</div></div>`
+      + (pr ? `<div class="ach-p">${pr[0]} / ${pr[1]}</div>` : '') + `</div>`;
+  }).join('');
+}
+// The pop-up: drops from the top with a ding, one at a time if several land together
+const achQueue = [];
+let achShowing = false;
+let dingCtx = null;
+function achDing() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    dingCtx ||= new C();
+    if (dingCtx.state !== 'running') dingCtx.resume?.();
+    const t = dingCtx.currentTime + 0.02, vol = 0.22 * (settings.sfx ?? 1);
+    if (vol <= 0) return;
+    // A small bell: two bright partials struck together, then a higher one a beat later
+    for (const [f, at, g, len] of [[1318.5, 0, 1, 1.4], [2637, 0, 0.35, 0.8], [1975.5, 0.13, 0.8, 1.6], [3951, 0.13, 0.25, 0.7]]) {
+      const o = dingCtx.createOscillator(), v = dingCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      v.gain.setValueAtTime(0.0001, t + at);
+      v.gain.exponentialRampToValueAtTime(vol * g, t + at + 0.006);
+      v.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+      o.connect(v).connect(dingCtx.destination);
+      o.onended = () => { o.disconnect(); v.disconnect(); };
+      o.start(t + at);
+      o.stop(t + at + len + 0.05);
+    }
+  } catch (e) { /* no audio: the pop-up still shows */ }
+}
+function achPopup(def) {
+  achQueue.push(def);
+  if (!achShowing) achNext();
+}
+function achNext() {
+  const def = achQueue.shift();
+  const pop = $('ach-pop');
+  if (!def) { achShowing = false; return; }
+  achShowing = true;
+  pop.querySelector('.ap-n').textContent = def.name;
+  pop.querySelector('.ap-d').textContent = def.desc;
+  pop.classList.add('show');
+  achDing();
+  setTimeout(() => { pop.classList.remove('show'); setTimeout(achNext, 500); }, 3800);
+}
 $('m-exit').onclick = () => {
   window.close(); // only works for windows a script opened; otherwise say goodbye
   setTimeout(() => $('goodbye').classList.remove('hidden'), 150);
@@ -386,9 +444,10 @@ menuButtons.forEach((id, k) => $(id).addEventListener('pointerenter', () => menu
 // While the menu (or one of its pages) is up, the select screens underneath ignore the keyboard
 window.addEventListener('keydown', e => {
   if (!menuOpen || settingsOpen()) return;
-  const page = !$('credits').classList.contains('hidden') ? 'credits' : !$('goodbye').classList.contains('hidden') ? 'goodbye' : null;
+  const page = !$('credits').classList.contains('hidden') ? 'credits' : !$('achievements').classList.contains('hidden') ? 'achievements' : !$('goodbye').classList.contains('hidden') ? 'goodbye' : null;
   if (page) {
-    if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') $(page === 'credits' ? 'credits-close' : 'goodbye-back').click();
+    if (page === 'achievements' && /^(KeyW|KeyS|ArrowUp|ArrowDown)$/.test(e.code)) $('ach-body').scrollTop += /W|Up/.test(e.code) ? -60 : 60;
+    else if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyJ' || e.code === 'KeyK') $({ credits: 'credits-close', achievements: 'ach-close', goodbye: 'goodbye-back' }[page]).click();
   } else if (e.code === 'ArrowUp' || e.code === 'KeyW') menuFocus(menuIdx - 1);
   else if (e.code === 'ArrowDown' || e.code === 'KeyS') menuFocus(menuIdx + 1);
   else if (e.code === 'Enter' || e.code === 'Space') $(menuButtons[menuIdx]).click();
@@ -407,7 +466,7 @@ const shown = id => { const el = $(id); return !!el && !el.classList.contains('h
 const padKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
 const NAV_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 // Overlays of buttons, topmost first, with the button that backs out of each
-const PAD_LAYERS = [['boons', null], ['insight', 'insight-close'], ['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'],
+const PAD_LAYERS = [['boons', null], ['insight', 'insight-close'], ['settings', 'settings-close'], ['progress', 'progress-close'], ['credits', 'credits-close'], ['achievements', 'ach-close'],
   ['goodbye', 'goodbye-back'], ['howto', null], ['pause', 'resume-btn'], ['died', null], ['won', null]];
 function setPadPrompts(on) {
   if (document.body.classList.contains('pad') !== on) document.body.classList.toggle('pad', on);
@@ -1763,7 +1822,7 @@ gauntletOrder = wavesMode ? [...WAVE_BOSSES] : endless ? [boss.def.key] : gauntl
 queueNextFoe();
 if (wavesMode) {
   horde = new Horde(scene, await loadModel('assets/models/class-skeleton.glb'));
-  horde.onKill = m => { fight.hits++; earnUltimate('damage', m.maxHp * 1.5); };
+  horde.onKill = m => { fight.hits++; ach.kill(); earnUltimate('damage', m.maxHp * 1.5); };
 }
 $('boss-name').textContent = stageTag() + boss.def.name + (trialRun ? ' · Daily Trial' : '') + (depth ? ` · Depth ${Prog.ROMAN[depth]}` : '');
 document.querySelector('#won p').textContent = gauntlet ? `The Gauntlet is conquered. ${['Four', 'Five', 'Six', 'Seven', 'Eight'][Prog.GAUNTLET_ORDER.length - 4] || Prog.GAUNTLET_ORDER.length} names, taken.` : `${boss.def.name} has fallen.`;
@@ -2470,6 +2529,7 @@ function tryAttack(kind) {
   }
   lightChain = kind === 'light' ? lightChain + 1 : 0;
   attack = { ...cfg, kind, t: 0, hit: false, side: lightChain % 2 ? 1 : -1, targetLocked: !!lockTarget() };
+  ach.attacked();
   const melee = !cfg.projectile && !cfg.summon && !cfg.roll && !cfg.nova;
   // The Symbiote: the swing after a Tendril pull lands harder
   if (melee && empowerT > 0) { attack.dmg *= cls.ability?.empower || 1.5; attack.poise *= 1.3; attack.empowered = true; empowerT = 0; }
@@ -3198,6 +3258,7 @@ function tryHeal() {
   if (!running || ended || !player.active || hitstop > 0 || hurtT > 0 || flasks <= 0 || healT > 0 || dodgeT > 0 || attack) return false;
   flasks--;
   fight.flasks++;
+  ach.flask();
   healT = 1.1;
   healed = false;
   player.setMoveSpeed(1.5, 1.5);
@@ -3238,6 +3299,7 @@ function hurtPlayer(rawDmg, from) {
   if (iframes > 0) {
     if (dodgeT > 0 && !dodgeRewarded) {
       dodgeRewarded = true;
+      ach.evade(true, !bossAway);
       if (cls.counter) {
         counterT = cls.counter.window;
         const pp = player.position;
@@ -3261,6 +3323,7 @@ function hurtPlayer(rawDmg, from) {
   dmg = kitShield(dmg);
   const lost = Math.min(hp, dmg);
   hp = Math.max(0, hp - dmg);
+  if (lost > 0) ach.hurt(hp, MAX_HP);
   fight.hits++;
   if (boss.phase === 2) fight.hitsP2++;
   earnUltimate('hurt', lost);
@@ -3300,7 +3363,7 @@ function hurtPlayer(rawDmg, from) {
   healT = 0;
   player.setMoveSpeed(0, 0);
   spawnSparks(new THREE.Vector3(p.x, p.y + 1.2, p.z), 10);
-  if (hp <= 0) endGame(false);
+  if (hp <= 0) { ach.died(gameTime, flasks, maxFlasks()); endGame(false); }
   return true;
 }
 // Chip damage with no knockdown (Morgrath's burning ground, Ymir's breath). A roll's i-frames pass it.
@@ -3313,6 +3376,7 @@ function chipPlayer(rawDmg) {
   dmg = kitShield(dmg);
   if (dmg >= hp) return hurtPlayer(rawDmg, player.position); // the killing tick is a real blow
   hp -= dmg;
+  if (dmg > 0) ach.hurt(hp, MAX_HP);
   hurtFlash = Math.max(hurtFlash, 0.35);
   return true;
 }
@@ -3368,6 +3432,7 @@ function endGame(won) {
   hitstop = 0;
   clearTimeout(endTimer);
   if (won) setTimeout(() => sfx('victory', { vol: 0.9, jitter: 0, reverb: 0.6 }), 2600);
+  ach.runEnded(won, wavesMode ? 'waves' : gauntlet && !endless ? 'gauntlet' : 'fight');
   // Record the attempt once, save, and fill in the results card while the death/victory beat plays
   let report = null;
   try {
@@ -3503,6 +3568,7 @@ function resetGame() {
   staminaPool.reset();
   flasks = maxFlasks();
   Object.assign(fight, { t0: gameTime, hits: 0, hitsP2: 0, flasks: 0, ult: false });
+  ach.startRun(gameTime);
   revived = false;
   projectiles.forEach(retireProjectile);
   projectiles.length = 0;
@@ -3610,6 +3676,7 @@ async function nextFoe() {
   gauntletSwap(gStage + 1);
   if (endless) { depth = Prog.endlessDepth(gStage + 1); applyDepth(); }
   if (wavesMode) { wave = gStage * 5 + 1; startWave(); }
+  ach.startFight(gameTime);
   hp = boon('mend') ? MAX_HP : Math.min(MAX_HP, hp + MAX_HP * 0.5); // wounds only half close
   flasks = maxFlasks();
   revived = false;
@@ -3653,6 +3720,7 @@ function updateWaves(dt) {
   if (horde.remaining > 0) return;
   if (!waveClearT) {
     waveClearT = 3.2;
+    ach.waveCleared();
     showBanner((wave % 5) === 4 ? `Wave ${wave} Cleared · ${boss.def.short} Comes` : `Wave ${wave} Cleared`);
     sfx('ultready', { vol: 0.5, jitter: 0, reverb: 0.5 });
     return;
@@ -3712,7 +3780,10 @@ function chooseBoon(done) {
 let airJumpUsed = false;
 let floatT = 0;
 let floatFx = 0;
+let wasGrounded = true;
 function updateAirAbilities(dt) {
+  if (wasGrounded && !player.grounded && player.velocity.y > 1 && running && !ended) ach.jumped();
+  wasGrounded = player.grounded;
   if (player.grounded) {
     airJumpUsed = false;
     floatT = 0;
@@ -5114,6 +5185,7 @@ function beginFight() {
   running = true;
   fight.t0 = gameTime;
   gauntletT0 = gameTime;
+  ach.startRun(gameTime);
   stopTitleMusic(); // hand over to the boss theme
   setBossMusic();
   music.play().catch(() => {});
@@ -6527,6 +6599,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
 function bossFelled() {
   if (bossFelled.last === boss && bossFelled.at === gameTime) return;
   bossFelled.last = boss; bossFelled.at = gameTime;
+  ach.bossFelled(boss.def.key, hp, MAX_HP, { longNight: wavesMode });
   showBanner('');
   sfx(boss.def?.sfx?.death, { at: boss.pos, vol: 1, reverb: 0.7 });
   audio.say(boss.def?.sfx?.voice.death);
@@ -6934,7 +7007,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, get minions() { return minions; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, get minions() { return minions; }, ach, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
