@@ -27,7 +27,7 @@ Fights last a few minutes. A loss should teach something specific.
 - **Ultimate:** a meter filled mainly by dealing damage (dealing 45% of the boss's health fills it), plus small,
   capped bonuses for timed evades and for taking damage. Each fighter's ultimate is a big, distinct moment.
 - **Two abilities** (E and C) per fighter on cooldowns. Always active moves (see `01-vision.md`).
-- **Lock-on** (Q) aims attacks, homing and steering at the target. Unlocked attacks commit to the camera's
+- **Lock-on** (Q) holds the camera on the target (the mouse does not turn it until Q lets go) and aims attacks, homing and steering at the target. Unlocked attacks commit to the camera's
   direction with no aim assist.
 - **Poise:** hits build poise damage on the boss. Breaking it staggers him, opening a punish window.
 
@@ -84,5 +84,5 @@ cannot drift out of sync.
 ## Controls
 
 Keyboard and mouse: WASD move, mouse look, left and right click for light and heavy, Shift dodge (hold to sprint),
-Space jump, E and C abilities, F ultimate, R flask, Q lock-on, Esc pause. A standard gamepad is fully supported,
+Space jump, E and C abilities, F ultimate, R flask, Q lock-on, Esc pause; J and K are light and heavy for keyboard-only play. A standard gamepad is fully supported,
 including menus. On-screen prompts follow the last device used. See the project README for the full table.

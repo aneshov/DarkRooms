@@ -157,10 +157,13 @@ const SHARED_SFX = ['dodge', 'jump', 'flask', 'hurt', 'die', 'victory', 'ultread
 // ---------- Settings overlay (title and pause) ----------
 // Mouse look lives in rosie/roseblox.js (kept unchanged), so sensitivity and invert-Y scale the raw mouse
 // deltas before it sees them; fractions are carried so slow movements aren't lost to rounding.
+// While locked on, the mouse does not turn the view at all: the camera stays on the target (Q lets go).
+let lookLocked = false;
 {
   let carryX = 0, carryY = 0;
   window.addEventListener('mousemove', e => {
     if (!e.isTrusted || !document.pointerLockElement) return;
+    if (lookLocked) { e.stopImmediatePropagation(); return; }
     const k = settings.sens, inv = settings.invertY ? -1 : 1;
     if (k === 1 && inv === 1) return;
     e.stopImmediatePropagation();
@@ -223,8 +226,8 @@ function renderInsight() {
   $('ins-title').textContent = c.name;
   $('ins-body').innerHTML = `<div class="ins-role">${esc(g.role || '')}</div><p>${esc(c.desc || '')}</p>`
     + `<div class="ins-head">Moves</div>`
-    + row(key('Left click', 'RB'), 'Light attack', g.light || '')
-    + row(key('Right click', 'RT'), 'Heavy attack', g.heavy || '')
+    + row(key('Left click / J', 'RB'), 'Light attack', g.light || '')
+    + row(key('Right click / K', 'RT'), 'Heavy attack', g.heavy || '')
     + row(key('Shift', 'B'), 'Dodge', (g.dodge || '') + ' Hold it after a roll to sprint.')
     + `<div class="ins-head">Abilities</div>`
     + slot(c.ownAbility, key('E', 'LB')) + slot(c.abilityC, key('C', 'LT'))
@@ -3079,6 +3082,7 @@ function updateLockOn(dt) {
   if (lockedOn && lockFoe && (ended || !bossAway || lockFoe.pos.distanceTo(player.position) > LOCK_RANGE + 8)) { lockedOn = false; lockFoe = null; }
   if (!lockedOn) lockFoe = null;
   lockMarker.visible = lockedOn;
+  lookLocked = lockedOn && running && !ended;
   if (!lockedOn) return;
   const lt = lockTarget();
   if (!lt) return;
@@ -4827,6 +4831,9 @@ window.addEventListener('keydown', e => {
 function fightPress(code, repeat = false) {
   const e = { code, repeat };
   if (e.code === 'KeyF' && !e.repeat) requestAction('ultimate');
+  // J and K: light and heavy for players on the keyboard alone
+  if (e.code === 'KeyJ' && !e.repeat) requestAction('light');
+  if (e.code === 'KeyK' && !e.repeat) requestAction('heavy');
   if (e.code === 'Space' && !e.repeat && running && !ended && player.active && player.grounded && dodgeT <= 0) sfx('jump', { vol: 0.45 });
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
     requestAction('dodge');
@@ -6837,7 +6844,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },

@@ -45,13 +45,13 @@ Pick a fighter, pick a boss, and learn him. Every boss has his own moveset, aren
 | Action | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left stick / right stick |
-| Light / heavy attack | Left click / right click | RB / RT |
+| Light / heavy attack | Left click / right click (or J / K) | RB / RT |
 | Dodge (hold to sprint) | Shift | B |
 | Jump | Space | A |
 | Abilities | E and C | LB and LT |
 | Ultimate | F | Y |
 | Drink a flask | R | X |
-| Lock on | Q (in horde waves the mouse wheel switches target) | R3 |
+| Lock on (holds the camera on the target) | Q (in horde waves the mouse wheel switches target) | R3 |
 | Pause | Esc | Start |
 
 ## How it's built
