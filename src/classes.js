@@ -17,6 +17,7 @@ export const CLASSES = {
       story: 'Once sworn to a king who no longer breathes, he was cast out for refusing to burn a village. Now he walks the dark rooms alone, seeking an oath worth dying for.',
       model: 'assets/models/Meshy_AI_ps2_knight_rigged_compact_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/blue-knight.glb', // borrow the original knight's animations
+      extraClips: ['Sword_Block', 'OverhandThrow'], // Bulwark raises the guard; Shield Throw is a full overhand hurl
       weapon: 'assets/models/ps2_dark_sword_low_mb.glb', weaponH: 1.2, grip: 0.2,
       height: 1.8, hp: 110, stamina: 110, speed: 7.5, armor: 0.15, atkSpeed: 0.95, // EHP 129, steady swings
       // Oathbound: a roll that a blow passes through readies a counter (the next melee hit within the window)
@@ -57,7 +58,7 @@ export const CLASSES = {
       weapon: 'assets/models/Meshy_AI_ps2_staff_game_ready_1114115447_texture.glb', weaponH: 1.7, grip: 0.62, gripAim: [0, 1, 0.3],
       height: 1.8, hp: 95, stamina: 120, speed: 7.5, armor: 0, echoEvery: 3, // EHP 95, safe at range
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 20 },
-      light: { cost: 15, dmg: 24, poise: 7, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 32, size: 0.22, color: 0x7fb8ff, homing: 0.9, count: 1 } },
+      light: { cost: 15, dmg: 19, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 32, size: 0.22, color: 0x7fb8ff, homing: 0.65, count: 1 } }, // was 24 dmg, 0.9 homing: too strong
       heavy: { cost: 36, dmg: 70, poise: 30, range: 0, clips: ['OverhandThrow'], projectile: { speed: 17, size: 0.55, color: 0xa070ff, homing: 2.0, count: 1, look: 'void' } },
       // Ultimate (F): pulls dying stars from the sky in a meteor storm around the boss
       ult: { type: 'starfall', name: 'Starfall', active: 3.5, desc: 'Calls a storm of dying stars down upon the foe.', clip: 'Spell_Simple_Enter' },
@@ -72,16 +73,16 @@ export const CLASSES = {
       model: 'assets/models/ps2_necromancer_rigged.glb',
       animSource: 'assets/models/necromancer-rig2.glb', // borrow the original necromancer's animations
       weapon: 'assets/models/ps2_scythe_game_ready.glb', weaponH: 1.9, grip: 0.55, gripAim: [0, 1, 0.3],
-      height: 1.8, hp: 100, stamina: 110, speed: 7.3, armor: 0, // EHP 100 + thrall healing
+      height: 1.8, hp: 115, stamina: 110, speed: 7.3, armor: 0, // EHP 115 + thrall healing
       dodge: { speed: 11, time: 0.45, iframes: 0.23, cost: 20 },
       // Light: a straight, fast bone shard (barely homes, so you have to aim)
       light: { cost: 14, dmg: 20, poise: 6, range: 0, clips: ['Spell_Simple_Shoot'], projectile: { speed: 30, size: 0.18, color: 0x5fffd0, homing: 0.5, count: 1, look: 'soul' } },
-      // Heavy: raise 2 skeleton thralls (max 3 alive, they crumble after a while or when caught in the boss's attacks)
+      // Heavy: raise 2 skeleton thralls (max 5 alive, they crumble after a while or when caught in the boss's attacks)
       heavy: { cost: 42, dmg: 0, poise: 0, range: 0, clips: ['Spell_Simple_Enter'], minDuration: 0.85,
-        summon: { model: 'assets/models/class-skeleton.glb', count: 2, max: 3, life: 12, dmg: 8, poise: 4, toughness: 3, rate: 1.3, speed: 6.5, height: 1.25, heal: 0.6 } },
+        summon: { model: 'assets/models/class-skeleton.glb', count: 2, max: 5, life: 15, dmg: 14, poise: 6, toughness: 5, rate: 1.1, speed: 7.5, height: 1.25, heal: 1.2 } },
       // Ultimate (F): the grave opens - a full legion of thralls rises and a soul-drain tears life from the boss
-      ult: { type: 'legion', name: 'Legion of the Grave', active: 8, desc: 'Raises five spectral thralls for 8s and siphons the foe\'s soul to heal you.', clip: 'Spell_Simple_Enter' },
-      ability: { type: 'burst', name: 'Corpse Burst', cooldown: 7, radius: 3.4, dmg: 30, poise: 14, heal: 0.04 }, // E: detonate the thralls
+      ult: { type: 'legion', name: 'Legion of the Grave', active: 8, desc: 'Raises ten spectral thralls for 8s, on top of the ones you have, and siphons the foe\'s soul to heal you.', clip: 'Spell_Simple_Enter' },
+      ability: { type: 'burst', name: 'Corpse Burst', cooldown: 5, radius: 3.4, dmg: 30, poise: 14, heal: 0.04 }, // E: detonate the thralls
       bars: { vigor: 2, might: 3, agility: 3 },
     },
     golem: {
@@ -92,20 +93,21 @@ export const CLASSES = {
       model: 'assets/models/Meshy_AI_ps2_dark_golem_rigged_20261114_animated_mixamo_All_animation.glb',
       animSource: 'assets/models/golem-rig2.glb', refPose: ['Walk', 'Walking'], // borrow the original golem's animations (T-pose skin)
       previewIdle: { src: 'assets/models/golem-rig2.glb', clip: 'Crouch_Idle_Loop' }, // a hulking crouch on the select screen
+      squareUp: { Hips: 0.2, Spine: 0.34 }, // his borrowed animations leave the torso turned right: square it to his front
       ball: 'assets/models/ps2_dark_boulder_ball.glb', // what he turns into for the rolling heavy
       // Hold Space: roll around as a boulder, faster, with light contact damage
       ballForm: { holdTime: 0.2, speedMul: 1.35, dmg: 8, poise: 3, cooldown: 0.9 },
       weapon: null,
-      height: 2.6, hp: 110, stamina: 105, speed: 6.6, armor: 0.25, atkSpeed: 0.85, // EHP 147, slowest but hardest hits
+      height: 2.6, hp: 120, stamina: 105, speed: 6.6, armor: 0.25, atkSpeed: 0.85, // EHP 160, slowest but hardest hits
       dodge: { speed: 9.5, time: 0.48, iframes: 0.20, cost: 24 },
-      light: { cost: 18, dmg: 48, poise: 18, range: 3.0, clips: ['Punch_Jab', 'Punch_Cross'] },
+      light: { cost: 18, dmg: 58, poise: 24, range: 3.2, clips: ['Punch_Jab', 'Punch_Cross'] }, // was 48 / 18: too weak
       // Heavy: curls into a boulder and rolls where he is aimed. A big committed move: 4 s cooldown, a slow
       // unroll to punish, and it only steers toward the boss when launched at him. (Was 95 dmg / 55 poise /
       // 32 stamina, always homing and spammable: two charges staggered a boss for a free critical.)
-      heavy: { cost: 42, dmg: 62, poise: 30, range: 0, clips: [], roll: { speed: 16, time: 0.8, tuck: 0.25, unroll: 0.55, cooldown: 4, steer: 1.5 } },
+      heavy: { cost: 42, dmg: 82, poise: 40, range: 0, clips: [], roll: { speed: 16, time: 0.8, tuck: 0.25, unroll: 0.55, cooldown: 4, steer: 1.5 } },
       // Ultimate (F): slams the earth three times sending out quakes; runes harden his stone skin
       ult: { type: 'quake', name: 'Earthshatter', active: 6, desc: 'Three seismic slams crack the arena; runes harden his skin for 6s.', clip: 'Punch_Cross' },
-      ability: { type: 'tremor', name: 'Tremor', cooldown: 8, radius: 5, dmg: 30, poise: 48 }, // E: a stomp that rocks him
+      ability: { type: 'tremor', name: 'Tremor', cooldown: 7, radius: 5.5, dmg: 44, poise: 55 }, // E: a stomp that rocks him
       bars: { vigor: 5, might: 3, agility: 1 },
     },
     fairy: {
@@ -269,7 +271,7 @@ export const CLASSES = {
     werewolf: {
       name: 'Werewolf',
       desc: 'A cursed beast of tooth and claw. Relentless clawing combos and savage pouncing lunges.',
-      trait: 'Bloodlust: claw hits heal you for 10% of the damage dealt.',
+      trait: 'Blood Moon: only the beast feeds. In his frenzy and with Throat Tear, the blood he draws heals him.',
       story: 'A huntsman bitten on the night the Warden\'s fires swallowed the moon. The curse took his name and his family, but not his memory of who lit the flames. Now the beast hunts the hunter.',
       // Ash-grey form in the Blood Moon beast's art style (Meshy, from a render of the beast), so the
       // transformation reads as the same creature powering up. Retargeted like the beast: no reference pose.
@@ -279,7 +281,7 @@ export const CLASSES = {
       // a predator; the upright idle leaned back and the plain run flung his long arms out like a T
       clipSwap: { Idle: 'Sword_Idle', Run: 'Sprint_Loop' },
       weapon: null, doubleJump: true, hitStyle: 'claw',
-      height: 2.2, hp: 105, stamina: 120, speed: 8.2, armor: 0.1, lifesteal: 0.1, atkSpeed: 1.45, // EHP 117 + lifesteal, fast claws
+      height: 2.2, hp: 105, stamina: 120, speed: 8.2, armor: 0.1, atkSpeed: 1.45, // EHP 117, fast claws (no lifesteal in his base form: it was far too strong)
       dodge: { speed: 11.5, time: 0.43, iframes: 0.24, cost: 17 },
       // Light: quick flowing claw swipes that glide forward a little
       // (unarmed one-handed slashes read as low claw rakes; boxing jabs looked goofy on a beast). minDuration keeps
@@ -290,7 +292,7 @@ export const CLASSES = {
       // Ultimate (F): howls at a blood moon and enters a frenzy - harder hits, improved lifesteal, cheaper actions
       // form: during the frenzy he becomes the Blood Moon beast (Meshy model, 9.5k tris, 1024px texture, 0.9 MB),
       // it plays the werewolf's clips on the same playheads, plus its own transformation roar (main.js)
-      ult: { type: 'frenzy', name: 'Blood Moon Frenzy', active: 6, desc: 'A howl summons the blood moon and he becomes the beast: 6s of +30% damage, 25% total lifesteal and half stamina costs.', clip: 'Idle_Rail_Call',
+      ult: { type: 'frenzy', name: 'Blood Moon Frenzy', active: 6, desc: 'A howl summons the blood moon and he becomes the beast: 6s of +30% damage, 10% lifesteal and half stamina costs.', clip: 'Idle_Rail_Call',
         form: { model: 'assets/models/ps2_blood_moon_werewolf_rigged.glb', height: 2.9 } },
       ability: { type: 'howl', name: 'Savage Howl', cooldown: 9, radius: 6, dmg: 20, poise: 55 }, // E: a staggering roar
       bars: { vigor: 3, might: 3, agility: 4 },
@@ -341,16 +343,16 @@ export const CLASSES = {
 // Severance, Parasite Snare, Smoke Bomb, Kunai Fan, Pounce, Rend.)
 const ABILITY_C = {
   plague: { type: 'zone', aim: true, range: 16, name: 'Miasma Flask', desc: 'Lob a flask where you aim: it bursts into a green cloud for 6s that hurts what stands in it and feeds it Blight.', cooldown: 13, radius: 4, time: 6, dps: 14, blightEvery: 1, color: 0x7aff5a },
-  knight: { type: 'volley', name: 'Shield Throw', desc: 'Hurl your shield spinning at the foe: it hits hard and knocks the poise out of what it strikes.', cooldown: 10, dmg: 34, poise: 40, projectile: { speed: 28, size: 0.8, color: 0xffe0a0, homing: 0.7, count: 1, spread: 0, look: 'shuriken' } },
+  knight: { type: 'volley', name: 'Shield Throw', desc: 'Hurl your shield spinning at the foe with your whole body: it hits hard, rocks him off balance and bursts in holy light.', cooldown: 8, dmg: 58, poise: 62, clip: 'OverhandThrow', projectile: { speed: 30, size: 1.15, color: 0xffe0a0, homing: 0.9, count: 1, spread: 0, look: 'shuriken', flare: [0xffe0a0, 0xffffff, 0xffc060] } },
   samurai: { type: 'volley', name: 'Crescent Moon', desc: 'A flying cut: a crescent of steel races out along the ground, slicing whatever it passes.', cooldown: 9, dmg: 40, poise: 22, projectile: { speed: 34, size: 1.4, color: 0xff8aa8, homing: 0.3, count: 1, spread: 0, look: 'rift' } },
   mage: { type: 'rune', name: 'Gravity Rune', desc: 'Mark a spot (your target, or where you aim): a beat later it collapses in a violet implosion. Lead him onto it.', cooldown: 12, range: 16, delay: 0.9, radius: 3.6, dmg: 60, poise: 42, color: 0xa070ff },
-  necromancer: { type: 'swap', name: 'Soul Swap', desc: 'Trade places with the thrall nearest the foe, bursting in grave-fire where you arrive.', cooldown: 8, radius: 3.2, dmg: 30, poise: 18, color: 0x5fffd0 },
-  golem: { type: 'volley', name: 'Boulder Toss', desc: 'Heave a boulder that crushes what it hits.', cooldown: 9, dmg: 48, poise: 34, projectile: { speed: 24, size: 1.3, color: 0xb0a080, homing: 0.4, count: 1, spread: 0, look: 'star' } },
+  necromancer: { type: 'swap', name: 'Soul Swap', desc: 'Trade places with the thrall nearest the foe, bursting in grave-fire where you arrive.', cooldown: 5, radius: 3.2, dmg: 30, poise: 18, color: 0x5fffd0 },
+  golem: { type: 'volley', name: 'Boulder Toss', desc: 'Heave a boulder that crushes what it hits.', cooldown: 8, dmg: 62, poise: 40, projectile: { speed: 24, size: 1.3, color: 0xb0a080, homing: 0.4, count: 1, spread: 0, look: 'star' } },
   fairy: { type: 'trap', name: 'Fae Ring', desc: 'Grow a ring of toadstools at your feet: when he steps into it he falls asleep for 2s (sleepers take more damage).', cooldown: 16, radius: 2.6, sleep: 2, dmg: 10, poise: 0, arm: 0.6, life: 15, color: 0xffa8f0 },
   shade: { type: 'zone', name: 'Blood Pool', desc: 'Spill a pool of blood that eats at foes for 5s, and drink from it.', cooldown: 15, radius: 3.8, time: 5, dps: 22, drain: 0.4, color: 0xa0081c },
   riftblade: { type: 'nova', name: 'Spike Burst', desc: 'Black spikes burst from your body, impaling everything within 4.5 m.', cooldown: 11, radius: 4.5, dmg: 42, poise: 26, color: 0xa8a8bc },
   shinobi: { type: 'parry', name: 'Substitution', desc: 'For a moment, a blow that would land hits a log instead: you vanish in smoke and reappear behind him with a cut.', cooldown: 9, time: 0.8, riposte: 'behind', log: true, reach: 14, dmg: 42, poise: 18, color: 0x9affd0 },
-  werewolf: { type: 'dash', name: 'Throat Tear', desc: 'Lunge 7 m onto the foe and bite: you drink half of the damage it deals.', cooldown: 10, dist: 7, dmg: 48, poise: 20, drain: 0.5, color: 0xff3030 },
+  werewolf: { type: 'dash', name: 'Throat Tear', desc: 'Lunge 7 m onto the foe and bite: you drink a quarter of the damage it deals.', cooldown: 10, dist: 7, dmg: 48, poise: 20, drain: 0.25, color: 0xff3030 },
 };
 const ABILITY_E_DESC = {
   plague: 'Speak the word: all the Blight on the foe bursts, wherever he stands. More Blight, a bigger blast, a longer stagger, and it mends you a little.',
@@ -390,13 +392,13 @@ const INSIGHT = {
     dodge: 'A quick roll. He can double-jump.',
     tips: ['Flow: each clean hit speeds his blade up (up to 30%); taking a hit breaks it.', 'Use the heavy to close distance or slip through a blow.'] },
   mage: { role: 'Ranged · caster',
-    light: 'Arcane bolts that home in when you are locked on. Every third one splits into three.',
+    light: 'Arcane bolts that home in a little when you are locked on. Every third one splits into three.',
     heavy: 'A slow void orb that hits hard and staggers.',
     dodge: 'A roll, costlier than most.',
     tips: ['Keep your distance and use Blink (E) to escape when he closes in.', 'Lock on (Q) for homing; free-aimed spells fly where the camera looks.'] },
   necromancer: { role: 'Ranged · summoner',
     light: 'Bone shards thrown from range.',
-    heavy: 'Raise two skeleton thralls (up to three at once) that fight for 12 s; their hits heal you.',
+    heavy: 'Raise two skeleton thralls (up to five at once) that fight for 15 s; their hits heal you.',
     dodge: 'A roll.',
     tips: ['Keep thralls up so he splits his attention.', 'Corpse Burst (E) detonates your thralls for big damage.'] },
   golem: { role: 'Melee · tank',
@@ -423,7 +425,7 @@ const INSIGHT = {
     light: 'Clawing swipes that lunge forward a little.',
     heavy: 'A savage pounce that leaps onto the foe.',
     dodge: 'A roll. He can double-jump.',
-    tips: ['Bloodlust: claw hits heal you for 10% of the damage dealt, so stay on him.', 'Savage Howl (E) staggers him: howl when he is about to swing, then punish.'] },
+    tips: ['He only heals as the beast and with Throat Tear (C): save the frenzy for when you are hurt.', 'Savage Howl (E) staggers him: howl when he is about to swing, then punish.'] },
   fairy: { role: 'Ranged · support',
     light: 'Three sparks of pixie dust that strongly home in.',
     heavy: 'A fae-seed that bursts into a bloom, damaging the foe and healing you.',

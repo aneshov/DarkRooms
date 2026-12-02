@@ -73,7 +73,8 @@ All progress is local (browser storage, with a backup copy and export or import 
 
 - **Mastery:** experience per fighter from fights won and lost, with ranks and titles.
 - **Depths I to VII:** opt-in difficulty per boss, unlocked one at a time. Depths only make the boss harder
-  (health, tempo, rest, enrage threshold, damage; the deepest removes a flask).
+  (health, tempo, rest, enrage threshold, damage; the deepest removes a flask, but never in the Endless
+  Descent, which goes a depth deeper every round).
 - **Vows:** nine optional challenges per boss (for example, win without drinking).
 - **Vestments:** earned cosmetic looks (recolours, body patterns, auras). Never stat changes.
 - **Records:** best times, deepest runs, Gauntlet and Long Night completions, daily streaks.

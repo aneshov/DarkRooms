@@ -7,8 +7,8 @@
 | Knight | Melee, balanced | 110 / 110 / 7.5 | Bulwark | Shield Throw | Oath of Judgment |
 | Samurai | Melee, fast combos | 100 / 130 / 8.0 | Iai Counter | Crescent Moon | Thousand Petal Cut |
 | Mage | Ranged, caster | 95 / 120 / 7.5 | Blink | Gravity Rune | Starfall |
-| Necromancer | Ranged, summoner | 100 / 110 / 7.3 | Corpse Burst | Soul Swap | Legion of the Grave |
-| Golem | Melee, tank | 110 / 105 / 6.6 | Tremor | Boulder Toss | Earthshatter |
+| Necromancer | Ranged, summoner | 115 / 110 / 7.3 | Corpse Burst | Soul Swap | Legion of the Grave |
+| Golem | Melee, tank | 120 / 105 / 6.6 | Tremor | Boulder Toss | Earthshatter |
 | Fairy | Ranged, support | 82 / 120 / 8.4 | Moonwell | Fae Ring | Faerie Lullaby |
 | Ghoul | Melee, assassin | 88 / 125 / 8.6 | Carrion Leap | Blood Pool | Blood Siphon |
 | Symbiote | Melee, heavy hitter | 110 / 120 / 7.8 | Tendril | Spike Burst | Unbound |
@@ -21,15 +21,20 @@ Numbers live in `src/classes.js`. Move descriptions and tips shown in the game's
 
 ## What makes each one different
 
-- **Knight:** the counter fighter. A roll that a blow passes through, or a blow blocked by Bulwark, readies an
-  Oathbound Riposte (×1.6). His damage comes from reading the boss.
+- **Knight:** the counter fighter. A roll that a blow passes through, or a blow blocked by Bulwark (he raises his
+  guard), readies an Oathbound Riposte (×1.6). His damage comes from reading the boss. Shield Throw is a full-body
+  overhand hurl that hits hard (58, heavy poise) and bursts in light.
+- **Werewolf:** no lifesteal in his base form. He heals only as the Blood Moon beast (10% of melee damage) and with
+  Throat Tear (a quarter of its damage).
 - **Samurai:** Flow. Clean hits stack swing speed (+6% each, up to five); getting hit breaks it. Iai Counter is a
   stance that dashes through and cuts when struck. Double jump.
 - **Mage:** every third bolt splits in three. Blink repositions; Gravity Rune is a delayed eruption aimed with the
   camera.
-- **Necromancer:** raises thralls that fight for him; Corpse Burst detonates them and Soul Swap trades places with
-  one.
-- **Golem:** slow and heavy, rolls as a boulder (hold Space). Tremor is a high-poise stomp.
+- **Necromancer:** raises thralls that fight for him (up to five, 14 damage each, healing him as they hit);
+  Corpse Burst detonates them and Soul Swap trades places with one (both on 5 s cooldowns). His ultimate raises ten
+  more that count apart: raising thralls afterwards never crumbles the legion.
+- **Golem:** slow and heavy, rolls as a boulder (hold Space). Tremor is a high-poise stomp. The boulder charge (RMB)
+  rolls on through blows instead of being knocked out of the ball.
 - **Fairy:** floats and keeps drifting while casting in the air. Moonwell is a healing circle, Fae Ring a trap.
 - **Ghoul:** a starved undead with claws. Backstabs deal ×1.8, blood bolts mark the foe, and the dodge bursts into
   red mist. Blood Siphon is an aimed life-stealing beam she pours while rooted.

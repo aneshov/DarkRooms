@@ -323,7 +323,7 @@ const CREDITS = [
 let menuOpen = true;
 let menuIdx = 0;
 let menuT = 0; // seconds the menu has been up (the camera's slow circle)
-const menuButtons = ['m-start', 'm-options', 'm-credits', 'm-exit'];
+const menuButtons = ['m-start', 'm-options', 'm-exit']; // (Credits is hidden for now)
 function menuFocus(i) {
   menuIdx = (i + menuButtons.length) % menuButtons.length;
   menuButtons.forEach((id, k) => $(id).classList.toggle('on', k === menuIdx));
@@ -1304,7 +1304,8 @@ function renderStats(c) {
   const rows = [
     ['Vitality', ehp / 140, `${c.hp} HP${c.armor ? ` · ${Math.round(c.armor * 100)}% armor` : ''}`],
     ['Stamina', c.stamina / 125, `${c.stamina}`],
-    ['Might', (c.light.dmg / c.light.cost) / 2.2, c.heavy.summon ? `${c.light.dmg} · summons` : `${c.light.dmg} / ${c.heavy.dmg}`],
+    c.heavy.summon ? ['Might', (c.heavy.summon.dmg * c.heavy.summon.max) / 70, `${c.heavy.summon.max} thralls · ${c.heavy.summon.dmg} each`]
+      : ['Might', (c.light.dmg / c.light.cost) / 2.2, `${c.light.dmg} / ${c.heavy.dmg}`],
     ['Speed', c.speed / 8.8, `${c.speed} m/s`],
     ['Evasion', c.dodge.iframes / 0.28, `${c.dodge.iframes.toFixed(2)}s i-frames`],
   ];
@@ -2354,7 +2355,8 @@ const ATTACKS = {
 const MAX_HP = cls.hp;
 const MAX_ST = cls.stamina;
 const MAX_FLASKS = cls.flasks || 3;
-const maxFlasks = () => wavesMode ? 3 : (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + Prog.DEPTHS[depth].flasks) + boon('flask'));
+// (the Endless Descent goes deeper every round, but never takes a flask away for it)
+const maxFlasks = () => wavesMode ? 3 : (MUT.has('drought') ? 0 : Math.max(1, MAX_FLASKS + (endless ? 0 : Prog.DEPTHS[depth].flasks)) + boon('flask'));
 let running = false;
 kbInFight = () => { try { return running && !ended && player.active; } catch (e) { return false; } };
 let preFight = false; // at the arena door: the fighter is in the arena but the fight has not begun
@@ -2600,13 +2602,14 @@ const minionGltf = cls.heavy?.summon ? await loadModel(cls.heavy.summon.model) :
 
 function summonMinions(s) {
   // Respect the cap: the oldest thralls crumble to make room
-  const alive = minions.filter(m => !m.dying);
+  // (the ultimate's legion is counted apart: raising more never crumbles it, and it never crumbles these)
+  const alive = minions.filter(m => !m.dying && !!m.cfg.ultimate === !!s.ultimate);
   for (let i = 0; i < alive.length + s.count - s.max; i++) killMinion(alive[i]);
   const f = aimDirection();
   const side = new THREE.Vector3(-f.z, 0, f.x);
   for (let i = 0; i < s.count; i++) {
-    const off = (i - (s.count - 1) / 2) * 1.8;
-    const pos = new THREE.Vector3(player.position.x + f.x * 1.5 + side.x * off, 0, player.position.z + f.z * 1.5 + side.z * off);
+    const row = Math.floor(i / 5), inRow = Math.min(5, s.count - row * 5), off = (i % 5 - (inRow - 1) / 2) * 1.8;
+    const pos = new THREE.Vector3(player.position.x + f.x * (1.5 + row * 1.6) + side.x * off, 0, player.position.z + f.z * (1.5 + row * 1.6) + side.z * off);
     minions.push(makeMinion(s, pos));
     spawnSparks(new THREE.Vector3(pos.x, 0.5, pos.z), 10);
   }
@@ -2645,7 +2648,7 @@ function buildMinionRig(s) {
   return { group, mixer, clips };
 }
 if (cls.heavy?.summon) {
-  const most = Math.max(cls.heavy.summon.max || 0, cls.ult?.type === 'legion' ? 5 : 0) + cls.heavy.summon.count + 1;
+  const most = (cls.heavy.summon.max || 0) + (cls.ult?.type === 'legion' ? 10 : 0) + 1;
   for (let i = 0; i < most; i++) minionIdle.push(buildMinionRig(cls.heavy.summon));
 }
 function takeMinionRig(s) {
@@ -2965,6 +2968,7 @@ function updateProjectiles(dt) {
       if (pr.fx?.blight && boss.alive) addBlight(pr.fx.blight);
       if (pr.fx?.bloom) bloomBurst(pr.pos.clone(), pr.fx);
       else if (pr.fx?.dust) emitGlitter(pr.pos, pr.fx.dust, 10, 3);
+      if (pr.fx?.flare) { emitGlitter(pr.pos, pr.fx.flare, 40, 5); spells.hit('blade', pr.pos, camera, { color: pr.fx.color, heavy: true }); }
     }
   }
   let keep = 0;
@@ -3281,6 +3285,8 @@ function hurtPlayer(rawDmg, from) {
   sfx(hp <= 0 ? 'die' : 'hurt', { vol: hp <= 0 ? 1 : 0.85, reverb: hp <= 0 ? 0.6 : 0.25 });
   // Channelling the Ghoul's siphon: blows hurt but cannot stagger her out of it
   if (buff.siphon > 0 && hp > 0) { iframes = 0.35; return true; }
+  // The Golem's boulder charge rolls on through a blow (it used to be knocked out of the ball half-formed)
+  if (attack?.rollDir && !attack.rollDone && hp > 0) { iframes = 0.35; return true; }
   const p = player.position;
   const away = new THREE.Vector3(p.x - from.x, 0, p.z - from.z).normalize().multiplyScalar(9);
   player.setVelocity([away.x, 3, away.z]);
@@ -4301,7 +4307,7 @@ function tryUlt() {
     }
     case 'legion': { // Necromancer
       const s = cls.heavy?.summon;
-      if (s) summonMinions({ ...s, count: 5, max: 5, life: 8, dmg: 5, rate: 1.4, heal: 0, ultimate: true });
+      if (s) summonMinions({ ...s, count: 10, max: 10, life: 8, dmg: 8, rate: 1.3, heal: 0, ultimate: true });
       groundRing(here, 7, 0x5fffd0, 0.8);
       if (boss.alive) {
         // Soul siphon: a ghostly tether drains the boss
@@ -5020,12 +5026,41 @@ const introCam = new THREE.Vector3(), introLook = new THREE.Vector3();
 function introCamera(dt) {
   if (introT > 0) introT = Math.max(0, introT - dt);
 }
+// squareUp: a borrowed animation set can leave a fighter's torso turned on its new rig (the Golem's chest sat
+// some 30 degrees to his right, so a strafe read as running the other way and his jabs went off to the side).
+// Turn the named bones about the body's up axis after the animation has posed them, once per animated pose.
+const squareBones = (() => {
+  if (!cls.squareUp || !heroModel) return null;
+  const out = [];
+  for (const [name, angle] of Object.entries(cls.squareUp)) {
+    let bone = null;
+    heroModel.traverse(o => { if (!bone && o.isBone && o.name.replace(/^mixamorig\d*:?/i, '') === name) bone = o; });
+    if (bone) out.push({ bone, angle, last: new THREE.Quaternion() });
+  }
+  return out.length ? out : null;
+})();
+const _sqUp = new THREE.Vector3(), _sqR = new THREE.Quaternion(), _sqP = new THREE.Quaternion();
+function squareUp() {
+  if (!squareBones || !heroModel.visible) return;
+  player.visual.updateMatrixWorld(true);
+  _sqUp.set(0, 1, 0).applyQuaternion(player.visual.getWorldQuaternion(_sqP)).normalize();
+  for (const s of squareBones) {
+    if (s.bone.quaternion.equals(s.last)) continue; // the animation has not posed it again since the last turn
+    s.bone.parent.getWorldQuaternion(_sqP);
+    _sqR.setFromAxisAngle(_sqUp, s.angle);
+    // local' = parent^-1 * R * parent * local
+    s.bone.quaternion.premultiply(_sqP).premultiply(_sqR).premultiply(_sqP.invert());
+    s.last.copy(s.bone.quaternion);
+    s.bone.updateMatrixWorld(true);
+  }
+}
 // Applied right before the frame is drawn: the third-person controller places the camera during its own
 // update, after the game's, so an earlier override would be overwritten
 {
   const draw = renderer.render.bind(renderer);
   renderer.render = (s, cam) => {
     if (introT > 0 && cam === camera) applyIntroCamera();
+    squareUp();
     if (twoHand && performance.now() - twoHandLast > 1) { // once per drawn frame, whichever camera draws it
       const now = performance.now(), dt = twoHandLast ? Math.min(0.1, (now - twoHandLast) / 1000) : 0;
       twoHandLast = now;
@@ -6153,8 +6188,8 @@ function tryAbility() {
     // Projectiles along the aim, homing when locked on
     const dir = attackDirection().dir;
     faceAttack(dir);
-    const clip = cls.heavy.projectile ? cls.heavy.clips[0] : cls.light.clips[0];
-    if (resolveClip(clip)) playAction(clip, 1.15, 0.45);
+    const clip = ab.clip && resolveClip(ab.clip) ? ab.clip : cls.heavy.projectile ? cls.heavy.clips[0] : cls.light.clips[0];
+    if (resolveClip(clip)) playAction(clip, 1.15, ab.clip ? 0.6 : 0.45);
     castProjectiles({ kind: 'heavy', dmg: ab.dmg, poise: ab.poise, targetLocked: !!lockTarget(), faceDir: dir, projectile: ab.projectile });
     sfx(KIT.heavy || KIT.light, { vol: 0.85 });
   } else if (ab.type === 'dash') {
@@ -6475,7 +6510,7 @@ function applyBossDamage(dmg, poise, kind, at, melee, source = 'direct') {
   if (melee && buff.form > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // Unbound feeds
   if (melee && buff.veil > 0 && ULT?.lifesteal) hp = Math.min(MAX_HP, hp + dealt * ULT.lifesteal); // the Ghoul feeds from the mist
   if (MUT.has('drought') && source !== 'ultimate') hp = Math.min(MAX_HP, hp + dealt * 0.06); // Drought: blows heal a little
-  if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.15);
+  if (melee && buff.frenzy > 0) hp = Math.min(MAX_HP, hp + dealt * 0.1);
   sfx(KIT.hit, { at, vol: source === 'ultimate' ? 0.45 : kind === 'heavy' ? 1 : 0.75, rate: kind === 'heavy' ? 0.9 : 1, gap: 0.05, reverb: 0.3 });
   if (boss.lastCritical) sfx('crit', { at, vol: 1 });
   if (boss.alive && !wasStaggered && boss.state === 'stagger') sfx(boss.def?.sfx?.stagger, { at: boss.pos, vol: 1 });
@@ -6899,7 +6934,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__dbg = {
   get s() { return { hp, stamina: staminaPool.value, ultimate: ultMeter.value, dodgeT, healT, gameTime, running, ended, flasks, hurtT, hitstop, buffered: actionBuffer.kind }; },
   MUT, get momentum() { return momentum; },
   get beastForm() { return beastForm; },
-  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
+  get horde() { return horde; }, tryAbilityC, get abilityCdC() { return abilityCdC; }, get kitBuff() { return kitBuff; }, get kitWard() { return kitWard; }, get kitHex() { return kitHex; }, get kitZones() { return kitZones; }, get lockFoe() { return lockFoe; }, get lockedOn() { return lockedOn; }, get lookLocked() { return lookLocked; }, get minions() { return minions; }, cycleFoe, get wave() { return wave; }, get bossAway() { return bossAway; }, setFlasks(n) { flasks = n; },
   get sword() { return swordPivot; },
   playing() { return (player.mixer?._actions || []).filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)).join(' '); },
   handBones() { const out = []; player.visual.traverse(o => { if (o.isBone && /Hand$/.test(o.name)) { let c = 0, p = o; while (p && p !== player.visual) { c++; p = p.parent; } out.push(o.name + '@' + c + ':' + o.uuid.slice(0, 4) + ':' + o.getWorldPosition(new THREE.Vector3()).toArray().map(v => v.toFixed(2)).join(',')); } }); return out.join(' | '); },
