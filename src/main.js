@@ -5206,6 +5206,31 @@ function siphonPush(dt) {
   R.last.copy(R.B.Spine.quaternion);
 }
 let siphonPushLast = 0;
+// posture (class field): lift bones about the body's right axis while one of the named states plays, blended in and
+// out. The Plague Doctor's own stance hangs his head almost straight down (neck 60 degrees forward), which read as
+// crippled; his idle is lifted to stand up straight with the beak a little down.
+const postureRig = (() => {
+  if (!cls.posture || !heroModel) return null;
+  const bones = [];
+  heroModel.traverse(o => { if (o.isBone && cls.posture.turn[o.name] !== undefined && !bones.some(b => b.bone.name === o.name)) bones.push({ bone: o, angle: cls.posture.turn[o.name] }); });
+  return bones.length ? { bones, w: 0, last: new THREE.Quaternion(), t: 0 } : null;
+})();
+const _poR = new THREE.Vector3();
+function postureFix() {
+  const P = postureRig;
+  if (!P) return;
+  const now = performance.now(), dt = P.t ? Math.min(0.1, (now - P.t) / 1000) : 0;
+  P.t = now;
+  const want = !attack && healT <= 0 && hurtT <= 0 && cls.posture.states.includes(player.animation || 'idle') ? 1 : 0;
+  P.w = THREE.MathUtils.damp(P.w, want, want ? 6 : 30, dt); // (gone at once when a hit or a swing takes over)
+  if (P.w < 0.01) return;
+  const first = P.bones[0].bone;
+  if (first.quaternion.equals(P.last)) return; // not posed again by the animation since the last lift
+  player.visual.updateMatrixWorld(true);
+  _poR.set(-1, 0, 0).applyQuaternion(player.visual.getWorldQuaternion(_pq)).normalize(); // her right (the body faces +Z)
+  for (const { bone, angle } of P.bones) poseTurn(bone, _poR, angle * P.w);
+  P.last.copy(first.quaternion);
+}
 // squareUp: a borrowed animation set can leave a fighter's torso turned on its new rig (the Golem's chest sat
 // some 30 degrees to his right, so a strafe read as running the other way and his jabs went off to the side).
 // Turn the named bones about the body's up axis after the animation has posed them, once per animated pose.
@@ -5241,6 +5266,7 @@ function squareUp() {
   renderer.render = (s, cam) => {
     if (introT > 0 && cam === camera) applyIntroCamera();
     squareUp();
+    postureFix();
     if (siphonRig && performance.now() - siphonPushLast > 1) { const now = performance.now(); siphonPush(siphonPushLast ? Math.min(0.1, (now - siphonPushLast) / 1000) : 0); siphonPushLast = now; }
     if (twoHand && performance.now() - twoHandLast > 1) { // once per drawn frame, whichever camera draws it
       const now = performance.now(), dt = twoHandLast ? Math.min(0.1, (now - twoHandLast) / 1000) : 0;

@@ -311,6 +311,8 @@ export const CLASSES = {
         clipRate: { Run: 2.1 }, // the stalk is a slow walk: quickened to his running pace
         map: { Plague_Stance: 'Idle', Plague_Stalk: 'Run', Plague_Death: 'Death01', Plague_Smash: ['Plague_Smash', 0, 1.6],
           Plague_Combo: [['Plague_A', 0, 1.2], ['Plague_B', 1.15, 2.1], ['Plague_C', 2.0, 3.0]] } }, // one cane combo, cut where each blow begins
+      // His stance hangs the head almost straight down: stand him up straight while he idles (main.js postureFix)
+      posture: { states: ['idle'], turn: { Spine02: 0.3, neck: 0.45, Head: 0 } },
       weapon: 'assets/models/ps2_plague_cane.glb', weaponH: 1.25, grip: 0.2, weaponTint: 0x8a9a84,
       fxColors: [0x7aff5a, 0xd8ffc8, 0x2a8a3a, 0x0a1408], hitColor: 0x7aff5a,
       height: 1.9, hp: 100, stamina: 120, speed: 7.7, armor: 0.06, atkSpeed: 1.05,
