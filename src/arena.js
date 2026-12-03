@@ -1853,31 +1853,50 @@ function buildCairns(kit, renderer) {
 
 // ---------- Ossian's square: "The Lamplit Square" ----------
 // A cobbled square in a dead town, ringed by six iron lamp posts. He snuffs them all (main.js calls
-// setDarkness); striking a post lights them again. Ruined townhouses close in beyond the square, a few
-// windows still warm, a church spire behind him; crates at the edge are the cover.
+// setDarkness); striking a post lights them again. Half-timbered townhouses close in beyond the square, a few
+// windows still warm and strings of lanterns sagging between them, a church spire behind him; crates at the
+// edge are the cover.
+
+// A triangular prism (a gable roof): ridge along z, apex up, base width w, height h, length len, base at y = 0
+function gableGeo(w, h, len) {
+  const g = new THREE.CylinderGeometry(1, 1, len, 3, 1).rotateX(-Math.PI / 2);
+  g.scale(w / 1.732, h / 1.5, 1).translate(0, h / 3, 0);
+  return g;
+}
+const nonIndexed = g => (g.index ? g.toNonIndexed() : g);
+
 function buildLamplight(kit, renderer) {
   const rand = mulberry(7177);
-  kit.atmosphere({ fog: 0x161a2a, density: 0.016, sky: 0.75, env: 0.7, bg: 0x0e1020 });
-  const hemi = kit.add(new THREE.HemisphereLight(0x9aa8e8, 0x1a1a26, 1.0));
-  const moon = moonLight(kit, 0xc8d4ff, 2.0, [16, 34, -20]);
+  kit.atmosphere({ fog: 0x161a2a, density: 0.015, sky: 0.8, env: 0.75, bg: 0x0e1020 });
+  const hemi = kit.add(new THREE.HemisphereLight(0x9aa8e8, 0x1c1c2a, 1.15));
+  const moon = moonLight(kit, 0xc8d4ff, 2.1, [16, 34, -20]);
 
-  // ---- Cobbles
-  const cobbleTex = canvasTex(64, (g, size) => {
-    g.fillStyle = '#23242c';
+  // ---- Cobbles: rounded setts in dark mortar, cool grey-blue, the odd mossy or pale stone
+  const cobbleTex = canvasTex(128, (g, size) => {
+    g.fillStyle = '#15161c';
     g.fillRect(0, 0, size, size);
     const r = mulberry(3);
-    for (let y = 0; y < size; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < size + 8; x += 8) {
-      const v = 46 + Math.floor(r() * 26);
-      g.fillStyle = `rgb(${v},${v + 2},${v + 10})`;
-      g.fillRect(x - 3, y + 1, 7, 6);
+    for (let y = 0; y < size; y += 8) for (let x = (y / 8) % 2 ? -4 : 0; x < size; x += 8) {
+      const v = 44 + Math.floor(r() * 26), moss = r() < 0.07, pale = r() < 0.05;
+      const c = moss ? [v - 6, v + 12, v + 6] : pale ? [v + 22, v + 24, v + 32] : [v, v + 2, v + 12];
+      g.fillStyle = `rgb(${c})`;
+      g.fillRect(x + 1, y + 1, 6, 6);
+      g.fillStyle = 'rgba(255,255,255,0.09)'; g.fillRect(x + 2, y + 1, 4, 1); // moonlit top edge
+      g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x + 2, y + 6, 4, 1);
+      g.fillStyle = '#15161c'; // clipped corners: the stones read round
+      for (const [cx, cy] of [[x + 1, y + 1], [x + 6, y + 1], [x + 1, y + 6], [x + 6, y + 6]]) g.fillRect(cx, cy, 1, 1);
     }
-  }, [22, 22]);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 72), new THREE.MeshStandardMaterial({ map: cobbleTex, color: 0x9aa0b8, roughness: 0.85 }));
+  }, [26, 26]);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 72), new THREE.MeshStandardMaterial({ map: cobbleTex, color: 0xa4aac2, roughness: 0.8 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   kit.solid(floor);
   boundary(kit);
 
+  // A kerb of pale slabs around the lamp ring
+  const kerb = [];
+  for (let i = 0; i < 64; i++) { const a = (i / 64) * TAU; kerb.push({ x: Math.cos(a) * 21.6, y: 0.03, z: Math.sin(a) * 21.6, ry: -a - Math.PI / 2 }); }
+  scatter(kit, new THREE.BoxGeometry(2.08, 0.06, 1.1), new THREE.MeshStandardMaterial({ color: 0x4a4e62, roughness: 0.9 }), kerb, { shadow: false });
   // ---- A brass compass-rose inlaid in the square, his sigil
   const sigilTex = canvasTex(256, (g, size) => {
     const c = size / 2;
@@ -1900,14 +1919,30 @@ function buildLamplight(kit, renderer) {
   kit.add(sigil);
 
   // ---- Six lamp posts around the square: the lights he puts out, and the way to bring them back
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e1e24, roughness: 0.6, metalness: 0.7 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0x6a5424, roughness: 0.5, metalness: 0.7 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x22222a, roughness: 0.55, metalness: 0.7 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x7a6028, roughness: 0.45, metalness: 0.7, emissive: 0x1a1004 });
   const postGeo = mergeGeometries([
-    new THREE.CylinderGeometry(0.09, 0.14, 4.2, 6).translate(0, 2.1, 0).toNonIndexed(),
-    new THREE.CylinderGeometry(0.28, 0.34, 0.4, 6).translate(0, 0.2, 0).toNonIndexed(),
-    new THREE.BoxGeometry(0.06, 0.06, 0.7).translate(0, 4.05, 0.3).toNonIndexed(),
-  ]);
+    new THREE.BoxGeometry(0.64, 0.3, 0.64).translate(0, 0.15, 0), // plinth
+    new THREE.CylinderGeometry(0.2, 0.3, 0.75, 8).translate(0, 0.67, 0), // fluted foot
+    new THREE.CylinderGeometry(0.07, 0.11, 3.2, 8).translate(0, 2.6, 0), // shaft
+    new THREE.CylinderGeometry(0.16, 0.16, 0.12, 8).translate(0, 1.15, 0), // collars
+    new THREE.CylinderGeometry(0.13, 0.13, 0.1, 8).translate(0, 3.45, 0),
+    new THREE.CylinderGeometry(0.04, 0.08, 0.55, 6).translate(0, 4.45, 0), // finial
+    new THREE.SphereGeometry(0.09, 6, 4).translate(0, 4.75, 0),
+    new THREE.BoxGeometry(0.06, 0.06, 0.78).translate(0, 4.15, 0.34), // the arm
+    new THREE.TorusGeometry(0.21, 0.025, 4, 10, Math.PI).rotateY(Math.PI / 2).translate(0, 3.94, 0.22), // scroll under it
+  ].map(nonIndexed));
   postGeo.computeVertexNormals();
+  const cageGeo = mergeGeometries([
+    ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => new THREE.BoxGeometry(0.035, 0.5, 0.035).translate(sx * 0.18, -0.03, sz * 0.18)),
+    new THREE.BoxGeometry(0.42, 0.05, 0.42).translate(0, -0.29, 0),
+    new THREE.BoxGeometry(0.44, 0.05, 0.44).translate(0, 0.22, 0),
+    new THREE.ConeGeometry(0.12, 0.16, 4).rotateY(Math.PI / 4).rotateX(Math.PI).translate(0, -0.39, 0),
+    new THREE.ConeGeometry(0.32, 0.3, 4).rotateY(Math.PI / 4).translate(0, 0.39, 0),
+    new THREE.SphereGeometry(0.05, 5, 3).translate(0, 0.57, 0),
+  ].map(nonIndexed));
+  cageGeo.computeVertexNormals();
+  const poolTex = glowSprite();
   const lamps = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * TAU; // posts at 0, 60, 120... degrees: none on the spawn line (x = 0) behind the camera
@@ -1918,65 +1953,183 @@ function buildLamplight(kit, renderer) {
     const post = new THREE.Mesh(postGeo, ironMat);
     post.castShadow = true;
     const box = new THREE.Group();
-    box.position.set(0, 3.7, 0.62);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.24, 4).rotateY(Math.PI / 4), brassMat);
-    cap.position.y = 0.42;
+    box.position.set(0, 3.74, 0.68);
+    const cage = new THREE.Mesh(cageGeo, ironMat);
     const glassMat = new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.34), glassMat);
-    glass.position.y = 0.05;
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8 });
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), flameMat);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc870, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
-    box.add(cap, glass, flame, halo);
-    const light = new THREE.PointLight(0xffc870, 16, 16, 2);
-    light.position.set(0, 3.6, 0.62);
-    g.add(post, box, light);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.46, 0.33), glassMat);
+    glass.position.y = -0.03;
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), new THREE.MeshBasicMaterial({ color: 0xfff0c8 }));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc870, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+    box.add(cage, glass, flame, halo);
+    const light = new THREE.PointLight(0xffc870, 20, 18, 2);
+    light.position.set(0, 3.6, 0.68);
+    // A warm pool of light on the cobbles under it
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial(additive(0xffb860, 0.2, { map: poolTex })));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.04, 0.9);
+    g.add(post, box, light, pool);
     kit.add(g);
-    lamps.push({ x: x * (16.9 / 18), z: z * (16.9 / 18), head: new THREE.Vector3(), group: g, light, glass, flame, halo, lit: 1, seed: i * 1.7 });
+    lamps.push({ x: x * (16.9 / 18), z: z * (16.9 / 18), head: new THREE.Vector3(), group: g, light, glass, flame, halo, pool, lit: 1, seed: i * 1.7 });
   }
   for (const l of lamps) l.group.updateMatrixWorld(true), l.head.setFromMatrixPosition(l.group.children[1].matrixWorld);
 
-  // ---- Townhouses beyond the square: dark gabled fronts, a few windows still warm
-  const wallMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [2, 2]), color: 0x6a6878, roughness: 0.95 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 0.9 });
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xffb860 });
-  const darkWinMat = new THREE.MeshBasicMaterial({ color: 0x0a0a12 });
-  // Batched: every wall, roof and window in the ring becomes one of four meshes (four draw calls, not ~150)
-  const wallGeos = [], roofGeos = [], litWins = [], darkWins = [];
-  const place = new THREE.Object3D();
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * TAU + rand() * 0.08;
-    const r = 35 + rand() * 6, w = 5 + rand() * 3, h = 6 + rand() * 6;
-    place.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    place.rotation.set(0, -a - Math.PI / 2, (rand() - 0.5) * 0.05); // old, leaning
-    place.updateMatrix();
-    wallGeos.push(new THREE.BoxGeometry(w, h, 5).translate(0, h / 2, 0).applyMatrix4(place.matrix).toNonIndexed());
-    const roof = new THREE.ConeGeometry(w * 0.75, 3 + rand() * 2, 4).rotateY(Math.PI / 4).scale(1, 1, 0.7).translate(0, h + 1.4, 0);
-    roofGeos.push(roof.applyMatrix4(place.matrix).toNonIndexed());
-    for (let fy = 0; fy < Math.floor(h / 3); fy++) for (let fx = -1; fx <= 1; fx += 2) {
-      const win = new THREE.PlaneGeometry(0.8, 1.2).translate(fx * w * 0.25, 2 + fy * 3, 2.52).applyMatrix4(place.matrix);
-      (rand() < 0.18 ? litWins : darkWins).push(win.toNonIndexed());
+  // ---- Townhouses: a stone ground floor, a jettied half-timbered upper storey, a steep slate gable, chimneys,
+  // shutters and doors. Batched by material: the whole ring is seven draw calls.
+  const stone = greyStone();
+  const plasterTex = canvasTex(32, (g, size) => {
+    g.fillStyle = '#8c8a98'; g.fillRect(0, 0, size, size);
+    blotches(g, size, mulberry(11), ['#7e7c8c', '#9896a4', '#84828f', '#6e6c7c'], 40, 2, 6);
+  }, [2, 2]);
+  const slateTex = canvasTex(32, (g, size) => {
+    g.fillStyle = '#16161e'; g.fillRect(0, 0, size, size);
+    const r = mulberry(5);
+    for (let y = 0; y < size; y += 4) for (let x = (y / 4) % 2 ? -3 : 0; x < size; x += 6) {
+      const v = 40 + Math.floor(r() * 18); g.fillStyle = `rgb(${v},${v + 2},${v + 12})`; g.fillRect(x, y, 5, 3);
     }
+  }, [3, 3]);
+  const M = {
+    stone: new THREE.MeshStandardMaterial({ map: stone(2, 1), color: 0x8a8ca0, roughness: 0.95 }),
+    plaster: new THREE.MeshStandardMaterial({ map: plasterTex, color: 0x9a9cb0, roughness: 0.95 }),
+    timber: new THREE.MeshStandardMaterial({ color: 0x2a2228, roughness: 0.9 }),
+    roof: new THREE.MeshStandardMaterial({ map: slateTex, color: 0x8a90a8, roughness: 0.8 }),
+    cloth: new THREE.MeshStandardMaterial({ color: 0x5a2a34, roughness: 1, side: THREE.DoubleSide }),
+  };
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xffb860 });
+  const darkWinMat = new THREE.MeshBasicMaterial({ color: 0x0a0a14 });
+  const G = { stone: [], plaster: [], timber: [], roof: [], cloth: [], lit: [], dark: [] };
+  const place = new THREE.Object3D();
+  const put = (key, geo) => G[key].push(nonIndexed(geo.applyMatrix4(place.matrix)));
+  const fronts = []; // where each house's front sits: the lantern strings hang between them
+  function house(a, r, w, d, floors, back = false) {
+    const fh = 3.1, h = floors * fh;
+    place.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    place.rotation.set(0, -a - Math.PI / 2, (rand() - 0.5) * 0.03); // old, settling
+    place.updateMatrix();
+    const zf = d / 2; // the front faces the square (+z)
+    put('stone', new THREE.BoxGeometry(w, fh, d).translate(0, fh / 2, 0));
+    const jet = back ? 0 : 0.45;
+    if (floors > 1) {
+      put('plaster', new THREE.BoxGeometry(w + 0.3, h - fh, d + jet).translate(0, fh + (h - fh) / 2, jet / 2));
+      if (!back) { // timber framing on the upper front
+        const zt = zf + jet + 0.06;
+        for (let f = 1; f <= floors; f++) put('timber', new THREE.BoxGeometry(w + 0.5, 0.22, 0.2).translate(0, f * fh, zt));
+        for (const sx of [-1, 0, 1]) put('timber', new THREE.BoxGeometry(0.2, h - fh, 0.18).translate(sx * (w / 2 + 0.05), fh + (h - fh) / 2, zt));
+        for (let f = 1; f < floors; f++) for (const sx of [-1, 1]) { // a brace in each outer bay
+          const brace = new THREE.BoxGeometry(0.16, Math.hypot(w / 2, fh) * 0.9, 0.14).rotateZ(sx * Math.atan2(w / 2, fh) * 0.9);
+          put('timber', brace.translate(sx * w / 4, f * fh + fh / 2, zt - 0.02));
+        }
+      }
+    }
+    // The roof: gable to the square, or now and then the ridge along the street
+    const rh = 3 + rand() * 2.6;
+    if (rand() < 0.3) put('roof', gableGeo(d + jet + 1, rh, w + 0.9).rotateY(Math.PI / 2).translate(0, h, jet / 2));
+    else put('roof', gableGeo(w + 1, rh, d + jet + 0.9).translate(0, h, jet / 2));
+    if (rand() < 0.65) { const cx = (rand() - 0.5) * w * 0.6; put('stone', new THREE.BoxGeometry(0.75, rh + 1.2, 0.75).translate(cx, h + (rh + 1.2) / 2 - 0.4, -d * 0.2)); }
+    if (back) {
+      for (let f = 1; f < floors; f++) if (rand() < 0.4) put(rand() < 0.4 ? 'lit' : 'dark', new THREE.PlaneGeometry(0.8, 1.1).translate((rand() - 0.5) * w * 0.6, f * fh + 1.5, zf + jet + 0.02));
+      return;
+    }
+    // Windows on the upper floors: framed, some warm, some shuttered
+    const cols = w > 7 ? 3 : 2;
+    for (let f = 1; f < floors; f++) for (let c = 0; c < cols; c++) {
+      const wx = (c - (cols - 1) / 2) * (w / cols), wy = f * fh + 1.5, wz = zf + jet + 0.08;
+      put('timber', new THREE.BoxGeometry(0.98, 1.38, 0.1).translate(wx, wy, wz));
+      const lit = rand() < 0.22;
+      put(lit ? 'lit' : 'dark', new THREE.PlaneGeometry(0.72, 1.12).translate(wx, wy, wz + 0.06));
+      if (!lit && rand() < 0.45) for (const sx of [-1, 1]) put('timber', new THREE.BoxGeometry(0.42, 1.2, 0.05).rotateY(sx * 0.5).translate(wx + sx * 0.72, wy, wz + 0.12));
+    }
+    // The ground floor: a door, and a shop window or a plain one
+    const dx = (rand() - 0.5) * w * 0.4;
+    put('timber', new THREE.BoxGeometry(1.4, 2.4, 0.12).translate(dx, 1.2, zf + 0.05));
+    put('dark', new THREE.PlaneGeometry(1.1, 2.15).translate(dx, 1.08, zf + 0.12));
+    put('stone', new THREE.BoxGeometry(1.6, 0.18, 0.5).translate(dx, 0.09, zf + 0.25));
+    const sx = dx > 0 ? -1 : 1, shop = rand() < 0.4;
+    const ww = shop ? 1.9 : 0.9;
+    put('timber', new THREE.BoxGeometry(ww + 0.24, 1.3, 0.1).translate(sx * w * 0.26, 1.6, zf + 0.05));
+    put(rand() < 0.3 ? 'lit' : 'dark', new THREE.PlaneGeometry(ww, 1.04).translate(sx * w * 0.26, 1.6, zf + 0.11));
+    if (shop) put('cloth', new THREE.BoxGeometry(ww + 0.8, 0.05, 1.1).rotateX(0.42).translate(sx * w * 0.26, 2.55, zf + 0.5)); // a faded awning
+    if (rand() < 0.35) { // a hanging sign on an iron bracket
+      put('timber', new THREE.BoxGeometry(0.06, 0.06, 1.0).translate(-sx * w * 0.42, 3.4, zf + 0.5));
+      put('cloth', new THREE.BoxGeometry(0.06, 0.6, 0.75).translate(-sx * w * 0.42, 3.0, zf + 0.62));
+    }
+    const at = new THREE.Vector3(0, fh + 2.6, zf + jet + 0.2).applyMatrix4(place.matrix);
+    fronts.push(at);
   }
-  for (const [geos, mat] of [[wallGeos, wallMat], [roofGeos, roofMat], [litWins, winMat], [darkWins, darkWinMat]]) {
-    const g = mergeGeometries(geos);
+  const N = 24;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU + (rand() - 0.5) * 0.04;
+    house(a, 36 + rand() * 2.5, 6.2 + rand() * 2.4, 7, 2 + Math.floor(rand() * 2.3));
+  }
+  for (let i = 0; i < 18; i++) { // the roofs of the next street, a skyline behind
+    const a = (i / 18) * TAU + 0.15 + rand() * 0.1;
+    if (Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2))) < 0.3) continue; // the church stands there
+    house(a, 50 + rand() * 6, 7 + rand() * 4, 8, 3 + Math.floor(rand() * 2.5), true);
+  }
+  for (const [key, mat] of [['stone', M.stone], ['plaster', M.plaster], ['timber', M.timber], ['roof', M.roof], ['cloth', M.cloth], ['lit', winMat], ['dark', darkWinMat]]) {
+    if (!G[key].length) continue;
+    const g = mergeGeometries(G[key]);
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat);
-    m.castShadow = mat === wallMat || mat === roofMat;
+    m.castShadow = key !== 'lit' && key !== 'dark';
     m.receiveShadow = true;
     kit.add(m);
   }
-  // The church spire behind where he waits
+
+  // ---- Strings of little lanterns sagging between neighbouring houses
+  const bulbs = [], wire = [];
+  for (let i = 0; i < fronts.length; i++) {
+    if (i % 3 === 1) continue;
+    const p0 = fronts[i], p1 = fronts[(i + 1) % fronts.length];
+    for (let k = 0; k <= 14; k++) {
+      const t = k / 14, sag = Math.sin(t * Math.PI) * 1.3;
+      const p = new THREE.Vector3().lerpVectors(p0, p1, t);
+      p.y -= sag;
+      wire.push(p);
+      if (k > 0 && k < 14 && k % 2 === 0) bulbs.push(p.x, p.y - 0.12, p.z);
+    }
+    wire.push(new THREE.Vector3(NaN, NaN, NaN)); // break the line between strings
+  }
+  const wireGeo = new THREE.BufferGeometry();
+  const segs = [];
+  for (let i = 1; i < wire.length; i++) if (!isNaN(wire[i].x) && !isNaN(wire[i - 1].x)) segs.push(wire[i - 1], wire[i]);
+  wireGeo.setFromPoints(segs);
+  kit.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x0c0c12 })));
+  const bulbGeo = new THREE.BufferGeometry();
+  bulbGeo.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3));
+  const bulbMat = new THREE.PointsMaterial({ color: 0xffc070, size: 0.32, map: glowSprite(), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+  kit.add(new THREE.Points(bulbGeo, bulbMat));
+
+  // ---- The church behind where he waits: buttressed nave, lit lancets, a belfry and a slate spire
   const church = new THREE.Group();
-  const nave = new THREE.Mesh(new THREE.BoxGeometry(9, 12, 14), wallMat); nave.position.y = 6;
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(5, 22, 5), wallMat); tower.position.set(0, 11, 5);
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(3.6, 12, 4).rotateY(Math.PI / 4), roofMat); spire.position.set(0, 28, 5);
-  const rose = new THREE.Mesh(new THREE.CircleGeometry(1.4, 16), winMat); rose.position.set(0, 16, 7.52);
-  church.add(nave, tower, spire, rose);
-  church.position.set(0, 0, -50);
+  const cs = M.stone;
+  const nave = new THREE.Mesh(new THREE.BoxGeometry(10, 13, 16), cs); nave.position.y = 6.5;
+  const naveRoof = new THREE.Mesh(gableGeo(11, 6, 16.6), M.roof); naveRoof.position.y = 13;
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 24, 5.6), cs); tower.position.set(0, 12, 6);
+  const belfry = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.6, 6.2), cs); belfry.position.set(0, 24.3, 6);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(3.9, 13, 4).rotateY(Math.PI / 4), M.roof); spire.position.set(0, 31.1, 6);
+  church.add(nave, naveRoof, tower, belfry, spire);
+  for (const [px, pz] of [[-3.1, 3.1], [3.1, 3.1], [-3.1, 8.9], [3.1, 8.9]]) { // pinnacles at the belfry corners
+    const pin = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.6, 4), M.roof); pin.position.set(px, 25.9, pz); church.add(pin);
+  }
+  for (let k = -1; k <= 1; k++) for (const sx of [-1, 1]) { // buttresses
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.2, 9, 1.6), cs); b.position.set(sx * 5.4, 4.5, k * 5); church.add(b);
+  }
+  const lancetGeo = new THREE.ShapeGeometry(new THREE.Shape(lancet(0, 0, 1.4, 2.2)));
+  for (const sx of [-1, 1]) for (const k of [-1, 0, 1]) { // tall windows down the nave's sides, faintly lit
+    const w = new THREE.Mesh(lancetGeo, k ? darkWinMat : winMat); w.scale.set(1, 1.6, 1);
+    w.position.set(sx * 5.03, 4, k * 5 + 2.5); w.rotation.y = sx * Math.PI / 2; church.add(w);
+  }
+  for (const [rx, rz, ry] of [[0, 8.83, 0], [2.83, 6, Math.PI / 2], [-2.83, 6, -Math.PI / 2]]) { // belfry openings
+    const w = new THREE.Mesh(lancetGeo, darkWinMat); w.scale.set(1.3, 1.5, 1); w.position.set(rx, 18.5, rz); w.rotation.y = ry; church.add(w);
+  }
+  const rose = new THREE.Mesh(new THREE.CircleGeometry(1.4, 16), winMat); rose.position.set(0, 13.5, 8.83);
+  const door = new THREE.Mesh(lancetGeo, darkWinMat); door.scale.set(1.5, 1.3, 1); door.position.set(0, 0, 8.83);
+  church.add(rose, door);
+  church.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  church.position.set(0, 0, -52);
   kit.add(church);
 
-  // ---- Crates and a broken cart at the edge: cover
+  // ---- Crates, barrels and sacks at the edge: cover
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 });
   const crateSpots = [];
   for (let i = 0; i < 5; i++) {
@@ -1986,6 +2139,9 @@ function buildLamplight(kit, renderer) {
     trunkCollider(kit, x + 0.5, z + 0.3, 1.6, 3);
   }
   scatter(kit, new THREE.BoxGeometry(1, 1, 1), woodMat, crateSpots);
+  const barrelGeo = warp(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 10, 4).translate(0, 0.55, 0), v => { const k = 1 + 0.14 * Math.sin((v.y / 1.1) * Math.PI); v.x *= k; v.z *= k; });
+  const barrels = ringPoints(rand, 26, 30.8, 32.2).map(p => ({ x: p.x, z: p.z, ry: rand() * TAU, s: 0.9 + rand() * 0.3 }));
+  scatter(kit, barrelGeo, new THREE.MeshStandardMaterial({ color: 0x3e3028, roughness: 0.9 }), barrels);
 
   // ---- Fog sheets and slow motes of soot
   const mistTex = glowSprite();
@@ -2008,15 +2164,17 @@ function buildLamplight(kit, renderer) {
     dark = THREE.MathUtils.damp(dark, want, want > dark ? 2.2 : 3.5, dt);
     rage = THREE.MathUtils.damp(rage, enraged ? 1 : 0, 0.9, dt);
     const lit = 1 - dark;
-    hemi.intensity = 1.0 * (0.12 + 0.88 * lit);
-    moon.intensity = 2.0 * (0.08 + 0.92 * lit) * (1 - rage * 0.35);
+    hemi.intensity = 1.15 * (0.12 + 0.88 * lit);
+    moon.intensity = 2.1 * (0.08 + 0.92 * lit) * (1 - rage * 0.35);
     for (const l of lamps) {
       const f = 0.85 + 0.1 * Math.sin(time * 11 + l.seed) + 0.05 * Math.sin(time * 29 + l.seed);
-      l.light.intensity = 16 * f * lit;
+      l.light.intensity = 20 * f * lit;
       l.glass.material.opacity = 0.08 + 0.42 * lit;
       l.halo.material.opacity = 0.18 * f * lit;
+      l.pool.material.opacity = 0.2 * f * lit;
       l.flame.visible = lit > 0.15;
     }
+    bulbMat.opacity = 0.9 * lit * (0.9 + 0.1 * Math.sin(time * 3));
     sigilMat.opacity = (0.14 + 0.08 * Math.sin(time * 1.2) + rage * 0.12) * lit;
     winMat.color.setHex(lit > 0.5 ? 0xffb860 : 0x3a2a1a);
     for (const m of mists) { m.m.rotation.z = time * 0.015 + m.seed; m.m.material.opacity = 0.08 + rage * 0.05; }
@@ -2024,15 +2182,17 @@ function buildLamplight(kit, renderer) {
     const scene = kit.group.parent;
     if (scene?.fog) {
       scene.fog.color.copy(fogLit).lerp(fogRage, rage).lerp(fogDark, dark);
-      scene.fog.density = 0.016 + rage * 0.004 + dark * 0.02;
-      if (scene.backgroundIntensity !== undefined) scene.backgroundIntensity = 0.75 * (0.15 + 0.85 * lit);
+      scene.fog.density = 0.015 + rage * 0.004 + dark * 0.02;
+      if (scene.backgroundIntensity !== undefined) scene.backgroundIntensity = 0.8 * (0.15 + 0.85 * lit);
     }
   }
   return { update, setDarkness, lamps };
 }
 
 // ---------- The Stopped Belfry (Velmoor): a clock-face court in the moonlight, where time has stopped ----------
-// A cog: a disc with square teeth, about r across (one geometry)
+// The court is the top of a ruined clock tower: a ring of stone piers carries a lintel, bells hang caught
+// mid-swing between them, brass gears turn on the piers and in the sky, and a broken parapet runs beyond.
+// A cog: a disc with square teeth, about r across, axis along y (one geometry)
 function gearGeo(r, teeth, thick) {
   const parts = [new THREE.CylinderGeometry(r, r, thick, Math.max(12, teeth * 2)).toNonIndexed(),
     new THREE.CylinderGeometry(r * 0.25, r * 0.25, thick * 1.6, 10).toNonIndexed()];
@@ -2040,18 +2200,42 @@ function gearGeo(r, teeth, thick) {
     const a = (i / teeth) * TAU;
     parts.push(new THREE.BoxGeometry(r * 0.22, thick, r * 0.2).translate(r * 1.06, 0, 0).rotateY(a).toNonIndexed());
   }
+  for (let i = 0; i < 4; i++) { // spokes, so the face reads as a wheel rather than a plate
+    parts.push(new THREE.BoxGeometry(r * 1.5, thick * 1.3, r * 0.12).rotateY((i / 4) * Math.PI).toNonIndexed());
+  }
   const g = mergeGeometries(parts);
+  g.computeVertexNormals();
+  return g;
+}
+// A clock hand lying flat: shaft, a pierced spade at the tip and a counterweight on the tail, pointing along -z
+function clockHandGeo(len, w, tip, tail) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, -tail);
+  s.lineTo(w / 2, -tail);
+  s.lineTo(w / 2, len - tip * 2);
+  s.lineTo(tip * 0.7, len - tip * 1.2);
+  s.lineTo(0, len);
+  s.lineTo(-tip * 0.7, len - tip * 1.2);
+  s.lineTo(-w / 2, len - tip * 2);
+  s.closePath();
+  const eye = new THREE.Path();
+  eye.absarc(0, len - tip * 1.2, tip * 0.28, 0, TAU, true);
+  s.holes.push(eye);
+  const blade = new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: false, curveSegments: 8 }).rotateX(-Math.PI / 2);
+  const weight = new THREE.CylinderGeometry(tip * 0.42, tip * 0.42, 0.14, 14).translate(0, 0.07, tail);
+  const g = mergeGeometries([nonIndexed(blade), nonIndexed(weight)].map(x => { x.clearGroups(); return x; }));
   g.computeVertexNormals();
   return g;
 }
 function buildBelfry(kit, renderer) {
   const rand = mulberry(4242);
-  kit.atmosphere({ fog: 0x141a2c, density: 0.014, sky: 0.85, env: 0.75, bg: 0x0c1020 });
+  kit.atmosphere({ fog: 0x141a2c, density: 0.013, sky: 0.85, env: 0.75, bg: 0x0c1020 });
   const hemi = kit.add(new THREE.HemisphereLight(0x9ab0e8, 0x20242e, 1.3));
   const moon = moonLight(kit, 0xc8d8ff, 2.6, [-18, 36, -16]);
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0x7a6230, roughness: 0.45, metalness: 0.75 });
-  const darkBrass = new THREE.MeshStandardMaterial({ color: 0x3a2e18, roughness: 0.6, metalness: 0.7 });
-  const stoneMat = new THREE.MeshStandardMaterial({ map: loadStone(renderer, [2, 2]), color: 0x7a7e92, roughness: 0.95 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x9a7a38, roughness: 0.4, metalness: 0.75, emissive: 0x2a1c06 });
+  const darkBrass = new THREE.MeshStandardMaterial({ color: 0x7a5e2c, roughness: 0.5, metalness: 0.7, emissive: 0x2a1c08 });
+  const stone = greyStone();
+  const stoneMat = new THREE.MeshStandardMaterial({ map: stone(1, 2), color: 0x8a8ea4, roughness: 0.95 });
 
   // ---- The floor: a vast clock face of pale stone, its numerals inlaid in brass
   const faceTex = canvasTex(512, (g, size) => {
@@ -2079,8 +2263,11 @@ function buildBelfry(kit, renderer) {
   face.rotation.x = -Math.PI / 2;
   face.receiveShadow = true;
   kit.solid(face);
-  // The world beyond the face: worn flagstones
-  const outer = new THREE.Mesh(new THREE.RingGeometry(31, 90, 72), new THREE.MeshStandardMaterial({ map: loadStone(renderer, [18, 18]), color: 0x5a5e70, roughness: 0.95 }));
+  // A raised brass bezel around the face, then worn flagstones out to the parapet
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(31.2, 0.32, 6, 120).rotateX(Math.PI / 2).scale(1, 0.55, 1), brassMat);
+  bezel.position.y = 0.06;
+  kit.add(bezel);
+  const outer = new THREE.Mesh(new THREE.RingGeometry(31, 90, 72), new THREE.MeshStandardMaterial({ map: stone(18, 18), color: 0x60647a, roughness: 0.95 }));
   outer.rotation.x = -Math.PI / 2;
   outer.receiveShadow = true;
   kit.add(outer);
@@ -2088,12 +2275,16 @@ function buildBelfry(kit, renderer) {
 
   // ---- The two hands of the face, lying flat: they creep forward, and run backwards when he is roused
   const hands = new THREE.Group();
-  const hourHand = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 13).translate(0, 0, 5.5), brassMat);
-  const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 20).translate(0, 0, 9), brassMat);
-  hourHand.position.y = 0.04; minHand.position.y = 0.08;
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.6, 0.18, 16), darkBrass);
-  hub.position.y = 0.09;
+  const hourHand = new THREE.Mesh(clockHandGeo(12.5, 0.7, 2.3, 2.6), brassMat);
+  const minHand = new THREE.Mesh(clockHandGeo(19.5, 0.42, 1.7, 3.6), brassMat);
+  hourHand.position.y = 0.03; minHand.position.y = 0.18;
+  const hub = new THREE.Mesh(mergeGeometries([
+    new THREE.CylinderGeometry(1.5, 1.7, 0.22, 20).translate(0, 0.11, 0),
+    new THREE.CylinderGeometry(0.8, 0.9, 0.3, 16).translate(0, 0.37, 0),
+    new THREE.SphereGeometry(0.4, 10, 6).translate(0, 0.55, 0),
+  ].map(nonIndexed)), darkBrass);
   hands.add(hourHand, minHand, hub);
+  hourHand.castShadow = minHand.castShadow = true;
   hourHand.receiveShadow = minHand.receiveShadow = true;
   kit.add(hands);
   // A cold glow in the centre: his sigil, the hourglass
@@ -2109,30 +2300,19 @@ function buildBelfry(kit, renderer) {
   sigil.position.y = 0.2;
   kit.add(sigil);
 
-  // ---- Twelve pillars on the numerals at the rim, each bearing a slowly turning cog
-  const pillarGeo = mergeGeometries([
-    new THREE.CylinderGeometry(0.9, 1.1, 9, 8).translate(0, 4.5, 0).toNonIndexed(),
-    new THREE.BoxGeometry(2.6, 0.6, 2.6).translate(0, 0.3, 0).toNonIndexed(),
-    new THREE.BoxGeometry(2.2, 0.5, 2.2).translate(0, 9.2, 0).toNonIndexed(),
-  ]);
-  pillarGeo.computeVertexNormals();
-  const pillarSpots = [];
-  const cogs = [];
-  const cogGeo = gearGeo(1.6, 12, 0.3);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * TAU + TAU / 24; // between the numerals, none on the spawn line behind the camera
-    const x = Math.cos(a) * 33, z = Math.sin(a) * 33;
-    pillarSpots.push({ x, z, ry: a });
-    const cog = new THREE.Mesh(cogGeo, i % 3 ? darkBrass : brassMat);
-    cog.position.set(x * 0.97, 10.4, z * 0.97);
-    cog.rotation.set(Math.PI / 2, 0, -a + Math.PI / 2);
-    cog.castShadow = true;
-    kit.add(cog);
-    cogs.push({ m: cog, dir: i % 2 ? 1 : -1 });
-  }
-  scatter(kit, pillarGeo, stoneMat, pillarSpots);
-
-  // ---- Fallen bells at the edge: cover (r >= 25)
+  // ---- The arcade: twelve stone piers on a ring, a lintel running round their tops, pinnacles above
+  const R = 33, H = 10;
+  const pierGeo = mergeGeometries([
+    new THREE.BoxGeometry(2.8, 0.7, 2.8).translate(0, 0.35, 0),
+    new THREE.BoxGeometry(2.3, 0.4, 2.3).translate(0, 0.9, 0),
+    new THREE.BoxGeometry(1.7, H - 1.7, 1.7).translate(0, 1.1 + (H - 1.7) / 2, 0),
+    new THREE.BoxGeometry(2.3, 0.45, 2.3).translate(0, H - 0.4, 0),
+    new THREE.ConeGeometry(0.75, 3, 4).rotateY(Math.PI / 4).translate(0, H + 1.2 + 1.5, 0),
+  ].map(nonIndexed));
+  pierGeo.computeVertexNormals();
+  const pierSpots = [], lintelSpots = [], cogs = [], bells = [];
+  const chord = 2 * R * Math.sin(Math.PI / 12);
+  const cogGeo = gearGeo(1.35, 12, 0.3).rotateX(Math.PI / 2); // axis along z: the face looks where the mesh looks
   const bellGeo = (() => {
     const pts = [];
     for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(0.9 + 0.9 * t * t + (t > 0.85 ? 0.35 : 0), 2.6 * (1 - t))); }
@@ -2140,7 +2320,48 @@ function buildBelfry(kit, renderer) {
     g.computeVertexNormals();
     return g;
   })();
-  const bellMat = new THREE.MeshStandardMaterial({ color: 0x4a5a48, roughness: 0.55, metalness: 0.6, side: THREE.DoubleSide });
+  const bellMat = new THREE.MeshStandardMaterial({ color: 0x5a6a50, roughness: 0.5, metalness: 0.65, side: THREE.DoubleSide, emissive: 0x0a1008 });
+  const yokeMat = new THREE.MeshStandardMaterial({ color: 0x2a2226, roughness: 0.9 });
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU + TAU / 24; // between the numerals, none on the spawn line behind the camera
+    pierSpots.push({ x: Math.cos(a) * R, z: Math.sin(a) * R, ry: -a });
+    const b = a + TAU / 24; // the bay to its right
+    lintelSpots.push({ x: Math.cos(b) * R * Math.cos(Math.PI / 12), y: H + 0.6, z: Math.sin(b) * R * Math.cos(Math.PI / 12), ry: -b - Math.PI / 2 });
+    const cog = new THREE.Mesh(cogGeo, i % 3 ? darkBrass : brassMat);
+    cog.position.set(Math.cos(a) * (R - 1.1), 6.2, Math.sin(a) * (R - 1.1));
+    cog.lookAt(0, 6.2, 0);
+    cog.castShadow = true;
+    kit.add(cog);
+    cogs.push({ m: cog, dir: i % 2 ? 1 : -1 });
+    if (i % 2 === 0) { // a bell in every other bay, caught mid-swing
+      const pivot = new THREE.Group();
+      const br = R * Math.cos(Math.PI / 12);
+      pivot.position.set(Math.cos(b) * br, H, Math.sin(b) * br);
+      pivot.rotation.y = -b - Math.PI / 2;
+      const swing = new THREE.Group();
+      const bell = new THREE.Mesh(bellGeo, bellMat);
+      bell.scale.setScalar(0.72);
+      bell.position.y = -3.4;
+      const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 2.4), yokeMat);
+      yoke.position.y = -1.3;
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.4, 0.16), yokeMat);
+      strap.position.y = -0.6;
+      swing.add(bell, yoke, strap);
+      const tilt = (rand() < 0.5 ? -1 : 1) * (0.35 + rand() * 0.25); // caught mid-swing, across the bay
+      swing.rotation.z = tilt;
+      pivot.add(swing);
+      bell.castShadow = true;
+      kit.add(pivot);
+      bells.push({ swing, tilt, seed: i });
+    }
+  }
+  scatter(kit, pierGeo, stoneMat, pierSpots);
+  scatter(kit, mergeGeometries([
+    new THREE.BoxGeometry(chord + 1.6, 1.2, 1.9).toNonIndexed(),
+    new THREE.BoxGeometry(chord + 1.9, 0.3, 2.2).translate(0, 0.72, 0).toNonIndexed(),
+  ]), stoneMat, lintelSpots);
+
+  // ---- Fallen bells at the edge: cover (r >= 25)
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + 0.5;
     const x = Math.cos(a) * 26.5, z = Math.sin(a) * 26.5;
@@ -2152,35 +2373,64 @@ function buildBelfry(kit, renderer) {
     trunkCollider(kit, x, z, 1.9, 3.2);
   }
 
+  // ---- A broken parapet beyond: crenellated wall pieces round the tower top, some fallen away
+  const parapetGeo = mergeGeometries([
+    new THREE.BoxGeometry(7.5, 2.2, 1.3).translate(0, 1.1, 0),
+    ...[-2.7, -0.9, 0.9, 2.7].map(x => new THREE.BoxGeometry(1.1, 1.0, 1.3).translate(x, 2.7, 0)),
+  ].map(nonIndexed));
+  parapetGeo.computeVertexNormals();
+  const parapet = [];
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * TAU;
+    if (Math.abs(Math.sin(a) - 1) < 0.06 || rand() < 0.2) continue; // a gap behind the camera, and the fallen
+    parapet.push({ x: Math.cos(a) * 43, z: Math.sin(a) * 43, ry: -a - Math.PI / 2, sy: rand() < 0.25 ? 0.5 + rand() * 0.3 : 1 });
+  }
+  scatter(kit, parapetGeo, stoneMat, parapet);
+
   // ---- The clock tower beyond, broken open, its great face glowing and stopped
   const tower = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(12, 34, 10), stoneMat); shaft.position.y = 17;
-  const top = new THREE.Mesh(new THREE.ConeGeometry(8.5, 10, 4).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0x1c1e28, roughness: 0.9 }));
-  top.position.y = 39;
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(12, 36, 10), stoneMat); shaft.position.y = 18;
+  tower.add(shaft);
+  for (const [bx, bz] of [[-6, 5], [6, 5], [-6, -5], [6, -5]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, 30, 2.4), stoneMat); b.position.set(bx, 15, bz); tower.add(b); }
+  const crown = [[-5, 38.5, 3], [-1.5, 37.5, 1], [2.5, 39.5, 5], [5, 37.8, 1.6]]; // a jagged broken top
+  for (const [cx, cy, hgt] of crown) { const c = new THREE.Mesh(new THREE.BoxGeometry(2.4, hgt, 9), stoneMat); c.position.set(cx, cy - 2 + hgt / 2, 0); tower.add(c); }
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(5, 9, 4).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0x1c1e28, roughness: 0.9 }));
+  spire.position.set(-3, 40.5, -1); spire.rotation.z = 0.5; // the spire, fallen against what is left
+  tower.add(spire);
   const dialMat = new THREE.MeshBasicMaterial({ color: 0x8adcf0, transparent: true, opacity: 0.55 });
   const dial = new THREE.Mesh(new THREE.CircleGeometry(4.6, 32), dialMat); dial.position.set(0, 26, 5.05);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(4.7, 0.35, 6, 32), brassMat); rim.position.set(0, 26, 5.1);
   const th1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.2, 0.1).translate(0, 1.5, 0), darkBrass); th1.position.set(0, 26, 5.2); th1.rotation.z = -0.5;
   const th2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.2, 0.1).translate(0, 2, 0), darkBrass); th2.position.set(0, 26, 5.25); th2.rotation.z = 2.2;
-  tower.add(shaft, top, dial, rim, th1, th2);
-  tower.position.set(0, 0, -58);
+  const opening = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(lancet(0, 0, 3.2, 2))), new THREE.MeshBasicMaterial({ color: 0x0a0e18 }));
+  opening.position.set(0, 31, 5.04);
+  const bigBell = new THREE.Mesh(bellGeo, bellMat); bigBell.scale.setScalar(0.9); bigBell.position.set(0, 31.6, 5.9);
+  tower.add(dial, rim, th1, th2, opening, bigBell);
+  tower.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  tower.position.set(0, 0, -60);
   kit.add(tower);
   const towerGlow = new THREE.PointLight(0x7ae8ff, 40, 30, 2);
-  towerGlow.position.set(0, 26, -50);
+  towerGlow.position.set(0, 26, -52);
   kit.add(towerGlow);
-  // Wall fragments around the far ring, so the court reads as the top of a ruined tower
-  const wallSpots = ringPoints(rand, 26, 44, 52, a => Math.abs(Math.sin(a) - 1) < 0.04).map(p => ({ x: p.x, z: p.z, y: 0, ry: -p.a, s: 1, sy: 0.6 + rand() * 1.6 }));
-  scatter(kit, new THREE.BoxGeometry(6, 6, 2).translate(0, 3, 0), stoneMat, wallSpots);
 
-  // ---- Great cogs hanging in the sky, turning
+  // ---- Great brass gears hanging in the sky, meshing in pairs and turning, faces to the court
+  const skyMat = new THREE.MeshStandardMaterial({ color: 0xb08a40, roughness: 0.45, metalness: 0.5, emissive: 0x4a3414, fog: false });
   const skyCogs = [];
-  for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(gearGeo(4 + rand() * 5, 16 + i * 2, 0.8), darkBrass);
-    const a = (i / 5) * TAU + 0.8;
-    m.position.set(Math.cos(a) * 60, 24 + rand() * 18, Math.sin(a) * 60 - 10);
-    m.rotation.set(Math.PI / 2 + (rand() - 0.5) * 0.6, 0, rand() * TAU);
-    kit.add(m);
-    skyCogs.push({ m, dir: i % 2 ? 1 : -1, sp: 0.03 + rand() * 0.04 });
+  const clusters = [[-0.9, 70, 34], [0.55, 74, 40], [2.1, 68, 30], [3.8, 76, 44]];
+  for (const [ang, dist, y] of clusters) {
+    const r1 = 5 + rand() * 3, r2 = 2.6 + rand() * 1.6;
+    const c = new THREE.Vector3(Math.sin(ang) * dist, y, -Math.cos(ang) * dist);
+    const side = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang)); // across the line of sight
+    const up = new THREE.Vector3(0, 1, 0);
+    const lean = rand() * TAU;
+    const off = side.clone().multiplyScalar(Math.cos(lean)).addScaledVector(up, Math.sin(lean)).multiplyScalar((r1 + r2) * 1.02);
+    [[r1, c, 1], [r2, c.clone().add(off), -r1 / r2]].forEach(([r, p, k]) => {
+      const m = new THREE.Mesh(gearGeo(r, Math.round(r * 3.2), 0.6).rotateX(Math.PI / 2), skyMat);
+      m.position.copy(p);
+      m.lookAt(0, p.y * 0.4, 0);
+      kit.add(m);
+      skyCogs.push({ m, sp: 0.06 * k });
+    });
   }
 
   // ---- Motes of time: pale sand hanging in the air, drifting up
@@ -2195,8 +2445,10 @@ function buildBelfry(kit, renderer) {
     handA += dt * (0.02 - rage * 0.14);
     minHand.rotation.y = handA * 12;
     hourHand.rotation.y = handA;
-    for (const c of cogs) c.m.rotation.y += dt * c.dir * (0.25 - rage * 0.7);
-    for (const c of skyCogs) c.m.rotation.y += dt * c.dir * c.sp * (1 - rage * 3);
+    for (const c of cogs) c.m.rotateZ(dt * c.dir * (0.25 - rage * 0.7));
+    for (const c of skyCogs) c.m.rotateZ(dt * c.sp * (1 - rage * 3));
+    // The bells hang frozen mid-swing; when time runs backwards they begin to sway
+    for (const b of bells) b.swing.rotation.z = b.tilt * (1 - rage) + rage * 0.45 * Math.sin(time * 1.6 + b.seed);
     sigilMat.opacity = 0.16 + 0.08 * Math.sin(time * 1.4) + rage * 0.2;
     dialMat.opacity = 0.45 + 0.1 * Math.sin(time * 0.8) + rage * 0.3;
     towerGlow.intensity = 40 + rage * 50;
@@ -2205,7 +2457,7 @@ function buildBelfry(kit, renderer) {
     hemi.intensity = 1.3 - rage * 0.2;
     moon.intensity = 2.6 * (1 - rage * 0.25);
     const scene = kit.group.parent;
-    if (scene?.fog) { scene.fog.color.copy(fogCalm).lerp(fogRage, rage); scene.fog.density = 0.014 + rage * 0.005; }
+    if (scene?.fog) { scene.fog.color.copy(fogCalm).lerp(fogRage, rage); scene.fog.density = 0.013 + rage * 0.005; }
   }
   return { update };
 }

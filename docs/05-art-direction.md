@@ -42,8 +42,8 @@ Each boss has his own arena with the same 30 m footprint and its own palette and
 | The Frozen Maw | Ymir | Frozen lake, glacier cliffs, ice spires, aurora; a blizzard in phase two |
 | The Drowned Cloister | Caelum | Flooded flagstones, arched columns, an eclipse that turns total |
 | The Field of Cairns | Vorhal | Graves and cairns, bells, bone |
-| The Lamplit Square | Ossian | Townhouses and six lamp posts; darkness when he snuffs them |
-| The Stopped Belfry | Velmoor | A clock-face court whose hands run backwards in phase two |
+| The Lamplit Square | Ossian | Half-timbered townhouses with warm windows and lantern strings, six iron lamp posts pooling light on the cobbles, a church spire; darkness when he snuffs them |
+| The Stopped Belfry | Velmoor | A clock-face court ringed by a pillared arcade with bells frozen mid-swing and brass gears; the hands run backwards and the bells sway in phase two |
 | The Starless Reach | Noctael | A star-chart disc in the void under a black hole that swells |
 
 Arenas are built procedurally in code (`src/arena.js`) with a few textures, which keeps downloads small.
