@@ -1,0 +1,27 @@
+Dark Rooms
+Copyright (c) 2026 Aleksandar Neshov. All rights reserved.
+
+This repository, including its source code, game design, characters, levels, 3D models, textures, animations,
+sound, music, voices, text and documentation, is the property of the copyright holder.
+
+You may:
+  - play the game at https://aneshov.github.io/DarkRooms/
+  - read the source code here to evaluate the author's work (for example as a prospective employer or reviewer)
+
+You may not, without prior written permission from the copyright holder:
+  - copy, modify, merge, publish, distribute, sublicense or sell this work or any part of it
+  - host, reupload or mirror the game or its assets anywhere else
+  - use any part of it in another project, commercial or not
+  - use it to train or fine-tune machine learning models
+
+Viewing or forking this repository on GitHub does not grant any of the rights above.
+
+THIS WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+Third-party components keep their own licenses and are not covered by this notice:
+  - vendor/three/            three.js, MIT License (see vendor/three/LICENSE)
+  - vendor/rapier3d-compat/  Rapier, Apache License 2.0 (see vendor/rapier3d-compat/LICENSE)
+  - vendor/fonts/            Press Start 2P, VT323, Pirata One and EB Garamond, SIL Open Font License 1.1
+  - rosie/, rosebud/ and _baseline_rosebud_original/   the Rosebud.ai starter kit, under Rosebud.ai's terms
+
+For permission requests, contact the author through GitHub: https://github.com/aneshov

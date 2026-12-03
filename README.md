@@ -99,3 +99,9 @@ for t in tests/*.test.mjs; do node --experimental-vm-modules $t; done
 - 3D models and textures: [Meshy](https://www.meshy.ai). Sound, voices and music: [ElevenLabs](https://elevenlabs.io).
 - Fonts: Press Start 2P, VT323, Pirata One and EB Garamond (Google Fonts).
 - Developed with AI coding agents: Claude Code and Codex.
+
+## License
+
+Copyright (c) 2026 Aleksandar Neshov. **All rights reserved.** You are welcome to play the game and read the code,
+but you may not copy, reupload or reuse any part of it without written permission. See [LICENSE](LICENSE) for the
+full terms and the third-party components that keep their own licenses.
